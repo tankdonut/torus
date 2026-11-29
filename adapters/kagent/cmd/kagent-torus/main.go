@@ -95,7 +95,11 @@ func run(ctx context.Context, check bool, getenv func(string) string, environmen
 		}
 	}()
 
-	exec, closer, err := executor.New(ctx, executor.ExecutorConfig{DataDir: dataDir, Environment: environment})
+	exec, closer, err := executor.New(ctx, executor.ExecutorConfig{
+		DataDir: dataDir, Environment: environment,
+		Model: cfg.Model, ConfigJSONMerge: getenv("KAGENT_TORUS_CONFIG_JSON"),
+		Logger: logging.FromContext(ctx), Telemetry: cfg.RuntimeTelemetry,
+	})
 	if err != nil {
 		return err
 	}

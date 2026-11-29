@@ -1,0 +1,5 @@
+{"type":"message_start","message":{"role":"assistant","api":"openai-completions","provider":"zai","model":"glm-5.4","content":[],"usage":{"input":700,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":700,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"pending","timestamp":1764420000000}}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"529 overloaded"}
+{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"529 overloaded after 3 attempts"}
+{"type":"message_end","message":{"role":"assistant","api":"openai-completions","provider":"zai","model":"glm-5.4","content":[],"usage":{"input":700,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":700,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1764420009000}}
+{"type":"agent_end","messages":[],"willRetry":false}

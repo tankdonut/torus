@@ -76,3 +76,27 @@ func TestParseAppliesTelemetryEnvironment(t *testing.T) {
 		t.Fatal("CaptureContent = true with NO_CONTENT in the environment")
 	}
 }
+
+func TestParseSelectsTheAgentModel(t *testing.T) {
+	cfg, err := Parse([]byte(`{"runtime":{"log_level":"debug"}}`), nil)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.Model != nil {
+		t.Errorf("Parse() model = %#v, want none for an agent without a declaration", cfg.Model)
+	}
+
+	cfg, err = Parse([]byte(`{"agent":{"model":{"model":"glm-5.3","openai":{"base_url":"https://gateway.example/v1"}}}}`), nil)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	want := Model{Provider: "kagent-openai", ID: "glm-5.3", API: "openai-completions", BaseURL: "https://gateway.example/v1"}
+	if cfg.Model == nil || *cfg.Model != want {
+		t.Errorf("Parse() model = %#v, want %#v", cfg.Model, want)
+	}
+
+	_, err = Parse([]byte(`{"agent":{"model":{"model":"claude","bedrock":{"region":"us-east-1"}}}}`), nil)
+	if err == nil || !strings.Contains(err.Error(), `kagent model provider "bedrock" is not supported`) {
+		t.Errorf("Parse() error = %v, want the unsupported provider named", err)
+	}
+}

@@ -1,0 +1,5 @@
+{"type":"message_start","message":{"role":"assistant","api":"openai-completions","provider":"zai","model":"glm-5.4","content":[],"usage":{"input":500,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":500,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"pending","timestamp":1764420000000}}
+{"type":"message_update","usage":{"input":500,"output":4,"cacheRead":0,"cacheWrite":0,"totalTokens":504,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Sleeping."}}
+{"type":"message_update","usage":{"input":500,"output":14,"cacheRead":0,"cacheWrite":0,"totalTokens":514,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"assistantMessageEvent":{"type":"toolcall_end","contentIndex":1,"toolCall":{"type":"toolCall","id":"call_3","name":"sleep","arguments":{"ms":1000}}}}
+{"type":"tool_execution_start","toolCallId":"call_3","toolName":"sleep","args":{"ms":1000}}
+{"type":"agent_settled","aborted":false}
