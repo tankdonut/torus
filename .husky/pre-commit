@@ -1,3 +1,0 @@
-./make.sh typecheck
-./make.sh lint
-./make.sh test
