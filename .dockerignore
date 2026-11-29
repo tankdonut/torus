@@ -8,3 +8,4 @@ dist
 tests
 docs
 .npmrc
+deploy

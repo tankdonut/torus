@@ -16,6 +16,7 @@ export const DOC_ROUTES = new Map([
 	["docs/writing-agents.md", "/docs/writing-agents/"],
 	["docs/serve.md", "/docs/serve/"],
 	["docs/container.md", "/docs/container/"],
+	["docs/kubernetes.md", "/docs/kubernetes/"],
 	["docs/pi-packages.md", "/docs/pi-packages/"],
 	["docs/updating.md", "/docs/updating/"],
 	["docs/troubleshooting.md", "/docs/troubleshooting/"],

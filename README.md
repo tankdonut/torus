@@ -89,6 +89,7 @@ User-level configuration lives in one file, `~/.torus/config.json` (`config.json
 | The agent contract (add an agent) | [docs/writing-agents.md](docs/writing-agents.md) |
 | Skills import/export | [docs/skills.md](docs/skills.md) |
 | Container usage and flags | [docs/container.md](docs/container.md) |
+| Run torus on Kubernetes: the Helm chart and the kagent Harness | [docs/kubernetes.md](docs/kubernetes.md) |
 | Harness overhead vs stock pi | [docs/efficiency.md](docs/efficiency.md) |
 | Releases and versioning | [docs/updating.md](docs/updating.md) |
 | Threat model and guards | [SECURITY.md](SECURITY.md) |

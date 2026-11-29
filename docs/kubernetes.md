@@ -1,0 +1,121 @@
+# Kubernetes
+
+The torus Helm chart deploys two things, together or apart: the `torus serve` HTTP server as a regular Deployment, and a kagent Harness that lets kagent run torus inside Agent Substrate sandboxes. This page covers installing the chart, reaching the server, wiring provider auth, and the kagent registration: what the chart renders, what the Harness image must implement, and how egress and credentials reach a sandboxed runtime.
+
+## Install the chart
+
+The chart lives in the repository under `deploy/helm/torus`; no chart repository is published. You need Helm 3 or newer and a cluster with a default StorageClass.
+
+```sh
+git clone https://github.com/tankdonut/torus.git && cd torus
+helm install torus deploy/helm/torus --namespace torus --create-namespace --wait
+```
+
+The default values pull `ghcr.io/tankdonut/torus` at the chart's `appVersion`, which tracks the torus release. Set `image.digest` to pin an immutable pull instead.
+
+| Object | Purpose |
+| --- | --- |
+| `Deployment/torus` | One replica of `torus serve`, recreated rather than rolled because the home volume is ReadWriteOnce |
+| `Service/torus` | ClusterIP on port 80, forwarding to the serve port |
+| `ConfigMap/torus` | `config.json`: the `serve` section from the chart's `serve.*` values plus any sections you set under `config` |
+| `PersistentVolumeClaim/torus-home` | `TORUS_HOME` at `/var/lib/torus`: the serve token, trigger state, and delegation logs survive restarts |
+| `ServiceAccount/torus` | The pod identity; it carries no RBAC |
+
+Set `persistence.workspace.enabled=true` to give the working tree at `/workspace` a claim as well.
+
+## Reach the server
+
+`torus serve` binds `0.0.0.0` in the pod and mints its bearer token into the home volume on first start ([serve.md](serve.md)). Read the token, then port-forward:
+
+```sh
+kubectl --namespace torus logs deployment/torus | grep '^serve token:'
+kubectl --namespace torus port-forward service/torus 4747:80
+curl -s http://127.0.0.1:4747/health
+```
+
+Only `/health` answers without `Authorization: Bearer <token>`; whoever holds the token can spend the account's models. Keep the Service cluster-internal, and enable `networkPolicy.enabled` to deny all ingress until you add rules that admit specific callers.
+
+## Provider auth
+
+Two ways, both described for the container in [container.md](container.md):
+
+- Mount a Secret that holds the pi credential file under the key `auth.json` and name it in `auth.existingSecret`; the chart mounts it read-only at `~/.pi/agent/auth.json`.
+- Pass provider env vars such as `ZAI_API_KEY` through `extraEnv`, pointing each at a Secret with `valueFrom.secretKeyRef`.
+
+Every session the server spawns runs unattended, so the chart sets `TORUS_PERMISSION_MODE=auto` (see [Permission modes](getting-started.md#permission-modes)). Set `permissionMode: default` to keep the built-in gate, under which a headless session cannot approve a tool call that needs a prompt. Automode's residual risks are in [SECURITY.md](../SECURITY.md).
+
+## Register torus as a kagent Harness
+
+kagent runs each agent as a sandboxed actor on Agent Substrate. A third-party runtime joins through a `Harness` of the `byo` kind: kagent starts the Harness image inside the sandbox, dials it over gRPC, and keeps `/data` across suspend and resume. Set `kagent.enabled=true` and the chart renders the objects kagent and Agent Substrate need, in the release namespace:
+
+| Object | Carries |
+| --- | --- |
+| `Harness/<release>` | The `byo` kind with your digest-pinned image and command, the env described below, the WorkerPool reference, and the snapshot prefix |
+| `Agent/<release>` | An inline template (description, optional `modelConfig`, your `template` overlay) that selects the Harness |
+| `EgressPolicy/<release>` | The origins you list under `kagent.egress.destinations`; the Agent selects it |
+| `WorkerPool/<release>` | Only with `kagent.workerPool.create=true`: a dedicated pool in the release namespace |
+
+The Harness env carries `TORUS_HOME=/data/torus` and `TORUS_PERMISSION_MODE` from `permissionMode`; entries in `kagent.harness.env` override a default of the same name. Snapshots land under `s3://ate-snapshots/<Harness name>/`, a prefix in the bucket of Substrate's bundled store; set `kagent.harness.snapshotLocation` when your store differs.
+
+```yaml
+serve:
+  enabled: false
+kagent:
+  enabled: true
+  harness:
+    image: ghcr.io/example/torus-harness@sha256:<64 hex>
+    command: ["/usr/local/bin/torus-harness"]
+    env:
+      - name: ZAI_API_KEY
+        value: kagent-credential-injected
+  egress:
+    destinations:
+      - origin: https://llm-gateway.models.svc:4000
+        authentication:
+          header: Authorization
+          prefix: "Bearer "
+          secretKeyRef:
+            name: llm-gateway-key
+            key: OPENAI_API_KEY
+```
+
+Install it into the kagent namespace. With the shared pool (`kagent.workerPool.create=false`) the Harness references `kagent-default`, the pool kagent's own chart offers under `substrateWorkerPool.create`; a Harness may reference only a pool in its own namespace, so install this release where that pool lives.
+
+```sh
+helm install torus deploy/helm/torus --namespace kagent -f values.yaml
+```
+
+### What the Harness image must implement
+
+The contract is kagent's, documented in [Bring your own agent](https://kagent.dev/docs/kagent/latest/agents/bring-your-own-agent/). The rows below are the parts the chart depends on.
+
+| Requirement | Detail |
+| --- | --- |
+| Image reference | Pinned by `@sha256:` digest; the Harness CRD rejects any other form |
+| Command | `kagent.harness.command` is required; kagent runs it as the container entrypoint |
+| A2A service | gRPC `lf.a2a.v1.A2AService` on port 80; an image that speaks A2A only over JSON-RPC is not reached |
+| Readiness | `GET /readyz` on port 8081, served only after the A2A listener is bound |
+| Configuration | Fetch the bootstrap bundle that the `KAGENT_BOOTSTRAP_JSON` descriptor names from the control plane; no config file is mounted |
+| Durable state | Write under `/data`, the one directory a suspend keeps |
+| Egress TLS | Trust the bundle kagent projects and names through `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, and the other CA variables |
+
+The stock `ghcr.io/tankdonut/torus` image does not implement this contract, so the chart has no default for `kagent.harness.image` and refuses an empty one. Env vars on the Harness are literals (`name` and `value`); kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
+
+### Worker pool placement
+
+kagent places an actor on a pool by two labels, `kagent.dev/worker-pool-name` and `kagent.dev/worker-pool-namespace`, matched across the cluster. A pool the chart creates carries both and names itself, whatever you add under `kagent.workerPool.labels`. Create one to give torus its own workers (another replica count, `template.resources`, or `nodeSelector`), and keep it in the release namespace.
+
+### Egress and credentials
+
+A sandbox starts with no outbound access. kagent infers the origins of the Agent's `ModelConfig` and tool hosts, and everything else comes from the `EgressPolicy` the Agent selects. The gateway injects credentials per origin: the runtime sends a placeholder in the named header (`kagent-credential-injected` in the example), and Substrate's egress gateway replaces it with the Secret's value. The key itself does not enter the sandbox.
+
+A Harness outside the kagent namespace needs one more grant: extend the Substrate release's `credentialProvider.namespacePolicies` with an entry whose `atespace` and `allowedNamespaces` both name your namespace. Without it no Secret-backed credential resolves there.
+
+## Render without a cluster
+
+```sh
+helm lint --strict --quiet deploy/helm/torus
+helm template torus deploy/helm/torus
+```
+
+The chart's tests render the same shapes and check the cross-references between them (`tests/helm-chart.test.mjs`); they skip when `helm` is not on your `PATH`.

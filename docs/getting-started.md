@@ -88,5 +88,6 @@ The reference pages, by surface:
 - [extensions.md](extensions.md): every tool, command, and env var
 - [serve.md](serve.md): the authenticated HTTP server and the ACP agent
 - [container.md](container.md): container usage and flags
+- [kubernetes.md](kubernetes.md): the Helm chart for the `torus serve` server and the kagent Harness
 - [pi-packages.md](pi-packages.md): the pi-package install model and what it omits
 - [skills.md](skills.md): skill manifests, import, and export

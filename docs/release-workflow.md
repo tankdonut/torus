@@ -12,7 +12,7 @@ Status: **implemented**. This document laid out torus's release workflow from fi
 
 > **[DECISION] 0.x doctrine:** `0.MINOR.PATCH`: minor bumps may break (CLI flags, extension contracts, config); patch bumps are fixes only. `1.0.0` is a deliberate future commitment to API stability, not something an automation tool decides.
 
-## 2. Version fan-out: one number, four surfaces
+## 2. Version fan-out: one number, every surface
 
 A single version `X.Y.Z` flows from one source of truth to every artifact:
 
@@ -23,6 +23,7 @@ A single version `X.Y.Z` flows from one source of truth to every artifact:
 | GitHub Release | notes + 5 platform binaries + `sha256sums.txt` | CI release job attaches binaries built from the tag's SHA |
 | Container image | `ghcr.io/tankdonut/torus:X.Y.Z` + `:X.Y` | Already wired: CI `docker/metadata-action` derives both from a `v*` tag |
 | Binary self-report | `torus --version` → `X.Y.Z (+ engine pin)` | Version stamped into the payload manifest at build time (§5) |
+| Helm chart `appVersion` | `deploy/helm/torus/Chart.yaml` → `X.Y.Z` | The Release PR also bumps the line carrying `x-release-please-version` (`extra-files`); it is the chart's default image tag, and `tests/helm-chart.test.mjs` asserts it equals `package.json` |
 
 The `v`-prefix tag convention is fixed by what already exists: `metadata-action`'s `type=semver` expects `vX.Y.Z` and the current CI push gate (`main || refs/tags/v*`) keys on it.
 
@@ -113,7 +114,7 @@ Everything below shipped. Each row points at the file that enforces it.
 | Landed piece | Enforcing file |
 | --- | --- |
 | `"private": true`, so an accidental `npm publish` can never fire | `package.json` |
-| release-please config (`bump-minor-pre-major`) plus the Release PR workflow whose final step dispatches `ci.yml` at `ref: vX.Y.Z` | `release-please-config.json`, `.github/workflows/release-please.yml` |
+| release-please config (`bump-minor-pre-major`, the Helm chart's `appVersion` as an `extra-files` target) plus the Release PR workflow whose final step dispatches `ci.yml` at `ref: vX.Y.Z` | `release-please-config.json`, `.github/workflows/release-please.yml` |
 | Version stamping: the payload manifest carries the version, the launcher intercepts `--version`, `/doctor` reports the torus version | `scripts/payload-manifest.mjs`, `runtime/bin/torus.mjs` |
 | `workflow_dispatch` trigger plus the tag-gated release job (§5): attach binaries, checksums, version-consistency assertion, attestation | `.github/workflows/ci.yml` |
 | Release/install docs and the image tag policy | `README.md`, `docs/container.md` |

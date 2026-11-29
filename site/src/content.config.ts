@@ -16,6 +16,7 @@ const docs = defineCollection({
 			"docs/writing-agents.md",
 			"docs/serve.md",
 			"docs/container.md",
+			"docs/kubernetes.md",
 			"docs/pi-packages.md",
 			"docs/updating.md",
 			"docs/troubleshooting.md",

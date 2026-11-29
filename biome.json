@@ -6,7 +6,13 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**/*", "!.husky", "!docs", "!runtime/bin/payload-assets.mjs"]
+		"includes": [
+			"**/*",
+			"!.husky",
+			"!docs",
+			"!runtime/bin/payload-assets.mjs",
+			"!deploy/**/templates"
+		]
 	},
 	"formatter": {
 		"enabled": true,

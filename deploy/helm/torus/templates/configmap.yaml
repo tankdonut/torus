@@ -1,0 +1,23 @@
+{{- if .Values.serve.enabled }}
+{{- $serve := dict "port" (.Values.serve.port | int) "bind" .Values.serve.bind }}
+{{- with .Values.serve.tokenPath }}
+{{- $_ := set $serve "tokenPath" . }}
+{{- end }}
+{{- with .Values.serve.triggers }}
+{{- $_ := set $serve "triggers" . }}
+{{- end }}
+{{- $cfg := deepCopy (.Values.config | default dict) }}
+{{- if hasKey $cfg "serve" }}
+{{- fail "config must not set a `serve` section: use the chart's serve.* values (port and bind also drive the container)" }}
+{{- end }}
+{{- $_ := set $cfg "serve" $serve }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "torus.fullname" . }}
+  labels:
+    {{- include "torus.labels" . | nindent 4 }}
+data:
+  config.json: |
+    {{- toPrettyJson $cfg | nindent 4 }}
+{{- end }}

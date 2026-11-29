@@ -46,6 +46,19 @@ jobs:
           npm ci
           node runtime/bin/torus.mjs --list-models
 
+  # The chart's render tests need only the helm binary (no cluster); the
+  # runner image ships it, so a missing helm is a broken gate, not a skip.
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .tool-versions
+      - run: npm ci
+      - run: helm lint --strict --quiet deploy/helm/torus
+      - run: node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/helm-chart.test.mjs
+
   build:
     runs-on: ubuntu-latest
     name: build (${{ matrix.artifact }})

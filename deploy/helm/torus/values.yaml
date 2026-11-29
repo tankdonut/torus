@@ -1,0 +1,181 @@
+# Default values for the torus chart.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/tankdonut/torus
+  # Empty falls back to the chart's appVersion, which tracks the torus release.
+  tag: ""
+  # Immutable pin such as "sha256:..."; wins over tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# The serve token and trigger state live on the home volume, which is
+# ReadWriteOnce: keep one replica unless you bring your own ReadWriteMany claim.
+replicaCount: 1
+
+serviceAccount:
+  create: true
+  annotations: {}
+  # Empty defaults to the release's full name.
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# torus writes caches, session state, and scratch under its home and /tmp,
+# so the root filesystem stays writable.
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# Permission mode for every unattended session this chart spawns. "auto"
+# classifies each bash command with a decision model (the Automode section of
+# SECURITY.md); "default" keeps the built-in gate, under which a headless
+# session cannot approve a tool call that needs a prompt.
+permissionMode: auto
+
+# The `torus serve` HTTP deployment (Deployment, Service, config, volumes).
+# Turn off to deploy only the kagent Harness.
+serve:
+  enabled: true
+  port: 4747
+  # A pod must listen on a routable address: 127.0.0.1 (the torus default) is
+  # unreachable through a Service.
+  bind: 0.0.0.0
+  # Overrides the token file; empty means <home>/serve/auth.json.
+  tokenPath: ""
+  # Scheduled and webhook triggers of the serve section (docs/serve.md); torus
+  # validates them at startup.
+  triggers: []
+
+# Extra top-level sections of torus's config.json (chains, automode, roster,
+# keywords, ...). The serve section comes from the `serve` values above.
+config: {}
+
+auth:
+  # Secret holding the pi credential file under the key `auth.json`; it is
+  # mounted read-only at ~/.pi/agent/auth.json (docs/container.md, Provider
+  # auth). Empty mounts nothing: pass provider keys through `extraEnv` instead.
+  existingSecret: ""
+
+persistence:
+  home:
+    enabled: true
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 1Gi
+    # Empty creates a claim named <release>-torus-home.
+    existingClaim: ""
+    annotations: {}
+  # The working tree delegations run in (`/workspace`).
+  workspace:
+    enabled: false
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    existingClaim: ""
+    annotations: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+# With no ingress rules the policy denies all ingress to the serve pod; open
+# it with rules in the NetworkPolicy spec.ingress shape.
+networkPolicy:
+  enabled: false
+  ingress: []
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 4Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# Register torus as a bring-your-own kagent Harness so kagent runs it inside
+# Agent Substrate sandboxes (kagent 1.0 CRDs Harness, Agent, EgressPolicy; the
+# ate.dev WorkerPool). kagent dials the Harness image over gRPC, which the
+# stock torus image does not serve: kagent.harness.image must implement the
+# harness contract (docs/kubernetes.md).
+kagent:
+  enabled: false
+  harness:
+    # Empty uses the release's full name.
+    name: ""
+    # OCI reference pinned by sha256 digest.
+    image: ""
+    # Entrypoint of the harness server inside that image; kagent requires it.
+    command: []
+    args: []
+    # Literal env vars for the sandboxed runtime. kagent injects the bootstrap
+    # descriptor and CA bundle and rejects those names here; TORUS_HOME and
+    # TORUS_PERMISSION_MODE default to /data/torus (the only directory that
+    # survives a suspend) and the chart's permissionMode, and entries here
+    # override them by name. The sandbox allows 32 env vars in total.
+    env: []
+    # Snapshot prefix on the cluster's object store. Empty uses
+    # s3://ate-snapshots/<harness name>/, a prefix in the bundled store's bucket.
+    snapshotLocation: ""
+  workerPool:
+    # Create a dedicated pool in the release namespace. Off references the
+    # shared pool `name` in the release namespace: kagent's chart offers
+    # `kagent-default` under substrateWorkerPool.create in its own namespace, so
+    # install this release there.
+    create: false
+    # Empty uses kagent-default when referencing and the release's full name
+    # when creating.
+    name: ""
+    # Required when create is on, e.g.
+    # ghcr.io/kagent-dev/substrate/ateworker-gvisor:<version>.
+    workerImage: ""
+    replicas: 1
+    # gvisor or microvm.
+    sandboxClass: gvisor
+    # Empty resolves the class default (gvisor-default).
+    sandboxConfigRef: ""
+    labels: {}
+    # Scheduling and resources of the worker pods (WorkerPool.spec.template).
+    template: {}
+  egress:
+    # Extra origins the sandboxed runtime may reach, in EgressPolicy destination
+    # shape ({origin, authentication}); model and tool hosts declared on the
+    # Agent are inferred by kagent.
+    destinations: []
+  agent:
+    create: true
+    # Empty uses the release's full name.
+    name: ""
+    description: "torus, a pi harness with an agent roster and delegation."
+    # Name of a ModelConfig in the release namespace; optional for a BYO harness.
+    modelConfig: ""
+    # Merged over the inline AgentTemplate (systemPrompt, tools, skills, ...).
+    template: {}
+    # Names of further EgressPolicies in the release namespace.
+    egressPolicyRefs: []

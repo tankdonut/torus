@@ -1,0 +1,21 @@
+{{- if .Values.serve.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "torus.fullname" . }}
+  labels:
+    {{- include "torus.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: serve
+      protocol: TCP
+      port: {{ .Values.service.port }}
+      targetPort: serve
+  selector:
+    {{- include "torus.selectorLabels" . | nindent 4 }}
+{{- end }}
