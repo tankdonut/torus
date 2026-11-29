@@ -39,6 +39,24 @@ case "$cmd" in
 	harness-test)
 		cd adapters/kagent && go vet ./... && go test ./...
 		;;
+	harness-image)
+		# Resolve an immutable reference to a published harness image tag for
+		# the chart's kagent.harness.image. buildx reports the multi-arch index
+		# digest; podman's docker emulation reports the pulled platform's
+		# manifest digest, which pins that platform.
+		tag="${2:-$(node -p "require('./package.json').version")}"
+		ref="ghcr.io/tankdonut/torus-kagent:$tag"
+		if ! docker pull "$ref" >/dev/null 2>&1; then
+			echo "make.sh: ghcr.io/tankdonut/torus-kagent:$tag is not published (docker pull failed)" >&2
+			exit 1
+		fi
+		if docker buildx version >/dev/null 2>&1; then
+			digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+		else
+			digest="$(docker image inspect --format '{{.Digest}}' "$ref")"
+		fi
+		echo "$ref@$digest"
+		;;
 	link)
 		npm link
 		which torus || true
@@ -82,6 +100,7 @@ commands:
   image-test run the container test suite (TORUS_IMAGE=<tag> to override)
   harness   build the kagent harness image from the torus image (TORUS_IMAGE=<ref> to override)
   harness-test run the Go vet and tests of adapters/kagent
+  harness-image print ghcr.io/tankdonut/torus-kagent@<digest> for a published tag ([tag], default: the package.json version)
   link      npm link the torus bin
   check     typecheck + lint + test + smoke
   help      show this help

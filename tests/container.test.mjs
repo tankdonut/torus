@@ -352,10 +352,10 @@ test("container: ci.yml builds each platform once, tests the pushed digest, merg
 		"latest must stay on the default branch (docs/container.md tag policy)",
 	);
 	assert.ok(
-		/release:\n[\s\S]*?\n {4}needs: \[audit, lint-typecheck, smoke, build, container-publish\]/.test(
+		/release:\n[\s\S]*?\n {4}needs: \[audit, lint-typecheck, smoke, build, container-publish, harness\]/.test(
 			ciWorkflow,
 		),
-		"release must gate on container-publish and the dependency audit (transitively: tests + both platforms)",
+		"release must gate on container-publish, the harness image, and the dependency audit (transitively: tests + both platforms)",
 	);
 	// Cache: scopes split per arch so parallel platform builds never race the
 	// same GHA cache record, while shared layers still cross-hit.
@@ -384,6 +384,73 @@ test("container: ci.yml builds each platform once, tests the pushed digest, merg
 
 const GATED = process.env.TORUS_CONTAINER_TESTS === "1";
 const IMAGE = process.env.TORUS_IMAGE ?? "torus:dev";
+test("container: the harness image publishes after the torus tags, tested amd64 first, multi-arch after", () => {
+	const torusTagRef =
+		/TORUS_IMAGE=ghcr\.io\/tankdonut\/torus:\$\{\{ steps\.torus\.outputs\.tag \}\}/;
+	assert.ok(/^ {2}harness:$/m.test(ciWorkflow), "ci.yml must define a harness job");
+	assert.ok(
+		/harness:\n {4}if: github\.ref == 'refs\/heads\/main' \|\| startsWith\(github\.ref, 'refs\/tags\/v'\)\n {4}needs: \[container-publish\]/.test(
+			ciWorkflow,
+		),
+		"harness must run on main/tags only and gate on container-publish (the torus tags must exist)",
+	);
+	const harnessJob = ciWorkflow.slice(
+		ciWorkflow.indexOf("  harness:\n"),
+		ciWorkflow.indexOf("\n  release:\n"),
+	);
+	assert.ok(
+		harnessJob.includes("images: ghcr.io/tankdonut/torus-kagent"),
+		"harness must publish ghcr.io/tankdonut/torus-kagent",
+	);
+	assert.ok(
+		harnessJob.includes("type=raw,value=latest,enable={{is_default_branch}}") &&
+			harnessJob.includes("type=semver,pattern={{version}}") &&
+			harnessJob.includes("type=semver,pattern={{major}}.{{minor}}"),
+		"harness must follow the torus image's tag rules (latest on main, X.Y.Z and X.Y on tags)",
+	);
+	assert.ok(
+		torusTagRef.test(harnessJob),
+		"harness must build from the torus tag container-publish assembled for this ref",
+	);
+	assert.ok(
+		/platforms: linux\/amd64\n\s+load: true\n\s+push: false\n\s+tags: torus-kagent:ci/.test(
+			harnessJob,
+		),
+		"harness must build the amd64 image once, loaded as torus-kagent:ci, before the suite",
+	);
+	const suite = harnessJob.indexOf("TORUS_KAGENT_IMAGE=torus-kagent:ci");
+	const push = harnessJob.indexOf("platforms: linux/amd64,linux/arm64");
+	assert.ok(
+		suite !== -1 && harnessJob.includes("TORUS_CONTAINER_TESTS=1") && torusTagRef.test(harnessJob),
+		"harness must run the gated container cases (torus and harness) before pushing",
+	);
+	assert.ok(
+		push !== -1 &&
+			suite < push &&
+			/platforms: linux\/amd64,linux\/arm64\n\s+push: true/.test(harnessJob),
+		"harness must push linux/amd64,linux/arm64 only after the suite",
+	);
+	assert.ok(
+		/tags: \$\{\{ steps\.meta\.outputs\.tags \}\}/.test(harnessJob) &&
+			/labels: \$\{\{ steps\.meta\.outputs\.labels \}\}/.test(harnessJob) &&
+			harnessJob.includes("provenance: mode=max"),
+		"the pushed harness image must carry the metadata tags, the labels, and provenance",
+	);
+	assert.ok(
+		/release:\n[\s\S]*?\n {4}needs: \[audit, lint-typecheck, smoke, build, container-publish, harness\]/.test(
+			ciWorkflow,
+		),
+		"release must gate on the harness image",
+	);
+	assert.ok(
+		/^\tharness-image\)$/m.test(makeSh) &&
+			makeSh.includes('ref="ghcr.io/tankdonut/torus-kagent:$tag"') &&
+			makeSh.includes('docker pull "$ref"') &&
+			/^ {2}harness-image /m.test(makeSh),
+		"./make.sh must offer harness-image: pull the tag, print its digest reference, and document it in the help",
+	);
+});
+
 const KAGENT_IMAGE = process.env.TORUS_KAGENT_IMAGE;
 const KAGENT_GATED = GATED && KAGENT_IMAGE !== undefined;
 

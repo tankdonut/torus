@@ -373,9 +373,100 @@ jobs:
             "ghcr.io/tankdonut/torus@${{ needs.container.outputs.amd64_digest }}" \
             "ghcr.io/tankdonut/torus@${{ needs.container-arm64.outputs.arm64_digest }}"
 
+  # The kagent harness image: the torus image of this ref plus the adapter
+  # binary (adapters/kagent/Dockerfile). It needs the torus tags that
+  # container-publish assembled, builds the amd64 image once and loads it,
+  # runs the full container suite against it (the torus cases against the
+  # same torus tag, the harness cases against the loaded image), then pushes
+  # the multi-arch tags under the same tag rules as the torus image.
+  harness:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    needs: [container-publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Refuse to publish outside tankdonut/torus
+        if: github.repository != 'tankdonut/torus'
+        run: |
+          echo "::error::publishing workflow copied to ${GITHUB_REPOSITORY}"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .tool-versions
+      - run: npm ci
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          version: v0.39.0
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker meta (published tags)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/tankdonut/torus-kagent
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      # The torus tag follows container-publish's rules: latest on main, the
+      # release version on a tag (package.json and the tag agree; the release
+      # job verifies it).
+      - name: Resolve the torus tag for this ref
+        id: torus
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pull the torus image for the gated suite
+        run: docker pull "ghcr.io/tankdonut/torus:${{ steps.torus.outputs.tag }}"
+      - name: Build harness image (amd64, loaded)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: adapters/kagent
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: torus-kagent:ci
+          build-args: TORUS_IMAGE=ghcr.io/tankdonut/torus:${{ steps.torus.outputs.tag }}
+          cache-from: |
+            type=gha,scope=torus-kagent-amd64
+            type=gha,scope=torus-kagent-arm64
+          cache-to: type=gha,mode=max,scope=torus-kagent-amd64
+      - name: Container test suite (torus cases against the torus tag, harness cases against the loaded image)
+        run: |
+          TORUS_IMAGE=ghcr.io/tankdonut/torus:${{ steps.torus.outputs.tag }} \
+          TORUS_KAGENT_IMAGE=torus-kagent:ci \
+          TORUS_CONTAINER_TESTS=1 \
+          node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/container.test.mjs
+      - name: Build and push harness image (linux/amd64, linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: adapters/kagent
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          build-args: TORUS_IMAGE=ghcr.io/tankdonut/torus:${{ steps.torus.outputs.tag }}
+          cache-from: |
+            type=gha,scope=torus-kagent-amd64
+            type=gha,scope=torus-kagent-arm64
+          cache-to: |
+            type=gha,mode=max,scope=torus-kagent-amd64
+            type=gha,mode=max,scope=torus-kagent-arm64
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [audit, lint-typecheck, smoke, build, container-publish]
+    needs: [audit, lint-typecheck, smoke, build, container-publish, harness]
     runs-on: ubuntu-latest
     permissions:
       contents: write

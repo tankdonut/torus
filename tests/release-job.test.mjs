@@ -66,8 +66,8 @@ test("release job: tag-gated, gated on every job, staged outside the artifact tr
 		"release job must be gated to v* tag refs",
 	);
 	assert.ok(
-		ciWorkflow.includes("needs: [audit, lint-typecheck, smoke, build, container-publish]"),
-		"release job must depend on every gate job incl. the dependency audit",
+		ciWorkflow.includes("needs: [audit, lint-typecheck, smoke, build, container-publish, harness]"),
+		"release job must depend on every gate job incl. the dependency audit and the harness image",
 	);
 	assert.ok(
 		ciWorkflow.includes("attestations: write"),
