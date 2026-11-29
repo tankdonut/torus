@@ -1,0 +1,16 @@
+{
+  "chains": {
+    "providers": {
+      "kagent-gemini": {
+        "baseUrl": "https://generativelanguage.googleapis.com",
+        "api": "google-generative-ai",
+        "models": [
+          {
+            "id": "glm-5.3",
+            "name": "glm-5.3"
+          }
+        ]
+      }
+    }
+  }
+}

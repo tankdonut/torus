@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "name": "no model and blank merge writes nothing",
+      "model": "",
+      "merge": "   ",
+      "wantNoFile": true
+    },
+    {
+      "name": "nested objects merge and keep the rendered chains",
+      "model": "openai",
+      "merge": "{\"automode\":{\"ask\":[\"touch *\"]}}",
+      "want": "{\n  \"automode\": {\n    \"ask\": [\n      \"touch *\"\n    ]\n  },\n  \"chains\": {\n    \"providers\": {\n      \"kagent-openai\": {\n        \"api\": \"openai-completions\",\n        \"baseUrl\": \"https://api.openai.com/v1\",\n        \"models\": [\n          {\n            \"id\": \"glm-5.3\",\n            \"name\": \"glm-5.3\"\n          }\n        ]\n      }\n    }\n  }\n}\n"
+    },
+    {
+      "name": "an array from the merge replaces the rendered list",
+      "model": "openai",
+      "merge": "{\"chains\":{\"providers\":{\"kagent-openai\":{\"models\":[{\"id\":\"glm-4.7\",\"name\":\"glm-4.7\"},{\"id\":\"glm-5.3\",\"name\":\"glm-5.3\"}]}}}}",
+      "want": "{\n  \"chains\": {\n    \"providers\": {\n      \"kagent-openai\": {\n        \"api\": \"openai-completions\",\n        \"baseUrl\": \"https://api.openai.com/v1\",\n        \"models\": [\n          {\n            \"id\": \"glm-4.7\",\n            \"name\": \"glm-4.7\"\n          },\n          {\n            \"id\": \"glm-5.3\",\n            \"name\": \"glm-5.3\"\n          }\n        ]\n      }\n    }\n  }\n}\n"
+    },
+    {
+      "name": "null deletes a key inside the rendered entry",
+      "model": "openai",
+      "merge": "{\"chains\":{\"providers\":{\"kagent-openai\":{\"baseUrl\":null}}}}",
+      "want": "{\n  \"chains\": {\n    \"providers\": {\n      \"kagent-openai\": {\n        \"api\": \"openai-completions\",\n        \"models\": [\n          {\n            \"id\": \"glm-5.3\",\n            \"name\": \"glm-5.3\"\n          }\n        ]\n      }\n    }\n  }\n}\n"
+    },
+    {
+      "name": "null on the top-level section empties the document and still writes",
+      "model": "openai",
+      "merge": "{\"chains\":null}",
+      "want": "{}\n"
+    },
+    {
+      "name": "a merge may add a sibling key and keep the entry's other fields",
+      "model": "openai",
+      "merge": "{\"chains\":{\"providers\":{\"kagent-openai\":{\"apiKey\":\"$KAGENT_MODEL_API_KEY\",\"headers\":{\"x\":null}}}}}",
+      "want": "{\n  \"chains\": {\n    \"providers\": {\n      \"kagent-openai\": {\n        \"api\": \"openai-completions\",\n        \"apiKey\": \"$KAGENT_MODEL_API_KEY\",\n        \"baseUrl\": \"https://api.openai.com/v1\",\n        \"headers\": {},\n        \"models\": [\n          {\n            \"id\": \"glm-5.3\",\n            \"name\": \"glm-5.3\"\n          }\n        ]\n      }\n    }\n  }\n}\n"
+    },
+    {
+      "name": "a merge without a model writes the merged document alone",
+      "model": "",
+      "merge": "{\"automode\":{\"ask\":[\"touch *\"]}}",
+      "want": "{\n  \"automode\": {\n    \"ask\": [\n      \"touch *\"\n    ]\n  }\n}\n"
+    },
+    {
+      "name": "invalid JSON is an error",
+      "model": "openai",
+      "merge": "{\"",
+      "wantError": true
+    },
+    {
+      "name": "a trailing comma is invalid JSON",
+      "model": "openai",
+      "merge": "{\"automode\":{\"ask\":[\"touch *\"],}}",
+      "wantError": true
+    },
+    {
+      "name": "an array is not a config document",
+      "model": "openai",
+      "merge": "[1,2]",
+      "wantError": true
+    },
+    {
+      "name": "null is not a config document",
+      "model": "openai",
+      "merge": "null",
+      "wantError": true
+    }
+  ]
+}

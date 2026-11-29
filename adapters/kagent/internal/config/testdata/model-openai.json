@@ -1,0 +1,16 @@
+{
+  "chains": {
+    "providers": {
+      "kagent-openai": {
+        "baseUrl": "https://api.openai.com/v1",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "glm-5.3",
+            "name": "glm-5.3"
+          }
+        ]
+      }
+    }
+  }
+}

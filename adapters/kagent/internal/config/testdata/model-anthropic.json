@@ -1,0 +1,16 @@
+{
+  "chains": {
+    "providers": {
+      "kagent-anthropic": {
+        "baseUrl": "https://api.anthropic.com",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "glm-5.3",
+            "name": "glm-5.3"
+          }
+        ]
+      }
+    }
+  }
+}
