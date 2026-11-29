@@ -63,7 +63,9 @@ serve:
   triggers: []
 
 # Extra top-level sections of torus's config.json (chains, automode, roster,
-# keywords, ...). The serve section comes from the `serve` values above.
+# keywords, ...). The serve section comes from the `serve` values above. With
+# kagent enabled the same sections reach the sandboxed runtime as a merge
+# patch (kagent.harness.env).
 config: {}
 
 auth:
@@ -123,7 +125,8 @@ extraVolumeMounts: []
 # Agent Substrate sandboxes (kagent 1.0 CRDs Harness, Agent, EgressPolicy; the
 # ate.dev WorkerPool). kagent dials the Harness image over gRPC, which the
 # stock torus image does not serve: kagent.harness.image must implement the
-# harness contract (docs/kubernetes.md).
+# harness contract (`./make.sh harness-image` prints the digest-pinned
+# reference of the published harness image; docs/kubernetes.md).
 kagent:
   enabled: false
   harness:
@@ -135,10 +138,15 @@ kagent:
     command: []
     args: []
     # Literal env vars for the sandboxed runtime. kagent injects the bootstrap
-    # descriptor and CA bundle and rejects those names here; TORUS_HOME and
-    # TORUS_PERMISSION_MODE default to /data/torus (the only directory that
-    # survives a suspend) and the chart's permissionMode, and entries here
-    # override them by name. The sandbox allows 32 env vars in total.
+    # descriptor and CA bundle and rejects those names here. The chart defaults:
+    # TORUS_HOME and TORUS_PERMISSION_MODE (/data/torus, the only directory that
+    # survives a suspend, and the chart's permissionMode);
+    # TORUS_TRUST_DIALOG_TIMEOUT_MS (86400000, a day, because a question waits
+    # for a person through kagent; torus alone gives a dialog two minutes); and
+    # KAGENT_TORUS_CONFIG_JSON (the `config` sections without `serve`, merged
+    # over the harness's own config.json as a JSON merge patch: lists replace,
+    # they do not append). Entries here override a default by name. The sandbox
+    # allows 32 env vars in total.
     env: []
     # Snapshot prefix on the cluster's object store. Empty uses
     # s3://ate-snapshots/<harness name>/, a prefix in the bundled store's bucket.

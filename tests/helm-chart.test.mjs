@@ -250,7 +250,12 @@ test("helm chart: kagent opt-in registers a BYO Harness and an Agent that select
 	);
 	assert.equal(harness.spec.substrate.snapshotPolicy.location, "s3://ate-snapshots/torus/");
 	const env = Object.fromEntries(harness.spec.env.map((entry) => [entry.name, entry.value]));
-	assert.deepEqual(env, { TORUS_HOME: "/data/torus", TORUS_PERMISSION_MODE: "auto" });
+	assert.deepEqual(env, {
+		TORUS_HOME: "/data/torus",
+		TORUS_PERMISSION_MODE: "auto",
+		TORUS_TRUST_DIALOG_TIMEOUT_MS: "86400000",
+	});
+	assert.equal(env.KAGENT_TORUS_CONFIG_JSON, undefined, "no config, no merge patch");
 
 	assert.equal(agent.spec.harnessRef.name, harness.metadata.name);
 	assert.equal(agent.spec.template.inline.description, values.kagent.agent.description);
@@ -271,6 +276,7 @@ test("helm chart: harness env entries override the defaults by name", { skip: sk
 				env: [
 					{ name: "ZAI_API_KEY", value: "kagent-credential-injected" },
 					{ name: "TORUS_PERMISSION_MODE", value: "default" },
+					{ name: "TORUS_TRUST_DIALOG_TIMEOUT_MS", value: "120000" },
 				],
 			},
 		}),
@@ -280,10 +286,32 @@ test("helm chart: harness env entries override the defaults by name", { skip: sk
 			assert.deepEqual(env, {
 				TORUS_HOME: "/data/torus",
 				TORUS_PERMISSION_MODE: "default",
+				TORUS_TRUST_DIALOG_TIMEOUT_MS: "120000",
 				ZAI_API_KEY: "kagent-credential-injected",
 			});
 		},
 	);
+});
+
+test("helm chart: config sections reach the sandbox as a merge patch without `serve`", {
+	skip: skipHelm,
+}, () => {
+	const automode = { ask: ["touch *"] };
+	withValues({ ...kagentValues(), config: { automode, serve: { port: 1 } } }, (file) => {
+		const { harness } = harnessAndAgent(render(file));
+		const patch = envValue(harness.spec, "KAGENT_TORUS_CONFIG_JSON");
+		assert.deepEqual(JSON.parse(patch), { automode }, "serve stays out of the patch");
+	});
+});
+
+test("helm chart: an empty config renders no merge patch env", { skip: skipHelm }, () => {
+	for (const config of [{}, { serve: { port: 1 } }]) {
+		withValues({ ...kagentValues(), config }, (file) => {
+			const { harness } = harnessAndAgent(render(file));
+			assert.equal(envValue(harness.spec, "KAGENT_TORUS_CONFIG_JSON"), undefined);
+			assert.equal(envValue(harness.spec, "TORUS_TRUST_DIALOG_TIMEOUT_MS"), "86400000");
+		});
+	}
 });
 
 test("helm chart: a dedicated WorkerPool carries kagent's placement labels and the Harness follows it", {

@@ -55,7 +55,7 @@ kagent runs each agent as a sandboxed actor on Agent Substrate. A third-party ru
 | `EgressPolicy/<release>` | The origins you list under `kagent.egress.destinations`; the Agent selects it |
 | `WorkerPool/<release>` | Only with `kagent.workerPool.create=true`: a dedicated pool in the release namespace |
 
-The Harness env carries `TORUS_HOME=/data/torus` and `TORUS_PERMISSION_MODE` from `permissionMode`; entries in `kagent.harness.env` override a default of the same name. Snapshots land under `s3://ate-snapshots/<Harness name>/`, a prefix in the bucket of Substrate's bundled store; set `kagent.harness.snapshotLocation` when your store differs.
+The Harness env carries `TORUS_HOME=/data/torus` and `TORUS_PERMISSION_MODE` from `permissionMode`. It also carries `TORUS_TRUST_DIALOG_TIMEOUT_MS` and, when `config` is set, `KAGENT_TORUS_CONFIG_JSON`; both are described under [The published harness image](#the-published-harness-image). Entries in `kagent.harness.env` override a default of the same name. Snapshots land under `s3://ate-snapshots/<Harness name>/`, a prefix in the bucket of Substrate's bundled store; set `kagent.harness.snapshotLocation` when your store differs.
 
 ```yaml
 serve:
@@ -63,8 +63,8 @@ serve:
 kagent:
   enabled: true
   harness:
-    image: ghcr.io/example/torus-harness@sha256:<64 hex>
-    command: ["/usr/local/bin/torus-harness"]
+    image: ghcr.io/tankdonut/torus-kagent@sha256:<64 hex>
+    command: ["/usr/local/bin/kagent-torus"]
     env:
       - name: ZAI_API_KEY
         value: kagent-credential-injected
@@ -99,7 +99,38 @@ The contract is kagent's, documented in [Bring your own agent](https://kagent.de
 | Durable state | Write under `/data`, the one directory a suspend keeps |
 | Egress TLS | Trust the bundle kagent projects and names through `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, and the other CA variables |
 
-The stock `ghcr.io/tankdonut/torus` image does not implement this contract, so the chart has no default for `kagent.harness.image` and refuses an empty one. Env vars on the Harness are literals (`name` and `value`); kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
+### The published harness image
+
+`ghcr.io/tankdonut/torus-kagent` implements the contract: the torus image plus `kagent-torus`, the adapter built from [`adapters/kagent`](../adapters/kagent/Dockerfile). Every torus release publishes it, and `./make.sh harness-image` resolves a tag to the digest-pinned reference the Harness needs. The tag defaults to the package.json version of your checkout; pass `latest` for the tip of main. The chart stays bring-your-own-image, so `kagent.harness.image` has no default and `kagent.harness.command` is required:
+
+```sh
+helm install torus deploy/helm/torus --namespace kagent \
+  --set serve.enabled=false \
+  --set kagent.enabled=true \
+  --set kagent.harness.image=$(./make.sh harness-image) \
+  --set 'kagent.harness.command[0]=/usr/local/bin/kagent-torus'
+```
+
+The adapter supports three of kagent's model providers. The `ModelConfig` your Agent selects names one of them, and the adapter rejects any other provider by name:
+
+| kagent `provider` | torus api | Default `baseUrl` |
+| --- | --- | --- |
+| `openai` | `openai-completions` | `https://api.openai.com/v1` |
+| `anthropic` | `anthropic-messages` | `https://api.anthropic.com` |
+| `gemini` | `google-generative-ai` | `https://generativelanguage.googleapis.com` |
+
+A `base_url` on the ModelConfig replaces the default. The model runs as the torus model `kagent-<provider>/<model>`, and the session-title and permission models are pinned to it.
+
+The `config` values reach the sandbox too. When they hold any key other than `serve`, the chart renders them as `KAGENT_TORUS_CONFIG_JSON`. The adapter applies that value as a JSON merge patch (RFC 7386) over the config it writes for the kagent model: objects merge key by key, arrays and scalars replace, and `null` deletes. A list you set is the whole list: a merge patch replaces `automode.ask` wholesale rather than appending to it, so name every pattern you want allowed.
+
+`TORUS_TRUST_DIALOG_TIMEOUT_MS` bounds how long automode and sandbox approval dialogs wait before auto-denying ([configuration.md](configuration.md)). torus defaults to 120000 (two minutes); the chart sets 86400000 (24 hours) for the sandbox, because a question waits for a person through kagent. Override it through `kagent.harness.env` by name.
+
+The dialog bridge has two limitations:
+
+- Only `select` dialogs are bridged to kagent, as an `input-required` task; automode's question is one. `confirm`, `input`, and `editor` requests are cancelled so the turn continues.
+- A question interrupted by a suspend cannot be answered: kagent rejects the answer with `runtime has no parked turn to continue`. Send a new message to continue the session.
+
+Env vars on the Harness are literals (`name` and `value`); kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
 
 ### Worker pool placement
 

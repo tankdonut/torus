@@ -19,6 +19,7 @@
 | Test container image | `./make.sh image-test` |
 | Build the kagent harness image | `./make.sh harness` (the torus image plus the adapter binary; positional tag, `TORUS_IMAGE` overrides the base) |
 | Test the kagent harness adapter | `./make.sh harness-test` (Go vet and tests of `adapters/kagent`) |
+| Resolve the published kagent harness image | `./make.sh harness-image` (prints `ghcr.io/tankdonut/torus-kagent@<digest>` for a published tag; the tag defaults to the package.json version) |
 | Overhead bench (spawns engine, costs tokens) | `npm run bench:overhead` |
 | Startup bench (spawns engines, no tokens) | `npm run bench:startup` |
 | Per-turn FS microbench (no engine spawn) | `npm run bench:fs` |

@@ -129,10 +129,19 @@ bucket, `ate-snapshots`; each Harness takes a prefix under it.
 
 {{/*
 Env of the sandboxed harness. Only /data survives a suspend, so torus state
-lives under it; entries from values override a default of the same name.
+lives under it. A question waits for a person through kagent, so approval
+and automode dialogs wait a day rather than torus's two-minute default. The
+`config` values reach the sandbox as a merge patch over the config the harness
+binary renders, minus `serve`, which only the serve Deployment reads. Entries
+from values override a default of the same name.
 */}}
 {{- define "torus.kagent.harnessEnv" -}}
-{{- $env := dict "TORUS_HOME" "/data/torus" "TORUS_PERMISSION_MODE" .Values.permissionMode }}
+{{- $env := dict "TORUS_HOME" "/data/torus" "TORUS_PERMISSION_MODE" .Values.permissionMode "TORUS_TRUST_DIALOG_TIMEOUT_MS" "86400000" }}
+{{- $cfg := deepCopy (.Values.config | default dict) }}
+{{- $_ := unset $cfg "serve" }}
+{{- if not (empty $cfg) }}
+{{- $_ := set $env "KAGENT_TORUS_CONFIG_JSON" (toPrettyJson $cfg) }}
+{{- end }}
 {{- range .Values.kagent.harness.env }}
 {{- $_ := set $env .name .value }}
 {{- end }}
