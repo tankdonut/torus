@@ -56,6 +56,11 @@
       "automerge": false
     },
     {
+      "description": "The kagent harness module pin stays manual: its packages are shared mechanisms, not a stability contract.",
+      "matchPackageNames": ["github.com/kagent-dev/kagent/go"],
+      "automerge": false
+    },
+    {
       "description": "Major updates require manual review.",
       "matchUpdateTypes": ["major"],
       "automerge": false

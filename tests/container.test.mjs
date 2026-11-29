@@ -6,12 +6,15 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 // Static drift guards (always on, no docker) + docker-gated dynamic smokes for
-// the torus container image. Dynamic tests only run under
-// `TORUS_CONTAINER_TESTS=1` (what ./make.sh image-test sets); they probe an
-// already-built image and never build one.
+// the torus container image and the kagent harness image built on top of it.
+// Dynamic tests only run under `TORUS_CONTAINER_TESTS=1` (what
+// ./make.sh image-test sets); they probe an already-built image and never
+// build one. The harness cases are keyed on TORUS_KAGENT_IMAGE and skip
+// while it is unset, so ./make.sh image-test (torus only) runs clean.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+const kagentDockerfile = readFileSync(path.join(root, "adapters", "kagent", "Dockerfile"), "utf8");
 const toolVersions = readFileSync(path.join(root, ".tool-versions"), "utf8");
 const dockerignore = readFileSync(path.join(root, ".dockerignore"), "utf8");
 const ciWorkflow = readFileSync(path.join(root, ".github", "workflows", "ci.yml"), "utf8");
@@ -174,6 +177,33 @@ test("container: image bakes payload deps — no first-run npm bootstrap", () =>
 	}
 });
 
+test("container: harness Dockerfile pins its builder, runs as torus, and keeps the kagent-torus entrypoint", () => {
+	const builder = /^FROM --platform=\$BUILDPLATFORM (\S+) AS builder$/m.exec(kagentDockerfile);
+	assert.ok(
+		builder,
+		"adapters/kagent/Dockerfile must open with FROM --platform=$BUILDPLATFORM <image> AS builder",
+	);
+	assert.match(
+		builder[1],
+		/^[^:@\s]+:[^:@\s]+@sha256:[0-9a-f]{64}$/,
+		"the harness builder FROM must be <image>:<tag>@sha256:<digest> — the golang toolchain is digest-pinned, not floating",
+	);
+	const userInstructions = kagentDockerfile.match(/^USER \S+$/gm) ?? [];
+	assert.equal(
+		userInstructions.at(-1),
+		"USER torus",
+		"the harness image must end on USER torus (the last USER instruction) — it runs as non-root",
+	);
+	assert.ok(
+		kagentDockerfile.includes('ENTRYPOINT ["/usr/local/bin/kagent-torus"]'),
+		'adapters/kagent/Dockerfile must keep ENTRYPOINT ["/usr/local/bin/kagent-torus"]',
+	);
+	assert.ok(
+		/^EXPOSE 80 8081$/m.test(kagentDockerfile),
+		"adapters/kagent/Dockerfile must EXPOSE 80 8081",
+	);
+});
+
 test("container: PR validation and publishing are separate jobs with separate grants", () => {
 	assert.ok(/^ {2}container-pr:$/m.test(ciWorkflow), "ci.yml must define a container-pr job");
 	const prJob = ciWorkflow.slice(
@@ -210,6 +240,41 @@ test("container: PR validation and publishing are separate jobs with separate gr
 	assert.ok(
 		!ciWorkflow.includes("NODE_VERSION="),
 		"no job may pass the retired NODE_VERSION build arg",
+	);
+});
+
+test("container: the harness adapter has its own PR job on the same non-publish gate", () => {
+	assert.ok(/^ {2}harness-pr:$/m.test(ciWorkflow), "ci.yml must define a harness-pr job");
+	const harnessJob = ciWorkflow.slice(
+		ciWorkflow.indexOf("  harness-pr:"),
+		ciWorkflow.indexOf("\n  container:\n"),
+	);
+	assert.ok(
+		harnessJob.includes("github.ref != 'refs/heads/main'") &&
+			harnessJob.includes("!startsWith(github.ref, 'refs/tags/v')"),
+		"harness-pr must run exactly on non-publish refs (not main, not a tag)",
+	);
+	assert.ok(
+		!harnessJob.includes("packages: write"),
+		"harness-pr must hold no registry write grant",
+	);
+	assert.ok(
+		!harnessJob.includes("docker/login-action"),
+		"harness-pr must never log in to a registry",
+	);
+	assert.ok(
+		harnessJob.includes("go-version-file: adapters/kagent/go.mod"),
+		"harness-pr must take its Go version from adapters/kagent/go.mod",
+	);
+	assert.ok(
+		harnessJob.includes("./make.sh harness-test"),
+		"harness-pr must run the Go vet and tests",
+	);
+	assert.ok(
+		harnessJob.includes(
+			"docker build -f adapters/kagent/Dockerfile adapters/kagent --target builder",
+		),
+		"harness-pr must compile the builder stage (the runtime stage needs the publish job's image reference)",
 	);
 });
 
@@ -319,6 +384,8 @@ test("container: ci.yml builds each platform once, tests the pushed digest, merg
 
 const GATED = process.env.TORUS_CONTAINER_TESTS === "1";
 const IMAGE = process.env.TORUS_IMAGE ?? "torus:dev";
+const KAGENT_IMAGE = process.env.TORUS_KAGENT_IMAGE;
+const KAGENT_GATED = GATED && KAGENT_IMAGE !== undefined;
 
 function dockerRun(args, timeoutMs) {
 	return spawnSync("docker", args, {
@@ -348,6 +415,24 @@ function gated(t) {
 		t.skip("docker-gated: run via ./make.sh image-test (TORUS_CONTAINER_TESTS=1)");
 		return false;
 	}
+	return dockerUp(t);
+}
+
+// Same gate for the harness image, additionally keyed on the image reference
+// so a torus-only run (./make.sh image-test) skips the harness cases cleanly.
+function gatedHarness(t) {
+	if (!GATED) {
+		t.skip("docker-gated: run with TORUS_CONTAINER_TESTS=1 and TORUS_KAGENT_IMAGE set");
+		return false;
+	}
+	if (!KAGENT_GATED) {
+		t.skip("docker-gated: TORUS_KAGENT_IMAGE is not set (built by ./make.sh harness)");
+		return false;
+	}
+	return dockerUp(t);
+}
+
+function dockerUp(t) {
 	const info = spawnSync("docker", ["info"], { encoding: "utf8", timeout: 30_000 });
 	if (info.status !== 0) {
 		t.skip("docker-gated: docker daemon unavailable");
@@ -366,6 +451,18 @@ function requireImage() {
 		);
 	}
 	imageVerified = true;
+}
+
+let kagentImageVerified = false;
+function requireKagentImage() {
+	if (kagentImageVerified) return;
+	const inspect = dockerRun(["image", "inspect", KAGENT_IMAGE], 30_000);
+	if (inspect.status !== 0) {
+		assert.fail(
+			`image ${KAGENT_IMAGE} not found — run ./make.sh harness first (${describeResult(inspect)})`,
+		);
+	}
+	kagentImageVerified = true;
 }
 
 test("container: default entrypoint boots the engine (docker-gated)", (t) => {
@@ -495,4 +592,36 @@ test("container: non-root user with writable torus home (docker-gated)", (t) => 
 		60_000,
 	);
 	assert.equal(write.status, 0, `~/.torus must be writable: ${describeResult(write)}`);
+});
+
+test("container: harness refuses to start without KAGENT_BOOTSTRAP_JSON (docker-gated)", (t) => {
+	if (!gatedHarness(t)) return;
+	requireKagentImage();
+	// --check validates the environment and exits; with no bootstrap JSON it
+	// must fail closed (non-zero) with a structured error naming the variable,
+	// not crash. Podman's docker shim prints a banner before the JSON line,
+	// so the output is matched by inclusion, never by line count.
+	const run = dockerRun(["run", "--rm", KAGENT_IMAGE, "--check"], 60_000);
+	assert.notEqual(
+		run.status,
+		0,
+		`--check must fail without KAGENT_BOOTSTRAP_JSON: ${describeResult(run)}`,
+	);
+	const out = `${stdoutOf(run)}\n${(run.stderr ?? "").trim()}`;
+	assert.ok(
+		out.includes("KAGENT_BOOTSTRAP_JSON"),
+		`--check failure must name KAGENT_BOOTSTRAP_JSON: ${describeResult(run)}`,
+	);
+	assert.ok(
+		!out.includes("panic"),
+		`--check must report an error, not panic: ${describeResult(run)}`,
+	);
+});
+
+test("container: harness runs as non-root uid 1000 (docker-gated)", (t) => {
+	if (!gatedHarness(t)) return;
+	requireKagentImage();
+	const uid = dockerRun(["run", "--rm", "--entrypoint", "id", KAGENT_IMAGE, "-u"], 60_000);
+	assert.equal(uid.status, 0, `id -u failed: ${describeResult(uid)}`);
+	assert.equal(stdoutOf(uid), "1000", "harness image must run as non-root uid 1000 (USER torus)");
 });
