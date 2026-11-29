@@ -17,6 +17,8 @@
 | Pack the embedded dependency tree (needs the npm registry) | `node scripts/pack-payload-tree.mjs` |
 | Build container image | `./make.sh image` |
 | Test container image | `./make.sh image-test` |
+| Build the kagent harness image | `./make.sh harness` (the torus image plus the adapter binary; positional tag, `TORUS_IMAGE` overrides the base) |
+| Test the kagent harness adapter | `./make.sh harness-test` (Go vet and tests of `adapters/kagent`) |
 | Overhead bench (spawns engine, costs tokens) | `npm run bench:overhead` |
 | Startup bench (spawns engines, no tokens) | `npm run bench:startup` |
 | Per-turn FS microbench (no engine spawn) | `npm run bench:fs` |
@@ -36,6 +38,7 @@
 | `docs/` | Reference docs (`docs/extensions.md` and `docs/configuration.md`, coverage-tested; `docs/agents.md`, agent-file contract + enforcement; `docs/style.md`, the writing rubric both linters enforce; `docs/smoke-checklist.md`, manual TTY smokes) | `docs/extensions.md` |
 | `site/` | Astro static site deployed to GitHub Pages (own commands and rules) | `site/AGENTS.md` |
 | `deploy/` | Deployment manifests, one directory per platform; `deploy/helm/torus` is the Helm chart (the `torus serve` deployment plus optional kagent Harness registration) | `deploy/helm/torus/values.yaml` |
+| `adapters/` | External harness adapters, one Go module each; `adapters/kagent` is the kagent Harness adapter (`./make.sh harness` builds its image) | `adapters/kagent/cmd/kagent-torus/main.go` |
 
 ## External References
 
@@ -64,7 +67,7 @@
 
 Commit subjects are release-mechanical: release-please maps them to version bumps and changelog entries. `feat:` lands under Features and bumps the minor, `fix:` lands under Bug Fixes and bumps the patch, `!` or a `BREAKING CHANGE:` footer is breaking (minor while 0.x via `bump-minor-pre-major`, major after 1.0), and `chore:`, `ci:`, `docs:`, `test:` bump nothing. Subjects may carry a Conventional Commits scope after the type, e.g. `feat(extensions/hashline):` or `fix(agents):`; the full subject-to-effect table is in [docs/release-workflow.md](docs/release-workflow.md).
 
-- Scopes never change the bump: `feat(extensions/hashline):` bumps exactly like `feat:`. Use `area/name` when the change stays inside one item of an area (`fix(extensions/hashline):`, `feat(agents/leader):`), the bare area when it spans the area (`fix(agents):`, `chore(tests):`), and no scope for cross-cutting changes. Scope names copy the repo's directory segments (`extensions`, `agents`, `skills`, `tests`, `runtime`, `scripts`, `docs`, `deploy`) so each area keeps one spelling; `deps` is reserved for dependency bumps (engine pins land as `feat(deps):`, below).
+- Scopes never change the bump: `feat(extensions/hashline):` bumps exactly like `feat:`. Use `area/name` when the change stays inside one item of an area (`fix(extensions/hashline):`, `feat(agents/leader):`), the bare area when it spans the area (`fix(agents):`, `chore(tests):`), and no scope for cross-cutting changes. Scope names copy the repo's directory segments (`extensions`, `agents`, `skills`, `tests`, `runtime`, `scripts`, `docs`, `deploy`, `adapters`) so each area keeps one spelling; `deps` is reserved for dependency bumps (engine pins land as `feat(deps):`, below).
 
 - Docs follow `docs/style.md`; `tests/docs-style.test.mjs` enforces its mechanical rules (banned filler, prose em dashes, retired keywords, link resolution, README quickstart ordering) and markdownlint enforces the structural ones via `npm run lint`. Dispatches for prose work pass the `technical-writing` skill. Exemptions: `CHANGELOG.md` (release-please output) and non-markdown regenerated artifacts (`docs/efficiency.html`, `docs/bench-records.json`). `docs/efficiency.md` is hand-maintained and fully in purview; only its pasted bench numbers are exempt from the no-hand-written-numbers rule.
 - Engine-pin bumps (`@earendil-works/pi-*` in `package.json`) land as `feat(deps):` (every shipped binary carries the pin, so they are user-visible). Renovate applies this automatically (`renovate.json` `packageRules`); hand-bumped pins keep the same subject. Engine-pin bumps also require the release-workflow env-audit step before merge: re-run `tests/env-hygiene.test.mjs` and re-verify the engine's `.env` autoload behavior (`docs/release-workflow.md`).

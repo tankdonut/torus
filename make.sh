@@ -32,6 +32,13 @@ case "$cmd" in
 	image-test)
 		TORUS_CONTAINER_TESTS=1 TORUS_IMAGE="${2:-torus:dev}" node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/container.test.mjs
 		;;
+	harness)
+		version="$(node -p "require('./package.json').version")"
+		docker build -f adapters/kagent/Dockerfile adapters/kagent --build-arg TORUS_IMAGE="${TORUS_IMAGE:-ghcr.io/tankdonut/torus:$version}" -t "${2:-torus-kagent:dev}"
+		;;
+	harness-test)
+		cd adapters/kagent && go vet ./... && go test ./...
+		;;
 	link)
 		npm link
 		which torus || true
@@ -73,6 +80,8 @@ commands:
   build     build the single-file binary (scripts/build-binary.sh [dist-dir] [--target t])
   image     build the container image from Dockerfile (pins from .tool-versions)
   image-test run the container test suite (TORUS_IMAGE=<tag> to override)
+  harness   build the kagent harness image from the torus image (TORUS_IMAGE=<ref> to override)
+  harness-test run the Go vet and tests of adapters/kagent
   link      npm link the torus bin
   check     typecheck + lint + test + smoke
   help      show this help
