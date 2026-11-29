@@ -465,11 +465,12 @@ func TestRunRetryFailure(t *testing.T) {
 }
 
 // A slash-command handler can raise a dialog before the engine answers the
-// prompt. The fake raises one first and answers the prompt afterwards, so the
-// dismissal must happen while Run is still waiting on Prompt.
-func TestRunDismissesADialogRaisedWhileThePromptIsPending(t *testing.T) {
+// prompt. The fake raises a confirm first and answers the prompt afterwards,
+// so the dismissal must happen while Run is still waiting on Prompt. (A
+// select raised there parks the turn instead; see pending_test.go.)
+func TestRunDismissesAConfirmRaisedWhileThePromptIsPending(t *testing.T) {
 	steps := []any{map[string]any{
-		"dialog":          map[string]any{"method": "select", "title": "Pick one", "options": []string{"a", "b"}},
+		"dialog":          map[string]any{"method": "confirm", "title": "Clear session?", "message": "All messages will be lost."},
 		"dialogTimeoutMs": 5000,
 	}}
 	answers := accepted()
@@ -481,8 +482,8 @@ func TestRunDismissesADialogRaisedWhileThePromptIsPending(t *testing.T) {
 	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
 		t.Fatalf("Run() = %#v, %v, want the handled prompt to end the turn", outcome, err)
 	}
-	if record := logRecord(t, logs, "torus dialog dismissed"); record["method"] != "select" {
-		t.Errorf("dismissal record = %v, want the select dismissed while the prompt was pending", record)
+	if record := logRecord(t, logs, "torus dialog dismissed"); record["method"] != "confirm" {
+		t.Errorf("dismissal record = %v, want the confirm dismissed while the prompt was pending", record)
 	}
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
 		t.Errorf("Run() took %s; the dialog must not hold the prompt", elapsed)

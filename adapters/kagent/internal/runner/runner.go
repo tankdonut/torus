@@ -90,6 +90,9 @@ type Runner struct {
 	sessions string // <home>/sessions, the engine's --session-dir
 	// closeClient ends a turn's child; tests replace it to inject a failure.
 	closeClient func(*pirpc.Client) error
+	// respond answers an extension dialog through the client; tests replace
+	// it to see the answers put on the wire, which the child never echoes.
+	respond func(*pirpc.Client, context.Context, string, any) error
 }
 
 // New applies the defaults and returns a runner. It fails only on an Options
@@ -120,6 +123,7 @@ func New(opts Options) (*Runner, error) {
 		home:        home,
 		sessions:    filepath.Join(home, "sessions"),
 		closeClient: (*pirpc.Client).Close,
+		respond:     (*pirpc.Client).ExtensionUIResponse,
 	}, nil
 }
 
@@ -151,13 +155,17 @@ func (r *Runner) Validate(ctx context.Context) error {
 	return nil
 }
 
-// Close releases the runner. Each turn's engine child is closed by Run, so
-// there is nothing left to release; the method exists so the executor can
-// own the runner as its io.Closer.
+// Close releases the runner. Each turn's engine child is closed by Run, or
+// by the PendingTurn of a turn that parked on a dialog, so there is nothing
+// left to release; the method exists so the executor can own the runner as
+// its io.Closer.
 func (r *Runner) Close() error { return nil }
 
 // Run runs one turn on a fresh engine process and returns once the engine
-// has settled, failed, or been canceled through ctx.
+// has settled, failed, or been canceled through ctx. A select dialog the
+// engine raises parks the turn instead: the outcome carries a PendingTurn,
+// the child stays alive on the open dialog, and kagent resumes or cancels
+// the turn through it.
 //
 // An engine failure the user should see is an Outcome.Failure; an error is
 // reserved for defects (the process cannot be started, a record cannot be
@@ -185,12 +193,17 @@ func (r *Runner) Run(ctx context.Context, turn runtime.Turn, sink runtime.EventS
 		return runtime.Outcome{}, fmt.Errorf("start torus: %w", err)
 	}
 	s := newSession(r, client, turn, sink)
+	parked := false
 	defer func() {
-		if err := s.close(); err != nil {
-			r.opts.Logger.Debug("torus child close failed", "error", err)
+		// A parked turn leaves its child alive on the open dialog; the
+		// PendingTurn closes it.
+		if !parked {
+			s.closeQuietly()
 		}
 	}()
-	return s.run(ctx)
+	outcome, err := s.run(ctx)
+	parked = outcome.Pending != nil
+	return outcome, err
 }
 
 // argv is the launcher's argv for one turn: the engine in RPC mode, writing
@@ -229,8 +242,8 @@ func (r *Runner) env() []string {
 }
 
 // session is one turn on one engine child: the client, the record loop's
-// channels, and the translation state. The record loop runs on Run's
-// goroutine; only the dialog dismissal runs beside it.
+// channels, and the translation state. The loops run on Run's or Resume's
+// goroutine; only the dialog pump runs beside them.
 type session struct {
 	runner *Runner
 	client *pirpc.Client
@@ -238,13 +251,24 @@ type session struct {
 	sink   runtime.EventSink
 	state  *translator
 	logger *slog.Logger
+	// sessionID is the engine's session, bound once the prompt starts a run.
+	sessionID string
+	// phase is where the turn is: waiting for the prompt's answer, or
+	// translating the run's records.
+	phase turnPhase
 
 	events  <-chan json.RawMessage
 	settled <-chan pirpc.Settled
 	done    <-chan *pirpc.ExitError
+	// prompt delivers the Prompt call's result once, from the goroutine that
+	// sent it.
+	prompt chan promptResult
+	// parked receives the selects the dialog pump forwards, in arrival order,
+	// and closes with the child's dialogs.
+	parked chan pirpc.UIRequest
 
-	// dialogsDone closes once the dialog dismissal goroutine has ended, which
-	// close waits for after the child is gone.
+	// dialogsDone closes once the dialog pump has ended, which close waits
+	// for after the child is gone.
 	dialogsDone chan struct{}
 
 	// canceling is set while the cancel path runs the loop.
@@ -269,7 +293,7 @@ func newSession(runner *Runner, client *pirpc.Client, turn runtime.Turn, sink ru
 
 // run drives the turn: the session id, the prompt, then the records.
 func (s *session) run(ctx context.Context) (runtime.Outcome, error) {
-	s.dismissDialogs(ctx)
+	s.pumpDialogs(ctx)
 	state, err := s.client.GetState(ctx)
 	if err != nil {
 		return s.commandFailed(ctx, "get_state", err)
@@ -286,10 +310,154 @@ func (s *session) run(ctx context.Context) (runtime.Outcome, error) {
 	if sessionState.SessionID == "" {
 		return runtime.Outcome{}, errors.New("torus reported no session id")
 	}
-	prompt, err := s.client.Prompt(ctx, s.turn.Prompt)
-	if err != nil {
-		return s.commandFailed(ctx, "prompt", err)
+	s.sessionID = sessionState.SessionID
+	s.phase = prompting
+	s.sendPrompt(ctx)
+	return s.awaitPrompt(ctx, false)
+}
+
+// promptResult is what the Prompt call returned.
+type promptResult struct {
+	response pirpc.Response
+	err      error
+}
+
+// sendPrompt sends the prompt on a goroutine that delivers the call's result
+// on s.prompt. The call is detached from ctx: kagent cancels Run's context
+// as soon as Run returns, and a select that parks the turn before the prompt
+// is answered must leave the call pending for Resume. The call still ends
+// with the engine's answer, the client's command timeout, or the child's
+// exit.
+func (s *session) sendPrompt(ctx context.Context) {
+	result := make(chan promptResult, 1)
+	s.prompt = result
+	go func() {
+		response, err := s.client.Prompt(context.WithoutCancel(ctx), s.turn.Prompt)
+		result <- promptResult{response: response, err: err}
+	}()
+}
+
+// awaitPrompt waits for the engine's answer to the prompt and handles it. A
+// select raised meanwhile parks the turn, which is how a slash-command
+// handler's dialog is seen: the engine answers the prompt only once the
+// handler has returned.
+//
+// resumed says the wait continues after such a park. The call that sent the
+// prompt may have failed meanwhile, because the client bounds every command
+// while the engine held the answer until the dialog was resolved. The answer
+// still comes, as a response record nobody awaits, so it is then read from
+// the events; it is due within one more command timeout of the dialog's
+// resolution, or the prompt counts as unanswered.
+func (s *session) awaitPrompt(ctx context.Context, resumed bool) (runtime.Outcome, error) {
+	var (
+		lost       error
+		late       <-chan time.Time
+		lateEvents <-chan json.RawMessage
+		ahead      []json.RawMessage
+		timer      *time.Timer
+	)
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	readLate := func(err error) {
+		lost = err
+		s.prompt = nil
+		lateEvents = s.events
+		s.logger.Debug("torus prompt answer outlasted the command timeout; reading it as a record", "error", err)
+		timer = time.NewTimer(s.runner.commandTimeout())
+		late = timer.C
 	}
+	// A failed call on a resumed turn either lost its answer to the command
+	// timeout, or the child left, which the exit path judges.
+	lostAnswer := func(result promptResult) (handled bool) {
+		if !resumed || result.err == nil {
+			return false
+		}
+		var exit *pirpc.ExitError
+		if errors.As(result.err, &exit) {
+			return false
+		}
+		readLate(result.err)
+		return true
+	}
+	if resumed {
+		select {
+		case result := <-s.prompt:
+			if !lostAnswer(result) {
+				return s.promptAnswered(ctx, result)
+			}
+		default:
+		}
+	}
+	for {
+		select {
+		case result := <-s.prompt:
+			if lostAnswer(result) {
+				continue
+			}
+			return s.promptAnswered(ctx, result)
+		case raw, ok := <-lateEvents:
+			if !ok {
+				lateEvents = nil
+				continue
+			}
+			response, isAnswer := latePromptResponse(raw)
+			if !isAnswer {
+				ahead = append(ahead, raw)
+				continue
+			}
+			// The engine writes its answer before the run's first record, so
+			// what preceded it is translated first, in order.
+			for _, record := range ahead {
+				if err := s.state.record(record, s.sink, s.logger); err != nil {
+					return runtime.Outcome{}, err
+				}
+			}
+			return s.promptAnswered(ctx, promptResult{response: response})
+		case request, ok := <-s.parked:
+			if !ok {
+				s.parked = nil
+				continue
+			}
+			return s.parkOutcome(request)
+		case exit, ok := <-s.done:
+			if !ok {
+				s.done = nil
+				continue
+			}
+			return s.exited(exit)
+		case <-late:
+			return s.commandFailed(ctx, "prompt", lost)
+		case <-ctx.Done():
+			return s.cancel(ctx)
+		}
+	}
+}
+
+// latePromptResponse recognizes the prompt's answer among the records nobody
+// awaited: a response record for the prompt command.
+func latePromptResponse(raw json.RawMessage) (pirpc.Response, bool) {
+	var record struct {
+		Type    string          `json:"type"`
+		Command string          `json:"command"`
+		Success *bool           `json:"success"`
+		Error   string          `json:"error"`
+		Data    json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &record); err != nil || record.Type != "response" || record.Command != "prompt" {
+		return pirpc.Response{}, false
+	}
+	return pirpc.Response{Success: record.Success != nil && *record.Success, Error: record.Error, Data: record.Data}, true
+}
+
+// promptAnswered handles the engine's answer to the prompt.
+func (s *session) promptAnswered(ctx context.Context, result promptResult) (runtime.Outcome, error) {
+	if result.err != nil {
+		return s.commandFailed(ctx, "prompt", result.err)
+	}
+	prompt := result.response
 	if !prompt.Success {
 		// Rejected before acceptance: no run started, so there is nothing to wait for.
 		return runtime.Outcome{Failure: newFailure("%s", prompt.Error)}, nil
@@ -303,10 +471,11 @@ func (s *session) run(ctx context.Context) (runtime.Outcome, error) {
 		return runtime.Outcome{}, nil
 	}
 	// started or queued: a run is under way and binds the Actor's continuation.
-	if err := s.sink.SessionStarted(runtime.SessionStarted{ContinuationID: sessionState.SessionID}); err != nil {
+	if err := s.sink.SessionStarted(runtime.SessionStarted{ContinuationID: s.sessionID}); err != nil {
 		return runtime.Outcome{}, err
 	}
-	s.logger.Info("torus turn", "sessionId", sessionState.SessionID, "task", s.turn.TaskID, "resumed", s.turn.ContinuationID != "")
+	s.logger.Info("torus turn", "sessionId", s.sessionID, "task", s.turn.TaskID, "resumed", s.turn.ContinuationID != "")
+	s.phase = translating
 	end, outcome, err := s.translate(ctx)
 	if end != turnCanceled {
 		return outcome, err
@@ -357,6 +526,8 @@ const (
 	turnExited
 	// turnCanceled: ctx ended; the cancel path takes over.
 	turnCanceled
+	// turnParked: a select waits for kagent's user; outcome carries it.
+	turnParked
 	// turnDefect: the loop could not continue; err is final.
 	turnDefect
 )
@@ -404,6 +575,17 @@ func (s *session) translate(ctx context.Context) (turnEnd, runtime.Outcome, erro
 			}
 			outcome, err := s.exited(exit)
 			return turnExited, outcome, err
+		case request, ok := <-s.parked:
+			if !ok {
+				s.parked = nil
+				continue
+			}
+			if s.canceling {
+				s.dismiss(ctx, request)
+				continue
+			}
+			outcome, err := s.parkOutcome(request)
+			return turnParked, outcome, err
 		case <-ctx.Done():
 			return turnCanceled, runtime.Outcome{}, nil
 		}
@@ -430,27 +612,58 @@ func (s *session) drain(ctx context.Context) error {
 	}
 }
 
-// dismissDialogs answers every dialog the engine raises during the turn with
-// cancelled, from the moment the child starts until it is closed, so the
-// engine never parks on an answer nobody will give: automode reads a
-// dismissed select as a denial, and the turn goes on. It runs beside Run
-// rather than in the record loop because the engine raises a dialog from a
-// slash-command handler before it answers the prompt, while Run is still
-// waiting on Prompt. A select that parks the task for kagent replaces the
-// dismissal on this same session through client.ExtensionUIResponse.
-func (s *session) dismissDialogs(ctx context.Context) {
+// parkedBuffer bounds the selects waiting for the turn's loop. The engine
+// raises one dialog at a time, so a queue this deep means nobody is driving
+// the turn; the overflow is dismissed like the other dialogs.
+const parkedBuffer = 16
+
+// pumpDialogs owns the child's dialogs from its start until it is closed,
+// beside Run and Resume: a confirm, input, or editor is answered cancelled
+// at once, so the engine never parks on an answer nobody will give, and a
+// select is forwarded to the parked channel, where the turn's loop parks the
+// task for kagent's user. It runs beside the loops rather than inside them
+// because the engine raises a slash-command handler's dialog before it
+// answers the prompt.
+func (s *session) pumpDialogs(ctx context.Context) {
 	dialogs := s.client.Dialogs()
+	parked := make(chan pirpc.UIRequest, parkedBuffer)
+	s.parked = parked
 	s.dialogsDone = make(chan struct{})
 	go func() {
 		defer close(s.dialogsDone)
+		defer close(parked)
 		ctx := context.WithoutCancel(ctx)
 		for request := range dialogs {
-			s.logger.Debug("torus dialog dismissed", "method", request.Method, "id", request.ID)
-			if err := s.client.ExtensionUIResponse(ctx, request.ID, nil); err != nil {
-				s.logger.Debug("torus dialog dismissal not delivered", "error", err)
+			if request.Method == "select" {
+				select {
+				case parked <- request:
+					s.logger.Debug("torus select forwarded", "id", request.ID)
+					continue
+				default:
+					s.logger.Debug("torus select queue full; dismissed", "id", request.ID)
+				}
 			}
+			s.dismiss(ctx, request)
 		}
 	}()
+}
+
+// dismiss answers a dialog with cancelled, so the engine goes on: automode
+// reads a dismissed select as a denial.
+func (s *session) dismiss(ctx context.Context, request pirpc.UIRequest) {
+	s.logger.Debug("torus dialog dismissed", "method", request.Method, "id", request.ID)
+	s.answer(ctx, request.ID, nil)
+}
+
+// answer sends a dialog's response; a nil value dismisses it.
+func (s *session) answer(ctx context.Context, id string, value any) {
+	respond := s.runner.respond
+	if respond == nil {
+		respond = (*pirpc.Client).ExtensionUIResponse
+	}
+	if err := respond(s.client, ctx, id, value); err != nil {
+		s.logger.Debug("torus dialog answer not delivered", "id", id, "error", err)
+	}
 }
 
 func (s *session) settledOutcome(settled pirpc.Settled) (runtime.Outcome, error) {
@@ -500,12 +713,32 @@ func (s *session) exited(exit *pirpc.ExitError) (runtime.Outcome, error) {
 }
 
 // finish emits what the turn left open, once per turn.
-func (s *session) finish(reason endReason) error {
+func (s *session) finish(reason endReason) error { return s.finishOn(s.sink, reason) }
+
+// finishOn is finish on a given sink.
+func (s *session) finishOn(sink runtime.EventSink, reason endReason) error {
 	if s.finished {
 		return nil
 	}
 	s.finished = true
-	return s.state.finish(s.sink, reason)
+	return s.state.finish(sink, reason)
+}
+
+// commandTimeout is the bound on one engine command's answer, the one the
+// client applies.
+func (r *Runner) commandTimeout() time.Duration {
+	if r.opts.CommandTimeout > 0 {
+		return r.opts.CommandTimeout
+	}
+	return pirpc.DefaultCommandTimeout
+}
+
+// closeQuietly is close with its failure logged, for the paths that have no
+// caller left to tell.
+func (s *session) closeQuietly() {
+	if err := s.close(); err != nil {
+		s.logger.Debug("torus child close failed", "error", err)
+	}
 }
 
 // close ends the child and releases its pipes; later calls are no-ops.

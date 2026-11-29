@@ -22,15 +22,7 @@ import (
 // cancellation cleanup.
 func (s *session) cancel(ctx context.Context) (runtime.Outcome, error) {
 	s.canceling = true
-	graceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.runner.opts.CancelGrace)
-	defer cancel()
-	// Abort's response arrives once the session is idle, so the grace bounds
-	// it too; the settle itself is read from the buffered channel below.
-	// An error here only means the engine is already gone or stuck.
-	_, _ = s.client.Abort(graceCtx)
-	_, _, _ = s.translate(graceCtx)
-
-	closeErr := s.close()
+	closeErr := s.abortAndClose(ctx)
 	if err := s.finish(endCanceled); err != nil {
 		return runtime.Outcome{}, err
 	}
@@ -38,4 +30,19 @@ func (s *session) cancel(ctx context.Context) (runtime.Outcome, error) {
 		return runtime.Outcome{}, &runtime.CancellationError{Err: closeErr}
 	}
 	return runtime.Outcome{}, ctx.Err()
+}
+
+// abortAndClose is the orderly stop: the engine's abort ends the run and
+// settles the session with aborted set, Options.CancelGrace bounds the wait
+// for it, the records until then are translated, and the child is closed.
+// It returns the close error.
+func (s *session) abortAndClose(ctx context.Context) error {
+	graceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.runner.opts.CancelGrace)
+	defer cancel()
+	// Abort's response arrives once the session is idle, so the grace bounds
+	// it too; the settle itself is read from the buffered channel below.
+	// An error here only means the engine is already gone or stuck.
+	_, _ = s.client.Abort(graceCtx)
+	_, _, _ = s.translate(graceCtx)
+	return s.close()
 }

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 	apia2a "github.com/kagent-dev/kagent/go/api/a2a"
 	"github.com/kagent-dev/kagent/go/harness/runtime"
+	runtimea2a "github.com/kagent-dev/kagent/go/harness/runtime/a2a"
 
 	"github.com/tankdonut/torus/adapters/kagent/internal/pirpc/fakechild"
 	"github.com/tankdonut/torus/adapters/kagent/internal/runner"
@@ -103,13 +105,19 @@ func terminal(t *testing.T, events []a2atype.Event) *a2atype.TaskStatusUpdateEve
 // given script. records, when set, is replayed once the prompt is accepted.
 func fakeConfig(t *testing.T, prompt map[string]any, records string) ExecutorConfig {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	steps := []any{}
 	if records != "" {
 		steps = append(steps, map[string]any{"emit": records})
+	}
+	return scriptedConfig(t, prompt, steps)
+}
+
+// scriptedConfig is fakeConfig with the fake child's steps given in full.
+func scriptedConfig(t *testing.T, prompt map[string]any, steps []any) ExecutorConfig {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
 	script := map[string]any{
 		"steps": steps,
@@ -341,5 +349,158 @@ func TestUUIDValidator(t *testing.T) {
 	err := uuidValidator("not-a-session")
 	if err == nil || !strings.Contains(err.Error(), "invalid torus session ID") {
 		t.Errorf("uuidValidator() error = %v, want one naming the session ID", err)
+	}
+}
+
+// trustOptions are automode's labels; trustDialogSteps is a fake child that
+// streams the start of a reply, then raises the trust dialog, which holds
+// the turn until it is answered, then replays the rest of the turn.
+var trustOptions = []string{"Allow once", "Always allow (this session)", "Deny"}
+
+func trustDialogSteps(t *testing.T) []any {
+	t.Helper()
+	return []any{
+		map[string]any{"emit": turnFixture(t, "partial.jsonl")},
+		map[string]any{"sleepMs": 300},
+		map[string]any{
+			"dialog":          map[string]any{"method": "select", "title": "automode: bash matches ask rule git push *\n\n  git push origin main\n\nAllow?", "options": trustOptions},
+			"dialogTimeoutMs": 5000,
+		},
+		map[string]any{"emit": turnFixture(t, "turn.jsonl")},
+	}
+}
+
+// parkTask drives one execution until the task is input-required and returns
+// the status update that says so. The events before it are the turn's own.
+func parkTask(t *testing.T, exec a2asrv.AgentExecutor, ctx context.Context, taskID string) *a2atype.TaskStatusUpdateEvent {
+	t.Helper()
+	events, errs := drive(exec.Execute(ctx, request(taskID, "run the push")))
+	if len(errs) != 0 || len(events) < 2 {
+		t.Fatalf("first execution events/errors = %#v/%v, want working then input-required", events, errs)
+	}
+	if first, ok := events[0].(*a2atype.TaskStatusUpdateEvent); !ok || first.Status.State != a2atype.TaskStateWorking {
+		t.Fatalf("first event = %#v, want the working state", events[0])
+	}
+	update, ok := events[len(events)-1].(*a2atype.TaskStatusUpdateEvent)
+	if !ok || update.Status.State != a2atype.TaskStateInputRequired {
+		t.Fatalf("last event = %#v, want input-required", events[len(events)-1])
+	}
+	return update
+}
+
+// askUserAnswer is the request kagent delivers for the user's choice: a new
+// execution of the input-required task, carrying the answer.
+func askUserAnswer(t *testing.T, update *a2atype.TaskStatusUpdateEvent, choice string) *a2asrv.ExecutorContext {
+	t.Helper()
+	answer := a2atype.NewMessage(a2atype.MessageRoleUser)
+	answer.TaskID, answer.ContextID = update.TaskID, update.ContextID
+	if err := apia2a.AttachHITL(answer, apia2a.AskUserResponse{
+		Type: apia2a.HITLTypeAskUserResponse, ID: "dlg-1",
+		Answers: []apia2a.AskUserAnswer{{Answer: []string{choice}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return &a2asrv.ExecutorContext{
+		TaskID: update.TaskID, ContextID: update.ContextID, Message: answer,
+		StoredTask: &a2atype.Task{ID: update.TaskID, ContextID: update.ContextID, Status: a2atype.TaskStatus{
+			State: a2atype.TaskStateInputRequired, Message: update.Status.Message,
+		}},
+	}
+}
+
+func reservedTask(t *testing.T, exec a2asrv.AgentExecutor) a2atype.TaskID {
+	t.Helper()
+	reserved, err := exec.(*runtimea2a.Executor).ReservedTaskID()
+	if err != nil {
+		t.Fatalf("ReservedTaskID() error = %v", err)
+	}
+	return reserved
+}
+
+func TestPendingSelectParksTheTaskUntilKagentDeliversTheAnswer(t *testing.T) {
+	exec, closer, err := New(t.Context(), scriptedConfig(t, startedPrompt(), trustDialogSteps(t)))
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t.Cleanup(func() { _ = closer.Close() })
+	ctx := a2alog.AttachLogger(t.Context(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	update := parkTask(t, exec, ctx, "task-ask")
+	ask, err := apia2a.ParseAskUserRequest(update.Status.Message)
+	if err != nil || ask == nil {
+		t.Fatalf("input-required message carries no ask-user request: %v", err)
+	}
+	want := []apia2a.HITLQuestion{{Question: "automode: bash matches ask rule git push *", Choices: trustOptions}}
+	if ask.ID != "dlg-1" || !reflect.DeepEqual(ask.Questions, want) {
+		t.Errorf("ask-user request = %#v, want the dialog's first line with its labels", ask)
+	}
+	if reserved := reservedTask(t, exec); reserved != a2atype.TaskID("task-ask") {
+		t.Errorf("reserved task = %q; want the parked task to hold the session", reserved)
+	}
+
+	// The fake releases the turn's records only once the dialog is answered
+	// under its id, so the completed task proves the choice was delivered.
+	events, errs := drive(exec.Execute(ctx, askUserAnswer(t, update, trustOptions[1])))
+	if len(errs) != 0 {
+		t.Fatalf("second execution errors = %v", errs)
+	}
+	if last := terminal(t, events); last.Status.State != a2atype.TaskStateCompleted {
+		t.Errorf("last state = %s, want %s", last.Status.State, a2atype.TaskStateCompleted)
+	}
+	var text strings.Builder
+	var toolCalls, toolResults int
+	for _, event := range events {
+		update, ok := event.(*a2atype.TaskArtifactUpdateEvent)
+		if !ok {
+			continue
+		}
+		for _, part := range update.Artifact.Parts {
+			activity, isTool := apia2a.ParseToolActivity(part)
+			switch {
+			case !isTool:
+				text.WriteString(part.Text())
+			case activity.Kind == apia2a.ToolCallKind:
+				toolCalls++
+			default:
+				toolResults++
+			}
+		}
+	}
+	if text.String() != "I'll list the files." || toolCalls != 1 || toolResults != 1 {
+		t.Errorf("resumed artifacts = %q, %d calls, %d results; want the turn's text and its tool round trip", text.String(), toolCalls, toolResults)
+	}
+	if reserved := reservedTask(t, exec); reserved != "" {
+		t.Errorf("reserved task = %q; want the session released", reserved)
+	}
+}
+
+// The cancel goes through the pending turn on the sink kagent builds for
+// it, which takes model calls alone.
+func TestPendingCancelOfTheParkedTaskCancelsIt(t *testing.T) {
+	cfg := scriptedConfig(t, startedPrompt(), trustDialogSteps(t))
+	engine, err := runner.New(runner.Options{
+		DataDir: cfg.DataDir, Command: cfg.Command, Environment: cfg.Environment, Logger: cfg.Logger,
+		CancelGrace: 300 * time.Millisecond, CloseGrace: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec, closer, err := newWithRunner(t.Context(), cfg, engine)
+	if err != nil {
+		t.Fatalf("newWithRunner() error = %v", err)
+	}
+	t.Cleanup(func() { _ = closer.Close() })
+	ctx := a2alog.AttachLogger(t.Context(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	parkTask(t, exec, ctx, "task-ask")
+	events, errs := drive(exec.Cancel(ctx, request("task-ask", "run the push")))
+	if len(errs) != 0 || len(events) != 1 {
+		t.Fatalf("Cancel() events/errors = %#v/%v, want exactly the canceled state", events, errs)
+	}
+	if update, ok := events[0].(*a2atype.TaskStatusUpdateEvent); !ok || update.Status.State != a2atype.TaskStateCanceled {
+		t.Fatalf("Cancel() event = %#v, want the canceled state", events[0])
+	}
+	if reserved := reservedTask(t, exec); reserved != "" {
+		t.Errorf("reserved task = %q; want the canceled turn to release the session", reserved)
 	}
 }
