@@ -19,7 +19,7 @@ import {
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
-import { knobBoolean, parseZeroDisables } from "../config/knobs.js";
+import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.js";
 import { installCursorBlink } from "../cursor-blink.js";
 import { type EngineTally, reduceEngineEvent } from "../engine-child.js";
 import { createFleetStrip, FLEET_WIDGET_KEY, fleetRowLive } from "../fleet/index.js";
@@ -58,8 +58,16 @@ export const TRUST_LABELS = {
 	custom: "Custom…",
 } as const;
 
-/** How long a trust dialog waits for an answer before resolving undefined (esc/timeout). */
-export const TRUST_DIALOG_TIMEOUT_MS = 120_000;
+/**
+ * How long a trust dialog waits for an answer before resolving undefined
+ * (esc/timeout). Env and config are read on every call, so a change applies to
+ * the next dialog; a non-positive or unparseable value falls back to the
+ * two-minute default.
+ */
+export function trustDialogTimeoutMs(): number {
+	const n = knobNumber("TORUS_TRUST_DIALOG_TIMEOUT_MS", "ui", "trustDialogTimeoutMs", 120_000);
+	return Number.isFinite(n) && n > 0 ? n : 120_000;
+}
 
 /** Durability detail line for a trust dialog: how long the answer lasts, and its store. */
 export function trustDurabilityLine(persistent: boolean, store?: string): string {

@@ -216,6 +216,7 @@ test("configuration.md covers every registered config section and knob", () => {
 		"TORUS_TASK_STALE_MIN/team.taskStaleMin",
 		"TORUS_TEAM_NOTIFY/team.teamNotify",
 		"TORUS_TITLE_MODEL/sessionTitle.titleModel",
+		"TORUS_TRUST_DIALOG_TIMEOUT_MS/ui.trustDialogTimeoutMs",
 		"TORUS_WAKE/wake.spool",
 		"TORUS_WAKE_COALESCE_MS/wake.coalesceMs",
 	].sort();

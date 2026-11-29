@@ -16,7 +16,7 @@ import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.js";
 import { projectStateDir, readJson, writeJson } from "../fsutil.js";
-import { TRUST_DIALOG_TIMEOUT_MS, TRUST_LABELS, trustDurabilityLine } from "../ui/index.js";
+import { TRUST_LABELS, trustDialogTimeoutMs, trustDurabilityLine } from "../ui/index.js";
 
 export type TrustDecision =
 	| { kind: "allow" }
@@ -84,7 +84,7 @@ export async function decideTrust(
 	const chosen = await ctx.ui.select(
 		`Sandbox — trust ${where}?\n\n${trustDurabilityLine(true, "sandbox-hosts.json")}`,
 		[TRUST_LABELS.once, TRUST_LABELS.project, TRUST_LABELS.deny, TRUST_LABELS.custom],
-		{ timeout: TRUST_DIALOG_TIMEOUT_MS },
+		{ timeout: trustDialogTimeoutMs() },
 	);
 	if (chosen === TRUST_LABELS.once) return { kind: "allow" };
 	if (chosen === TRUST_LABELS.project) {

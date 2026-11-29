@@ -256,6 +256,46 @@ test("ui banner: TORUS_BANNER=0 beats config ui.banner=true (env wins)", () => {
 	clearConfig();
 });
 
+test("trust dialog timeout: env beats config beats default; unparseable and non-positive values fall back", () => {
+	clearConfig();
+	assert.equal(
+		withoutEnv("TORUS_TRUST_DIALOG_TIMEOUT_MS", () => ui.trustDialogTimeoutMs()),
+		120_000,
+		"default when neither env nor config sets it",
+	);
+
+	setConfig({ ui: { trustDialogTimeoutMs: 45_000 } });
+	assert.equal(
+		withoutEnv("TORUS_TRUST_DIALOG_TIMEOUT_MS", () => ui.trustDialogTimeoutMs()),
+		45_000,
+		"config ui.trustDialogTimeoutMs applies with no env",
+	);
+	withEnv("TORUS_TRUST_DIALOG_TIMEOUT_MS", "1000", () => {
+		assert.equal(ui.trustDialogTimeoutMs(), 1000, "env beats config");
+	});
+
+	for (const raw of ["abc", "0", "-5", ""]) {
+		withEnv("TORUS_TRUST_DIALOG_TIMEOUT_MS", raw, () => {
+			assert.equal(
+				ui.trustDialogTimeoutMs(),
+				120_000,
+				`env ${JSON.stringify(raw)} must resolve to the default without throwing`,
+			);
+		});
+	}
+
+	for (const wrong of ["45000", true, null, 0, -1]) {
+		setConfig({ ui: { trustDialogTimeoutMs: wrong } });
+		assert.equal(
+			withoutEnv("TORUS_TRUST_DIALOG_TIMEOUT_MS", () => ui.trustDialogTimeoutMs()),
+			120_000,
+			`config ${JSON.stringify(wrong)} must fall to default`,
+		);
+	}
+
+	clearConfig();
+});
+
 function guardToolResultHandlers() {
 	const handlers = new Map();
 	guards.registerGuards({

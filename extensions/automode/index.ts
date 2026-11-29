@@ -45,8 +45,8 @@ import {
 	cmdUsage,
 	refreshToruStatus,
 	setStatusPermission,
-	TRUST_DIALOG_TIMEOUT_MS,
 	TRUST_LABELS,
+	trustDialogTimeoutMs,
 	trustDurabilityLine,
 } from "../ui/index.js";
 import { DecisionCache, decide, pickChatModel, pickModel } from "./classify.js";
@@ -634,7 +634,7 @@ export function registerAutomode(pi: ExtensionAPI): void {
 		const choice = await ctx.ui.select(
 			`automode: ${reason}\n\n  ${command}\n\n${trustDurabilityLine(false)}\n\nAllow?`,
 			[TRUST_LABELS.once, TRUST_LABELS.session, TRUST_LABELS.deny],
-			{ timeout: TRUST_DIALOG_TIMEOUT_MS },
+			{ timeout: trustDialogTimeoutMs() },
 		);
 		if (choice === TRUST_LABELS.once) {
 			consecutiveDenies = 0;

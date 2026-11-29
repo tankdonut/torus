@@ -20,7 +20,7 @@ delete process.env.TORUS_PERMISSION_MODEL;
 delete process.env.TORUS_AUTOMODE_PROFILE;
 
 const automode = await import("../extensions/automode/index.ts");
-const { TRUST_DIALOG_TIMEOUT_MS } = await import("../extensions/ui/index.ts");
+const { trustDialogTimeoutMs } = await import("../extensions/ui/index.ts");
 const { scratchDir } = await import("../extensions/fsutil.ts");
 
 // fsutil (pulled in by the ui import chain) recomputes TORUS_STATE_DIR from
@@ -254,7 +254,7 @@ test("auto mode with UI: dialog timeout/esc blocks like an explicit deny and car
 		reason: "automode: denied by user",
 	});
 	assert.equal(dialog.calls.length, 1);
-	assert.equal(dialog.calls[0].opts?.timeout, TRUST_DIALOG_TIMEOUT_MS);
+	assert.equal(dialog.calls[0].opts?.timeout, trustDialogTimeoutMs());
 	assert.deepEqual(dialog.calls[0].options, ["Allow once", "Always allow (this session)", "Deny"]);
 	assert.match(dialog.calls[0].title, /session only · resets on restart/);
 	assert.deepEqual(
