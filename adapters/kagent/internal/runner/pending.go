@@ -18,7 +18,9 @@ type turnPhase int
 const (
 	// prompting: the prompt is sent and its answer is not handled yet.
 	prompting turnPhase = iota
-	// translating: the prompt started a run and its records are being read.
+	// translating: the turn's continuation is bound and the record loop
+	// drives it: a run the prompt started, or the handler-started run a
+	// select inside the handled window parked ahead of.
 	translating
 )
 
@@ -52,8 +54,10 @@ func (p *pendingTurn) Request() runtime.InputRequest { return p.request }
 
 // Resume answers the dialog with the chosen label and drives the turn on:
 // until it settles, fails, is canceled through ctx, or the next select parks
-// it again. sink receives this segment's events; SessionStarted is not sent
-// again, because the park already bound the continuation.
+// it again. sink receives this segment's events. SessionStarted is sent here
+// only when the park left the binding to it — a select that parked the turn
+// out of the handled window, ahead of the run's detection; a park out of the
+// record loop keeps the segment that parked, which already bound it.
 func (p *pendingTurn) Resume(ctx context.Context, response runtime.InputResponse, sink runtime.EventSink) (runtime.Outcome, error) {
 	answer, ok := response.(*runtime.AskUserResponse)
 	if !ok {
@@ -177,6 +181,18 @@ func (s *session) parkOutcome(request pirpc.UIRequest) (runtime.Outcome, error) 
 // on from where it parked, on the sink kagent gave this segment.
 func (s *session) resume(ctx context.Context, phase turnPhase, dialog, label string, sink runtime.EventSink) (runtime.Outcome, error) {
 	s.sink = sink
+	// A park out of the handled window beat the run's detection: the
+	// continuation is bound on this segment's sink first, so the records —
+	// the window's own and the ones buffered while parked — follow the
+	// SessionStarted behind them. A park out of the record loop keeps the
+	// segment that already bound it, and a prompting park binds on the
+	// prompt's answer, as ever.
+	if phase == translating && !s.announced {
+		if err := s.announce(s.ahead); err != nil {
+			return runtime.Outcome{}, err
+		}
+		s.ahead = nil
+	}
 	// The child may have delivered records while the task waited, and they
 	// reach this segment's sink before the outcome is computed: a run that
 	// started and settled while the dialog was open reports its text, tool

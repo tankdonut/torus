@@ -269,6 +269,14 @@ type session struct {
 	// phase is where the turn is: waiting for the prompt's answer, or
 	// translating the run's records.
 	phase turnPhase
+	// announced says the turn's SessionStarted has been sent. A select that
+	// parks the turn out of the handled window beats the window's run
+	// detection, and the resume binds the continuation on its own sink.
+	announced bool
+	// ahead holds the records read before the run was bound: a select that
+	// parks the turn inside the handled window keeps them here for the
+	// resume, which translates them behind the SessionStarted it sends.
+	ahead []json.RawMessage
 
 	events  <-chan json.RawMessage
 	settled <-chan pirpc.Settled
@@ -416,7 +424,7 @@ func (s *session) promptAnswered(ctx context.Context, result promptResult) (runt
 // ahead (its first records, the agent_start among them) is translated
 // before the loop takes over.
 func (s *session) startRun(ctx context.Context, ahead []json.RawMessage) (runtime.Outcome, error) {
-	if err := s.bindRun(ahead); err != nil {
+	if err := s.announce(ahead); err != nil {
 		return runtime.Outcome{}, err
 	}
 	end, outcome, err := s.translate(ctx)
@@ -426,12 +434,19 @@ func (s *session) startRun(ctx context.Context, ahead []json.RawMessage) (runtim
 	return s.cancel(ctx)
 }
 
-// bindRun binds the Actor's continuation and translates the run's first
-// records (ahead, the agent_start among them) in wire order.
-func (s *session) bindRun(ahead []json.RawMessage) error {
+// announce binds the Actor's continuation and translates the run's first
+// records (ahead, the agent_start among them) in wire order. It runs once
+// per turn: the resume of a park out of the handled window binds the turn
+// itself, and the prompt's own answer arriving afterwards must not bind it
+// a second time.
+func (s *session) announce(ahead []json.RawMessage) error {
+	if s.announced {
+		return nil
+	}
 	if err := s.sink.SessionStarted(runtime.SessionStarted{ContinuationID: s.sessionID}); err != nil {
 		return err
 	}
+	s.announced = true
 	s.logger.Info("torus turn", "sessionId", s.sessionID, "task", s.turn.TaskID, "resumed", s.turn.ContinuationID != "")
 	s.phase = translating
 	for _, record := range ahead {
@@ -448,8 +463,10 @@ func (s *session) bindRun(ahead []json.RawMessage) error {
 // state as streaming. Either way the run is translated to its settle like a
 // started prompt's; a window that closes without one, or a settle that
 // reaches it first, ends the turn with nothing to report, as the engine's
-// handled answer alone always did. A select raised meanwhile parks the turn,
-// the child's exit and ctx take their own paths.
+// handled answer alone always did. A select raised meanwhile parks the turn
+// on the run's phase — the prompt's answer is consumed, so the resume drives
+// the record loop — with the records read so far kept for it; the child's
+// exit and ctx take their own paths.
 func (s *session) handled(ctx context.Context) (runtime.Outcome, error) {
 	var ahead []json.RawMessage
 	window := time.NewTimer(handledRunWindow)
@@ -482,7 +499,7 @@ func (s *session) handled(ctx context.Context) (runtime.Outcome, error) {
 				s.logger.Info("torus prompt handled without a run", "task", s.turn.TaskID)
 				return runtime.Outcome{}, nil
 			}
-			if err := s.bindRun(ahead); err != nil {
+			if err := s.announce(ahead); err != nil {
 				return runtime.Outcome{}, err
 			}
 			outcome, err := s.settledOutcome(settled)
@@ -492,6 +509,13 @@ func (s *session) handled(ctx context.Context) (runtime.Outcome, error) {
 				s.parked = nil
 				continue
 			}
+			// The select parks a turn whose answer is already consumed,
+			// so the resume goes through the record loop: the run the
+			// handler started, or is about to, is translated there. The
+			// records read so far wait for it behind the SessionStarted
+			// it sends when this park beat the detection.
+			s.ahead = ahead
+			s.phase = translating
 			return s.parkOutcome(request)
 		case exit, ok := <-s.done:
 			if !ok {

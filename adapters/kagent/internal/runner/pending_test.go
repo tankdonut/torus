@@ -420,6 +420,71 @@ func TestPendingSelectRaisedWhileThePromptIsPendingParksBeforeTheAnswer(t *testi
 	requireChildGone(t, run.client, "the resumed turn")
 }
 
+// A select raised inside the handled window parks a turn whose prompt
+// answer is already consumed: the park carries the record loop's phase, so
+// Resume answers the select and drives the handler-started run — whose
+// SessionStarted the window's detection never got to send — to its settle.
+func TestPendingSelectRaisedInsideTheHandledWindowResumesThroughTheRecords(t *testing.T) {
+	steps := []any{
+		map[string]any{"delayMs": 150},
+		trustDialog(10000),
+		map[string]any{"emit": fixture("turn.jsonl"), "lineDelayMs": 5},
+	}
+	answers := accepted()
+	answers["prompt"] = map[string]any{"delayMs": 50, "data": map[string]any{"disposition": "handled"}}
+	run := runUntilParked(t, newFake(t, steps, answers), nil)
+	if got := run.sink.kinds(); len(got) != 0 {
+		t.Fatalf("Run's sink = %v, want the park to have beaten the window's detection", got)
+	}
+	resumed := &recordingSink{}
+	outcome, err := run.Resume(t.Context(), answer("dlg-1", trustOptions[0]), resumed)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Resume() = %#v, %v; want the handler-started run to complete", outcome, err)
+	}
+	if want := []wireAnswer{{id: "dlg-1", value: "Allow once"}}; !slices.Equal(run.answers.snapshot(), want) {
+		t.Errorf("answers = %v, want the select answered under its id", run.answers.snapshot())
+	}
+	want := append([]string{"SessionStarted"}, turnRecords...)
+	if got := resumed.kinds(); !slices.Equal(got, want) {
+		t.Errorf("resumed sink = %v, want the session bound once and the run's records", got)
+	}
+	if model := resumed.of("ModelCall")[0].model; model.StopReason != "toolUse" || model.InputTokens != 1200 || model.UsagePartial {
+		t.Errorf("ModelCall = %#v, want the run's complete call", model)
+	}
+	requireChildGone(t, run.client, "the resumed turn")
+}
+
+// The same window park with the run's agent_start ahead of it: the window's
+// detection bound the session before the park, and the resume must not send
+// a second SessionStarted.
+func TestPendingSelectAfterTheHandledRunWasDetectedSendsSessionStartedOnce(t *testing.T) {
+	steps := []any{
+		map[string]any{"delayMs": 150},
+		map[string]any{"line": `{"type":"agent_start"}`},
+		map[string]any{"sleepMs": 100},
+		trustDialog(10000),
+		map[string]any{"emit": fixture("turn.jsonl"), "lineDelayMs": 5},
+	}
+	answers := accepted()
+	answers["prompt"] = map[string]any{"delayMs": 50, "data": map[string]any{"disposition": "handled"}}
+	run := runUntilParked(t, newFake(t, steps, answers), nil)
+	if got := run.sink.kinds(); !slices.Equal(got, []string{"SessionStarted"}) {
+		t.Fatalf("Run's sink = %v, want the window's detection to have bound the session before the park", got)
+	}
+	resumed := &recordingSink{}
+	outcome, err := run.Resume(t.Context(), answer("dlg-1", trustOptions[0]), resumed)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Resume() = %#v, %v; want the run to complete", outcome, err)
+	}
+	if got := resumed.kinds(); !slices.Equal(got, turnRecords) {
+		t.Errorf("resumed sink = %v, want the run's records without a second SessionStarted", got)
+	}
+	if total := len(run.sink.of("SessionStarted")) + len(resumed.of("SessionStarted")); total != 1 {
+		t.Errorf("SessionStarted count across the two sinks = %d, want exactly one", total)
+	}
+	requireChildGone(t, run.client, "the resumed turn")
+}
+
 // The client's command timeout does not bound the prompt: an accepted
 // prompt stays unanswered for as long as the engine's extension-command
 // handler runs, and Resume waits out an answer slower than that timeout
