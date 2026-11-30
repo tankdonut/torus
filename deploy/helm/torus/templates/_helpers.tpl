@@ -120,6 +120,15 @@ pool this chart creates is named after the release.
 {{- end }}
 
 {{/*
+The AgentTemplate the Agent references. A named object rather than an inline
+body, so the kagent UI lists the Agent under a template of its own instead of
+"inline" and other Agents can select the same definition.
+*/}}
+{{- define "torus.kagent.agentTemplateName" -}}
+{{- printf "%s-template" (include "torus.kagent.agentName" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
 Snapshot prefix for the Harness. The bundled Agent Substrate store exposes one
 bucket, `ate-snapshots`; each Harness takes a prefix under it.
 */}}

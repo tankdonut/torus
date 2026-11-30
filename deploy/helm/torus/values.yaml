@@ -183,7 +183,8 @@ kagent:
     description: "torus, a pi harness with an agent roster and delegation."
     # Name of a ModelConfig in the release namespace; optional for a BYO harness.
     modelConfig: ""
-    # Merged over the inline AgentTemplate (systemPrompt, tools, skills, ...).
+    # Merged over the AgentTemplate the chart renders (systemPrompt, tools,
+    # skills, ...).
     template: {}
     # Names of further EgressPolicies in the release namespace.
     egressPolicyRefs: []

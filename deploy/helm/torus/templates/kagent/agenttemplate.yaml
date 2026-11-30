@@ -1,0 +1,17 @@
+{{- if and .Values.kagent.enabled .Values.kagent.agent.create }}
+{{- $agent := .Values.kagent.agent }}
+{{- $body := dict "description" $agent.description }}
+{{- with $agent.modelConfig }}
+{{- $_ := set $body "modelConfig" (dict "name" .) }}
+{{- end }}
+{{- $body := mergeOverwrite $body (deepCopy ($agent.template | default dict)) }}
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: {{ include "torus.kagent.agentTemplateName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "torus.labels" . | nindent 4 }}
+spec:
+  {{- toYaml $body | nindent 2 }}
+{{- end }}

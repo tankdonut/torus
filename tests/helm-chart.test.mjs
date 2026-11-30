@@ -210,11 +210,12 @@ function renderWith(valuesObject) {
 function harnessAndAgent(documents) {
 	const harness = only(documents, "Harness");
 	const agent = only(documents, "Agent");
-	for (const document of [harness, agent]) {
+	const template = only(documents, "AgentTemplate");
+	for (const document of [harness, agent, template]) {
 		assert.equal(document.apiVersion, "api.kagent.dev/v1alpha3");
 		assert.equal(document.metadata.namespace, "torus-system");
 	}
-	return { harness, agent };
+	return { harness, agent, template };
 }
 
 function renderFails(valuesObject, pattern) {
@@ -234,10 +235,10 @@ test("helm chart: kagent opt-in registers a BYO Harness and an Agent that select
 	const documents = renderWith(kagentValues());
 	assert.deepEqual(
 		documents.map((document) => document.kind).sort(),
-		["Agent", "Harness"],
+		["Agent", "AgentTemplate", "Harness"],
 		"no serve deployment, no pool, no policy",
 	);
-	const { harness, agent } = harnessAndAgent(documents);
+	const { harness, agent, template } = harnessAndAgent(documents);
 	assert.equal(harness.metadata.name, "torus");
 	assert.deepEqual(harness.spec.byo, {});
 	assert.equal(harness.spec.workload.image, HARNESS_IMAGE);
@@ -258,12 +259,10 @@ test("helm chart: kagent opt-in registers a BYO Harness and an Agent that select
 	assert.equal(env.KAGENT_TORUS_CONFIG_JSON, undefined, "no config, no merge patch");
 
 	assert.equal(agent.spec.harnessRef.name, harness.metadata.name);
-	assert.equal(agent.spec.template.inline.description, values.kagent.agent.description);
-	assert.equal(
-		agent.spec.template.inline.modelConfig,
-		undefined,
-		"ModelConfig is optional for BYO",
-	);
+	assert.equal(agent.spec.template.inline, undefined, "the Agent references a named template");
+	assert.equal(agent.spec.template.ref.name, template.metadata.name);
+	assert.equal(template.spec.description, values.kagent.agent.description);
+	assert.equal(template.spec.modelConfig, undefined, "ModelConfig is optional for BYO");
 	assert.equal(agent.spec.egressPolicyRefs, undefined);
 });
 
@@ -401,16 +400,22 @@ test("helm chart: egress destinations render an EgressPolicy the Agent selects",
 	);
 });
 
-test("helm chart: an Agent modelConfig and template overlay land in the inline template", {
+test("helm chart: an Agent modelConfig and template overlay land in the referenced AgentTemplate", {
 	skip: skipHelm,
 }, () => {
 	withValues(
 		kagentValues({ agent: { modelConfig: "default", template: { systemPrompt: "Be terse." } } }),
 		(file) => {
-			const inline = harnessAndAgent(render(file)).agent.spec.template.inline;
-			assert.deepEqual(inline.modelConfig, { name: "default" });
-			assert.equal(inline.systemPrompt, "Be terse.");
-			assert.equal(inline.description, values.kagent.agent.description);
+			const { agent, template } = harnessAndAgent(render(file));
+			assert.deepEqual(template.spec.modelConfig, { name: "default" });
+			assert.equal(template.spec.systemPrompt, "Be terse.");
+			assert.equal(template.spec.description, values.kagent.agent.description);
+			assert.equal(agent.spec.template.ref.name, template.metadata.name);
+			assert.equal(agent.spec.template.inline, undefined);
+			assert.ok(
+				template.metadata.name.endsWith("-template"),
+				"the template is a named object the UI lists instead of inline",
+			);
 		},
 	);
 });

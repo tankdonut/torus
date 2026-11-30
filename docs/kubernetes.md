@@ -51,7 +51,8 @@ kagent runs each agent as a sandboxed actor on Agent Substrate. A third-party ru
 | Object | Carries |
 | --- | --- |
 | `Harness/<release>` | The `byo` kind with your digest-pinned image and command, the env described below, the WorkerPool reference, and the snapshot prefix |
-| `Agent/<release>` | An inline template (description, optional `modelConfig`, your `template` overlay) that selects the Harness |
+| `Agent/<release>` | Selects the Harness and references the `AgentTemplate/<release>-template` by name |
+| `AgentTemplate/<release>-template` | The Agent's portable behavior: description, optional `modelConfig`, and your `template` overlay (systemPrompt, tools, skills, ...), as a named object other Agents can select too |
 | `EgressPolicy/<release>` | The origins you list under `kagent.egress.destinations`; the Agent selects it |
 | `WorkerPool/<release>` | Only with `kagent.workerPool.create=true`: a dedicated pool in the release namespace |
 

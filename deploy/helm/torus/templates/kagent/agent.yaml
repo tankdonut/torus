@@ -1,10 +1,5 @@
 {{- if and .Values.kagent.enabled .Values.kagent.agent.create }}
 {{- $agent := .Values.kagent.agent }}
-{{- $inline := dict "description" $agent.description }}
-{{- with $agent.modelConfig }}
-{{- $_ := set $inline "modelConfig" (dict "name" .) }}
-{{- end }}
-{{- $inline := mergeOverwrite $inline (deepCopy ($agent.template | default dict)) }}
 {{- $policies := $agent.egressPolicyRefs | default list }}
 {{- if .Values.kagent.egress.destinations }}
 {{- $policies = append $policies (include "torus.fullname" .) }}
@@ -20,8 +15,8 @@ spec:
   harnessRef:
     name: {{ include "torus.kagent.harnessName" . }}
   template:
-    inline:
-      {{- toYaml $inline | nindent 6 }}
+    ref:
+      name: {{ include "torus.kagent.agentTemplateName" . }}
   {{- with $policies }}
   egressPolicyRefs:
     {{- range . }}
