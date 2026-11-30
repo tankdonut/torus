@@ -188,6 +188,9 @@ func (r *Runner) Run(ctx context.Context, turn runtime.Turn, sink runtime.EventS
 		Logger:         r.opts.Logger,
 		CommandTimeout: r.opts.CommandTimeout,
 		CloseGrace:     r.opts.CloseGrace,
+		// The actor's container stderr is the only place the engine's own
+		// output is visible; without this a slow or broken boot is silent.
+		Stderr: os.Stderr,
 	})
 	if err != nil {
 		return runtime.Outcome{}, fmt.Errorf("start torus: %w", err)

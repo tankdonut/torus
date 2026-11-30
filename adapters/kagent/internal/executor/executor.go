@@ -71,6 +71,10 @@ func New(ctx context.Context, cfg ExecutorConfig) (a2asrv.AgentExecutor, io.Clos
 		Model:           cfg.Model,
 		ConfigJSONMerge: cfg.ConfigJSONMerge,
 		Logger:          cfg.Logger,
+		// The sandbox boots the engine cold on every restore, and node under
+		// gVisor's systrap platform burns tens of CPU-seconds before it accepts
+		// its first command; pirpc's 15-second default times that boot out.
+		CommandTimeout: 60 * time.Second,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("configure torus Harness: %w", err)
