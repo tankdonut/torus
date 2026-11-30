@@ -1,3 +1,11 @@
+# Git runs a hook inside a linked worktree with an absolute GIT_DIR,
+# GIT_INDEX_FILE, and GIT_WORK_TREE in the environment. Everything the test
+# suite shells out to git for would then reach this repository instead of its
+# own fixture repository (this has opened a real pull request once). The hook
+# runs from the checkout's root, so git can resolve the repository from the
+# working directory like any other command.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
+
 ./make.sh typecheck
 ./make.sh lint
 ./make.sh test
