@@ -29,6 +29,7 @@
 //	  "ignoreSigterm": false,    // survive SIGTERM
 //	  "ignoreStdinEOF": false,   // keep running after stdin closes
 //	  "echoCommands": false,     // emit each command read, see below
+//	  "announceArgv": false,     // announce the child's argv first, see below
 //	  "steps": [ ... ],          // run in order before serving stdin
 //	  "answers": { ... }         // what to do with each command type
 //	}
@@ -53,10 +54,19 @@
 // {"type":"fake_dialog_answer","id":"dlg-N","answer":<the response>} as an
 // event; on timeout, answer is null.
 //
+// With announceArgv on, the first stdout record is
+// {"type":"fake_argv","argv":[...]} with the child's own argv, and the same
+// line is appended to <script>.argv, one per launch. The runner drops every
+// record it does not translate, so a test that drives it through the runner
+// reads the file.
+//
 // An answer is keyed by command type:
 //
 //	{"data": {"sessionId": "s-1"}}            success with that data
 //	{"data": {...}, "delayMs": 150}           after a pause
+//	{"data": {}, "emit": "tail.jsonl"}        answer, then replay a file as a
+//	                                           step's emit does; lineDelayMs
+//	                                           pauses between its lines
 //	{"success": false, "error": "no model"}   failure
 //	{"ignore": true}                          never answered
 //	{"exit": 3, "stderr": "boom"}             write stderr and exit unanswered
@@ -94,7 +104,11 @@ func Main(args []string) {
 	if err != nil {
 		fail(err)
 	}
-	newFake(script).run()
+	fake := newFake(script)
+	if script.AnnounceArgv {
+		fake.announceArgv(args[0])
+	}
+	fake.run()
 }
 
 // Script is the whole script file.
@@ -103,6 +117,7 @@ type Script struct {
 	IgnoreSigterm  bool            `json:"ignoreSigterm"`
 	IgnoreStdinEOF bool            `json:"ignoreStdinEOF"`
 	EchoCommands   bool            `json:"echoCommands"`
+	AnnounceArgv   bool            `json:"announceArgv"`
 	Steps          []Step          `json:"steps"`
 	Answers        map[string]Rule `json:"answers"`
 }
@@ -123,15 +138,19 @@ type Step struct {
 	Stderr          string          `json:"stderr"`
 }
 
-// Rule is what the fake does with one command type.
+// Rule is what the fake does with one command type. Emit replays a record
+// file to stdout once the command is answered, like a Step's emit, with
+// LineDelayMs as its pause between lines.
 type Rule struct {
-	Data    json.RawMessage `json:"data"`
-	DelayMs int             `json:"delayMs"`
-	Success *bool           `json:"success"`
-	Error   string          `json:"error"`
-	Ignore  bool            `json:"ignore"`
-	Exit    *int            `json:"exit"`
-	Stderr  string          `json:"stderr"`
+	Data        json.RawMessage `json:"data"`
+	DelayMs     int             `json:"delayMs"`
+	Emit        string          `json:"emit"`
+	LineDelayMs int             `json:"lineDelayMs"`
+	Success     *bool           `json:"success"`
+	Error       string          `json:"error"`
+	Ignore      bool            `json:"ignore"`
+	Exit        *int            `json:"exit"`
+	Stderr      string          `json:"stderr"`
 }
 
 func loadScript(path string) (*Script, error) {
@@ -217,6 +236,28 @@ func (f *fake) runStep(step Step) {
 func sleepMs(ms int) {
 	if ms > 0 {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+}
+
+// announceArgv writes the child's argv as the first stdout record and
+// appends the same line next to the script, so a test that cannot read the
+// child's stdout still sees how it was launched.
+func (f *fake) announceArgv(scriptPath string) {
+	encoded, err := json.Marshal(struct {
+		Type string   `json:"type"`
+		Argv []string `json:"argv"`
+	}{"fake_argv", os.Args})
+	if err != nil {
+		fail(err)
+	}
+	f.out.writeLine(string(encoded))
+	log, err := os.OpenFile(scriptPath+".argv", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		fail(err)
+	}
+	defer log.Close()
+	if _, err := log.Write(append(encoded, '\n')); err != nil {
+		fail(err)
 	}
 }
 
@@ -336,9 +377,12 @@ func (f *fake) answer(id json.RawMessage, command string, rule Rule) {
 			message = fmt.Sprintf("fake child: %s failed", command)
 		}
 		f.respond(id, command, nil, errors.New(message))
-		return
+	} else {
+		f.respond(id, command, rule.Data, nil)
 	}
-	f.respond(id, command, rule.Data, nil)
+	if rule.Emit != "" {
+		f.emitFile(rule.Emit, rule.LineDelayMs)
+	}
 }
 
 func (f *fake) respond(id json.RawMessage, command string, data json.RawMessage, err error) {

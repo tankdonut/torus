@@ -179,6 +179,9 @@ func TestFailureMessagesStayPublishable(t *testing.T) {
 	if failure := newFailure("  torus stopped  \xff "); failure.Message != "torus stopped  \uFFFD" {
 		t.Errorf("failure = %q, want trimmed and valid UTF-8", failure.Message)
 	}
+	if failure := newFailure("%s", ""); failure.Message != "torus reported a failure without a reason" {
+		t.Errorf("empty failure = %q, want the fixed text", failure.Message)
+	}
 	killed := newExitFailure(&pirpc.ExitError{Code: -1, Stderr: "  boom\n"})
 	if killed.Message != "torus was killed before the turn settled\nboom" {
 		t.Errorf("killed = %q", killed.Message)

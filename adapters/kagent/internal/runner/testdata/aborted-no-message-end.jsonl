@@ -1,0 +1,4 @@
+{"type":"message_start","message":{"role":"assistant","api":"openai-completions","provider":"zai","model":"glm-5.4","content":[],"usage":{"input":800,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":800,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"pending","timestamp":1764420000000}}
+{"type":"message_update","usage":{"input":800,"output":3,"cacheRead":0,"cacheWrite":0,"totalTokens":803,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Half a "}}
+{"type":"message_update","usage":{"input":800,"output":7,"cacheRead":0,"cacheWrite":0,"totalTokens":807,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"sentence"}}
+{"type":"agent_settled","aborted":true}

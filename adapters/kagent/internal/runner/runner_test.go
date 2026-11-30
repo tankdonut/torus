@@ -584,6 +584,10 @@ func TestRunAbandonedSession(t *testing.T) {
 	}
 }
 
+// An abort ends the message the engine was streaming before it settles, so
+// the call reaches the sink as the engine closed it: complete, with its
+// usage, stopped as aborted. Only a call the adapter cut itself is partial
+// and marked canceled.
 func TestRunAbortedSettle(t *testing.T) {
 	f := newFake(t, []any{map[string]any{"emit": fixture("aborted.jsonl")}}, accepted())
 	sink := &recordingSink{}
@@ -596,8 +600,28 @@ func TestRunAbortedSettle(t *testing.T) {
 		t.Fatalf("sink = %v, want %v", got, want)
 	}
 	model := sink.of("ModelCall")[0].model
+	if model.StopReason != "aborted" || model.InputTokens != 800 || model.OutputTokens != 7 || model.UsagePartial || model.Canceled || model.Start.IsZero() || model.End.Before(model.Start) {
+		t.Errorf("aborted ModelCall = %#v, want the engine's complete call stopped as aborted", model)
+	}
+}
+
+// A settle that reports an abort without the message_end the engine writes
+// first is what record loss or a crash between the two leaves: the call is
+// still open at the settle, so the adapter emits it as partial and canceled.
+func TestRunAbortedSettleWithoutMessageEndEmitsPartialCall(t *testing.T) {
+	f := newFake(t, []any{map[string]any{"emit": fixture("aborted-no-message-end.jsonl")}}, accepted())
+	sink := &recordingSink{}
+	outcome, err, _ := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure != nil {
+		t.Fatalf("Run() = %#v, %v, want an empty outcome", outcome, err)
+	}
+	want := []string{"SessionStarted", "TextDelta", "TextDelta", "ModelCall"}
+	if got := sink.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("sink = %v, want %v", got, want)
+	}
+	model := sink.of("ModelCall")[0].model
 	if !model.UsagePartial || !model.Canceled || model.InputTokens != 800 || model.OutputTokens != 7 || model.Start.IsZero() || model.End.Before(model.Start) {
-		t.Errorf("partial ModelCall = %#v", model)
+		t.Errorf("partial ModelCall = %#v, want the open call emitted as canceled with its usage so far", model)
 	}
 }
 

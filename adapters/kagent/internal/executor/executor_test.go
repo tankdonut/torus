@@ -112,8 +112,9 @@ func fakeConfig(t *testing.T, prompt map[string]any, records string) ExecutorCon
 	return scriptedConfig(t, prompt, steps)
 }
 
-// scriptedConfig is fakeConfig with the fake child's steps given in full.
-func scriptedConfig(t *testing.T, prompt map[string]any, steps []any) ExecutorConfig {
+// scriptedConfig is fakeConfig with the fake child's steps given in full;
+// extra holds further script fields, such as announceArgv.
+func scriptedConfig(t *testing.T, prompt map[string]any, steps []any, extra ...map[string]any) ExecutorConfig {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -125,6 +126,11 @@ func scriptedConfig(t *testing.T, prompt map[string]any, steps []any) ExecutorCo
 			"get_state": map[string]any{"data": map[string]any{"sessionId": testSessionID}},
 			"prompt":    prompt,
 		},
+	}
+	for _, fields := range extra {
+		for key, value := range fields {
+			script[key] = value
+		}
 	}
 	encoded, err := json.Marshal(script)
 	if err != nil {
@@ -144,6 +150,34 @@ func scriptedConfig(t *testing.T, prompt map[string]any, steps []any) ExecutorCo
 
 func startedPrompt() map[string]any {
 	return map[string]any{"data": map[string]any{"disposition": "started"}}
+}
+
+// launches returns the argv of every launch of cfg's fake child, in order.
+// It needs a script with announceArgv on, which appends the argv of each
+// launch next to the script: the runner drops the record itself.
+func launches(t *testing.T, cfg ExecutorConfig) [][]string {
+	t.Helper()
+	data, err := os.ReadFile(cfg.Command[1] + ".argv")
+	if err != nil {
+		t.Fatalf("read the fake's argv log: %v", err)
+	}
+	var argvs [][]string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var record struct {
+			Argv []string `json:"argv"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("argv log line %q: %v", line, err)
+		}
+		argvs = append(argvs, record.Argv)
+	}
+	return argvs
+}
+
+// resumes reports whether argv launches the engine on the given session.
+func resumes(argv []string, sessionID string) bool {
+	i := slices.Index(argv, "--session")
+	return i >= 0 && i+1 < len(argv) && argv[i+1] == sessionID
 }
 
 // turnFixture is a record fixture the runner package keeps, by absolute path
@@ -266,6 +300,40 @@ func TestCompletesTask(t *testing.T) {
 	}
 }
 
+// A later task in the same context runs on the session the first one bound:
+// a fresh executor loads the continuation from the durable directory, and the
+// child it launches resumes that session by argv.
+func TestSecondTaskInTheContextResumesTheBoundSession(t *testing.T) {
+	cfg := scriptedConfig(t, startedPrompt(), []any{map[string]any{"emit": turnFixture(t, "turn.jsonl")}}, map[string]any{"announceArgv": true})
+	for _, task := range []string{"task-1", "task-2"} {
+		exec, closer, err := New(t.Context(), cfg)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		events, errs := drive(exec.Execute(t.Context(), request(task, "hello")))
+		_ = closer.Close()
+		if len(errs) != 0 {
+			t.Fatalf("Execute(%s) errors = %v", task, errs)
+		}
+		if last := terminal(t, events); last.Status.State != a2atype.TaskStateCompleted {
+			t.Fatalf("Execute(%s) last state = %s, want %s", task, last.Status.State, a2atype.TaskStateCompleted)
+		}
+	}
+
+	got := launches(t, cfg)
+	if len(got) != 2 {
+		t.Fatalf("launches = %v, want one child per task", got)
+	}
+	if !slices.Contains(got[0], "--mode") || slices.Contains(got[0], "--session") {
+		t.Errorf("first launch = %v, want rpc mode and no session: a first task starts one", got[0])
+	}
+	if !resumes(got[1], testSessionID) {
+		t.Errorf("second launch = %v, want --session %s, the session the first task bound", got[1], testSessionID)
+	}
+}
+
+// The fake has no answer for the abort, so the cancel runs the grace out; the
+// canceled task and its state are the same either way.
 func TestCancelMidTurnRecordsACanceledTask(t *testing.T) {
 	cfg := fakeConfig(t, startedPrompt(), turnFixture(t, "partial.jsonl"))
 	engine, err := runner.New(runner.Options{

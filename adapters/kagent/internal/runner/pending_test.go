@@ -232,9 +232,11 @@ func TestPendingResumeSendsTheChosenLabelAndCompletesTheTurn(t *testing.T) {
 	requireChildGone(t, run.client, "the resumed turn")
 }
 
+// The fake has no answer for the abort, so the grace runs out: the call cut at
+// the park is the adapter's own, emitted as partial. The record after the
+// dialog is the run going on once it is dismissed: it must reach the cancel
+// sink alone, never the segment that parked.
 func TestPendingCancelDismissesTheDialogAndEndsTheChild(t *testing.T) {
-	// The record after the dialog is the run going on once it is dismissed: it
-	// must reach the cancel sink alone, never the segment that parked.
 	steps := []any{
 		map[string]any{"emit": fixture("partial.jsonl")},
 		map[string]any{"sleepMs": 300},
@@ -264,6 +266,53 @@ func TestPendingCancelDismissesTheDialogAndEndsTheChild(t *testing.T) {
 	if got := canceled.kinds(); !slices.Equal(got, []string{"ModelCall"}) {
 		t.Errorf("cancel sink = %v, want the model call alone: a canceled task publishes no artifact", got)
 	}
+	requireChildGone(t, run.client, "the canceled turn")
+
+	// The session is spent: a later Resume is refused rather than answered.
+	if _, err := run.Resume(t.Context(), answer("dlg-1", trustOptions[0]), &recordingSink{}); err == nil {
+		t.Error("Resume() after Cancel succeeded")
+	}
+	if got := run.answers.snapshot(); len(got) != 1 {
+		t.Errorf("answers = %v, want nothing more after the cancellation", got)
+	}
+}
+
+// With an answer for the abort, the parked turn's cancel is the orderly stop:
+// the engine closes the call the park cut short, that call alone reaches the
+// sink Cancel was given, and the cancel is over long before the grace.
+func TestPendingCancelOrderlyStopEmitsTheAbortedCall(t *testing.T) {
+	steps := []any{
+		map[string]any{"emit": fixture("partial.jsonl")},
+		map[string]any{"sleepMs": 300},
+		trustDialog(5000),
+	}
+	run := runUntilParked(t, newFake(t, steps, abortedTail(t)), func(opts *Options) {
+		opts.CancelGrace = orderlyGrace
+		opts.CloseGrace = orderlyGrace
+	})
+	before := run.sink.kinds()
+	if !slices.Equal(before, []string{"SessionStarted", "TextDelta"}) {
+		t.Fatalf("sink before the park = %v, want the session bound and the streamed text", before)
+	}
+	canceled := &recordingSink{}
+	started := time.Now()
+	if err := run.Cancel(t.Context(), canceled); err != nil {
+		t.Fatalf("Cancel() error = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed >= orderlyStop {
+		t.Errorf("Cancel() took %s; the engine's settle must end it well before the %s grace", elapsed, orderlyGrace)
+	}
+	t.Logf("Cancel() returned %s", time.Since(started))
+	if want := []wireAnswer{{id: "dlg-1"}}; !slices.Equal(run.answers.snapshot(), want) {
+		t.Errorf("answers = %v, want the parked select dismissed and nothing else", run.answers.snapshot())
+	}
+	if got := run.sink.kinds(); !slices.Equal(got, before) {
+		t.Errorf("Run's sink = %v after the park was %v; the parked segment is over", got, before)
+	}
+	if got := canceled.kinds(); !slices.Equal(got, []string{"ModelCall"}) {
+		t.Fatalf("cancel sink = %v, want the aborted model call alone: a canceled task publishes no artifact", got)
+	}
+	requireAbortedCall(t, canceled)
 	requireChildGone(t, run.client, "the canceled turn")
 
 	// The session is spent: a later Resume is refused rather than answered.
