@@ -55,10 +55,10 @@ case "$cmd" in
 		# both, so the tool probe cannot be trusted and neither output is
 		# clean: take the last digest-looking line from whichever source ran.
 		digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
-		digest="$(printf '%s' "$digest" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -1)"
+		digest="$(printf '%s' "$digest" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -1 || true)"
 		if [ -z "$digest" ]; then
-			digest="$(docker image inspect --format '{{.Digest}}' "$ref")"
-			digest="$(printf '%s' "$digest" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -1)"
+			digest="$(docker image inspect --format '{{.Digest}}' "$ref" || true)"
+			digest="$(printf '%s' "$digest" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -1 || true)"
 		fi
 		echo "$ref@$digest"
 		;;
