@@ -512,7 +512,7 @@ func TestRunDismissesAConfirmRaisedWhileThePromptIsPending(t *testing.T) {
 		"dialogTimeoutMs": 5000,
 	}}
 	answers := accepted()
-	answers["prompt"] = map[string]any{"delayMs": 300, "data": map[string]any{"disposition": "handled"}}
+	answers["prompt"] = map[string]any{"delayMs": 300, "data": map[string]any{"disposition": "handled"}, "emit": fixture("handled-settled.jsonl")}
 	f := newFake(t, steps, answers)
 	sink := &recordingSink{}
 	started := time.Now()
@@ -625,10 +625,12 @@ func TestRunAbortedSettleWithoutMessageEndEmitsPartialCall(t *testing.T) {
 	}
 }
 
-func TestRunHandledPromptDoesNotWait(t *testing.T) {
+// A handled prompt with no run ends the turn as before, but only once the
+// window for the run a handler may have started has closed quiet.
+func TestRunHandledPromptWithoutARunWaitsTheWindowOut(t *testing.T) {
 	answers := accepted()
 	answers["prompt"] = map[string]any{"data": map[string]any{"disposition": "handled"}}
-	// The fake never settles: a handled prompt has no run to wait for.
+	// The fake never settles: only the window can end the wait.
 	f := newFake(t, nil, answers)
 	sink := &recordingSink{}
 	started := time.Now()
@@ -639,8 +641,107 @@ func TestRunHandledPromptDoesNotWait(t *testing.T) {
 	if len(sink.events) != 0 || strings.Contains(logs, `"torus turn"`) {
 		t.Errorf("a handled prompt emitted %v and logged a turn", sink.kinds())
 	}
+	if elapsed := time.Since(started); elapsed < handledRunWindow || elapsed > 2*handledRunWindow {
+		t.Errorf("Run() took %s for a handled prompt; want the %s window waited out", elapsed, handledRunWindow)
+	}
+}
+
+// The engine settles while the handled window is open: no run is coming, so
+// Run returns at once instead of waiting the window out.
+func TestRunHandledPromptReturnsWhenTheEngineSettles(t *testing.T) {
+	answers := accepted()
+	answers["prompt"] = map[string]any{"data": map[string]any{"disposition": "handled"}, "emit": fixture("handled-settled.jsonl")}
+	f := newFake(t, nil, answers)
+	sink := &recordingSink{}
+	started := time.Now()
+	outcome, err, _ := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Run() = %#v, %v", outcome, err)
+	}
+	if len(sink.events) != 0 {
+		t.Errorf("a handled prompt without a run emitted %v", sink.kinds())
+	}
+	if elapsed := time.Since(started); elapsed >= handledRunWindow {
+		t.Errorf("Run() took %s; the settle must end the window at once", elapsed)
+	}
+}
+
+// A handler that starts a run on returning (/goal, the roster delegations):
+// the engine answers the prompt handled once the handler is done, the run's
+// records follow, and the turn translates them to the settle instead of
+// ending blank. The state's streaming flag is the signal caught here.
+func TestRunHandledPromptRunsTheFollowUp(t *testing.T) {
+	answers := accepted()
+	answers["prompt"] = map[string]any{"delayMs": 100, "data": map[string]any{"disposition": "handled"}, "emit": fixture("turn.jsonl"), "lineDelayMs": 20}
+	answers["get_state"] = map[string]any{"data": map[string]any{"sessionId": testSessionID, "isStreaming": true}}
+	f := newFake(t, nil, answers)
+	sink := &recordingSink{}
+	outcome, err, logs := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Run() = %#v, %v; want the handler's run translated to the settle", outcome, err)
+	}
+	want := append([]string{"SessionStarted"}, turnRecords...)
+	if got := sink.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("sink = %v, want %v", got, want)
+	}
+	// The handled run's text reaches the task.
+	if text := sink.of("TextDelta")[0].text + sink.of("TextDelta")[1].text; text != "I'll list the files." {
+		t.Errorf("text = %q", text)
+	}
+	if record := logRecord(t, logs, "torus turn"); record["sessionId"] != testSessionID {
+		t.Errorf("turn log line = %v", record)
+	}
+}
+
+// The same follow-up run caught by its agent_start record on the events,
+// with a state that never reports streaming.
+func TestRunHandledPromptDetectedByTheRunStartRecord(t *testing.T) {
+	lines := append([]string{`{"type":"agent_start"}`}, fixtureLines(t, "turn.jsonl")...)
+	replay := filepath.Join(t.TempDir(), "handled-run.jsonl")
+	if err := os.WriteFile(replay, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answers := accepted()
+	answers["prompt"] = map[string]any{"delayMs": 100, "data": map[string]any{"disposition": "handled"}, "emit": replay, "lineDelayMs": 5}
+	f := newFake(t, nil, answers)
+	sink := &recordingSink{}
+	outcome, err, _ := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Run() = %#v, %v; want the handler's run translated to the settle", outcome, err)
+	}
+	want := append([]string{"SessionStarted"}, turnRecords...)
+	if got := sink.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("sink = %v, want %v", got, want)
+	}
+}
+
+// A prompt that never gets an answer and a child that leaves: the failure
+// is the exit's text, not a command timeout, because the prompt call
+// carries none — the engine rejects a bad prompt synchronously, so only a
+// handler still at work or a child gone leaves it unanswered.
+func TestRunPromptWithoutAnAnswerFailsWithTheChildsExit(t *testing.T) {
+	steps := []any{
+		map[string]any{"sleepMs": 300},
+		map[string]any{"exit": 3, "stderr": "the handler never returned\n"},
+	}
+	answers := accepted()
+	answers["prompt"] = map[string]any{"ignore": true}
+	f := newFake(t, steps, answers)
+	sink := &recordingSink{}
+	started := time.Now()
+	outcome, err, _ := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure == nil {
+		t.Fatalf("Run() = %#v, %v, want the exit as the failure", outcome, err)
+	}
+	want := "torus exited with code 3 before the turn settled\nthe handler never returned"
+	if outcome.Failure.Message != want {
+		t.Errorf("Failure = %q, want %q", outcome.Failure.Message, want)
+	}
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
-		t.Errorf("Run() took %s for a handled prompt", elapsed)
+		t.Errorf("Run() took %s; the child's exit must end it, not a timeout", elapsed)
+	}
+	if len(sink.events) != 0 {
+		t.Errorf("sink = %v, want nothing for a prompt that never ran", sink.kinds())
 	}
 }
 

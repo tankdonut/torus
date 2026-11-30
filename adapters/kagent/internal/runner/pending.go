@@ -177,12 +177,14 @@ func (s *session) parkOutcome(request pirpc.UIRequest) (runtime.Outcome, error) 
 // on from where it parked, on the sink kagent gave this segment.
 func (s *session) resume(ctx context.Context, phase turnPhase, dialog, label string, sink runtime.EventSink) (runtime.Outcome, error) {
 	s.sink = sink
-	if phase != prompting {
-		// No record is translated before the prompt's answer, as in Run: on
-		// a parked prompt the answer itself may be among them, for awaitPrompt.
-		if err := s.drain(ctx); err != nil {
-			return runtime.Outcome{}, err
-		}
+	// The child may have delivered records while the task waited, and they
+	// reach this segment's sink before the outcome is computed: a run that
+	// started and settled while the dialog was open reports its text, tool
+	// calls and usage here, in either phase. The prompt's own answer is not
+	// among the records — the pending call takes it, carrying no command
+	// timeout to lose it to.
+	if err := s.drain(ctx); err != nil {
+		return runtime.Outcome{}, err
 	}
 	if outcome, err, ended := s.ended(); ended {
 		// The turn settled or the child left while the task waited. The

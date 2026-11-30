@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -418,45 +420,51 @@ func TestPendingSelectRaisedWhileThePromptIsPendingParksBeforeTheAnswer(t *testi
 	requireChildGone(t, run.client, "the resumed turn")
 }
 
-// The client bounds every command, and the engine holds the prompt's answer
-// until the dialog is resolved: a user slower than that bound leaves the
-// call that sent the prompt failed. The answer still arrives, as a record
-// nobody awaits, and Resume reads it from there.
-func TestPendingResumeReadsAPromptAnswerThatOutlastedTheCommandTimeout(t *testing.T) {
+// The client's command timeout does not bound the prompt: an accepted
+// prompt stays unanswered for as long as the engine's extension-command
+// handler runs, and Resume waits out an answer slower than that timeout
+// like any other.
+func TestPendingResumeWaitsOutAPromptAnswerSlowerThanTheCommandTimeout(t *testing.T) {
 	steps := []any{trustDialog(5000), map[string]any{"emit": fixture("turn.jsonl")}}
 	answers := accepted()
 	answers["prompt"] = map[string]any{"delayMs": 600, "data": map[string]any{"disposition": "started"}}
 	run := runUntilParked(t, newFake(t, steps, answers), func(opts *Options) {
 		opts.CommandTimeout = 300 * time.Millisecond
 	})
-	waitForLog(t, run.logs, "rpc response without a pending command")
 	resumed := &recordingSink{}
 	outcome, err := run.Resume(t.Context(), answer("dlg-1", trustOptions[2]), resumed)
 	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
-		t.Fatalf("Resume() = %#v, %v; want the turn to complete on the late answer", outcome, err)
+		t.Fatalf("Resume() = %#v, %v; want the turn to complete on the slow answer", outcome, err)
 	}
 	if got := resumed.kinds(); !slices.Equal(got, append([]string{"SessionStarted"}, turnRecords...)) {
-		t.Errorf("resumed sink = %v, want the late answer to start the turn", got)
-	}
-	if len(logRecords(run.logs.String(), "torus prompt answer outlasted the command timeout; reading it as a record")) != 1 {
-		t.Errorf("the lost prompt answer was not logged:\n%s", run.logs.String())
+		t.Errorf("resumed sink = %v, want the slow answer to start the turn", got)
 	}
 	requireChildGone(t, run.client, "the resumed turn")
 }
 
-// A prompt the engine never answers is a failure on a resumed turn too: the
-// wait for its late answer is bounded by one more command timeout.
-func TestPendingResumeFailsWhenThePromptIsNeverAnswered(t *testing.T) {
-	steps := []any{trustDialog(5000)}
+// A prompt the engine never answers ends with the child: the failure is the
+// exit's text, not a command timeout, because the prompt call carries none.
+func TestPendingResumeFailsWithTheChildsExitWhenThePromptIsNeverAnswered(t *testing.T) {
+	steps := []any{
+		trustDialog(5000),
+		map[string]any{"sleepMs": 300},
+		map[string]any{"exit": 3, "stderr": "the handler never returned\n"},
+	}
 	answers := accepted()
 	answers["prompt"] = map[string]any{"ignore": true}
-	run := runUntilParked(t, newFake(t, steps, answers), func(opts *Options) {
-		opts.CommandTimeout = 300 * time.Millisecond
-	})
+	run := runUntilParked(t, newFake(t, steps, answers), nil)
 	resumed := &recordingSink{}
+	started := time.Now()
 	outcome, err := run.Resume(t.Context(), answer("dlg-1", trustOptions[0]), resumed)
-	if err != nil || outcome.Failure == nil || !strings.Contains(outcome.Failure.Message, "torus prompt: prompt: no response within 300ms") {
-		t.Fatalf("Resume() = %#v, %v, want the unanswered prompt as the failure", outcome, err)
+	if err != nil || outcome.Failure == nil {
+		t.Fatalf("Resume() = %#v, %v, want the exit as the failure", outcome, err)
+	}
+	want := "torus exited with code 3 before the turn settled\nthe handler never returned"
+	if outcome.Failure.Message != want {
+		t.Errorf("Failure = %q, want %q", outcome.Failure.Message, want)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Errorf("Resume() took %s; the child's exit must end it, not a timeout", elapsed)
 	}
 	if len(resumed.events) != 0 {
 		t.Errorf("resumed sink = %v, want nothing for a prompt that never ran", resumed.kinds())
@@ -509,6 +517,48 @@ func TestPendingResumeAfterTheTurnSettledSendsNothing(t *testing.T) {
 	}
 	if len(resumed.events) != 0 {
 		t.Errorf("resumed sink = %v, want nothing emitted", resumed.kinds())
+	}
+	if len(logRecords(run.logs.String(), "torus parked turn already ended")) != 1 {
+		t.Errorf("the ended turn was not logged:\n%s", run.logs.String())
+	}
+	requireChildGone(t, run.client, "the settled turn")
+}
+
+// The same parked turn, but the run settled while the task waited and its
+// records came with it: Resume emits them to its sink before reporting the
+// settle, and still answers nothing — the engine resolved the dialog on its
+// own.
+func TestPendingResumeEmitsTheRunThatSettledWhileParked(t *testing.T) {
+	// The park leaves the prompt unanswered (phase prompting); the fake
+	// gives up on the dialog at 300 ms, and the run's records — the head
+	// and tail of turn.jsonl — follow it.
+	head := fixtureLines(t, "turn.jsonl")
+	lines := []string{head[0], head[1], head[6], settleLine}
+	parked := filepath.Join(t.TempDir(), "parked-run.jsonl")
+	if err := os.WriteFile(parked, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	steps := []any{
+		trustDialog(300),
+		map[string]any{"emit": parked},
+	}
+	answers := accepted()
+	answers["prompt"] = map[string]any{"delayMs": 100, "data": map[string]any{"disposition": "started"}}
+	run := runUntilParked(t, newFake(t, steps, answers), nil)
+	time.Sleep(800 * time.Millisecond)
+	resumed := &recordingSink{}
+	outcome, err := run.Resume(t.Context(), answer("dlg-1", trustOptions[0]), resumed)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Resume() = %#v, %v; want the settled run reported as complete", outcome, err)
+	}
+	if got := resumed.kinds(); !slices.Equal(got, []string{"TextDelta", "ModelCall"}) {
+		t.Fatalf("resumed sink = %v, want the run that settled while parked", got)
+	}
+	if model := resumed.of("ModelCall")[0].model; model.StopReason != "toolUse" || model.InputTokens != 1200 || model.UsagePartial || model.Canceled {
+		t.Errorf("ModelCall = %#v, want the settled run's complete call", model)
+	}
+	if answers := run.answers.snapshot(); len(answers) != 0 {
+		t.Errorf("answers = %v, want nothing sent for a dialog the engine resolved itself", answers)
 	}
 	if len(logRecords(run.logs.String(), "torus parked turn already ended")) != 1 {
 		t.Errorf("the ended turn was not logged:\n%s", run.logs.String())

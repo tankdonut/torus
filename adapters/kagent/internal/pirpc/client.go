@@ -290,8 +290,14 @@ func (c *Client) Done() <-chan *ExitError { return c.done }
 // Prompt sends a user prompt. The response means the engine accepted,
 // queued, or handled it (Data carries the disposition), not that the model
 // finished; watch Events and Settled for the run.
+//
+// The wait carries no command timeout, unlike every other command: the
+// engine rejects a bad prompt synchronously, so an unanswered prompt is an
+// extension-command handler still at work, and one can run for minutes
+// before the engine answers handled. The wait ends with the engine's
+// answer, the context, or the end of the child.
 func (c *Client) Prompt(ctx context.Context, text string) (Response, error) {
-	return c.call(ctx, "prompt", promptParams{Type: "prompt", Message: text})
+	return c.callNoTimeout(ctx, "prompt", promptParams{Type: "prompt", Message: text})
 }
 
 // Abort aborts the current run and returns once the session is idle.
@@ -440,11 +446,25 @@ func parseHead(line []byte) (recordHead, bool) {
 	return head, true
 }
 
-// call writes one command and waits for its response, the deadline, or the
-// end of the child, whichever comes first. The deadline bounds only the wait
-// for the response: the write itself completes when the child has drained its
-// stdin or died, and Close ends it through the broken pipe.
+// call writes one command and waits for its response, the command timeout,
+// or the end of the child, whichever comes first.
 func (c *Client) call(ctx context.Context, name string, params any) (Response, error) {
+	return c.callFor(ctx, name, params, c.commandTimeout)
+}
+
+// callNoTimeout is call without the command timeout: the wait for the
+// response is bounded by the context and the end of the child alone. Only
+// the prompt needs it — see Prompt for the asymmetry.
+func (c *Client) callNoTimeout(ctx context.Context, name string, params any) (Response, error) {
+	return c.callFor(ctx, name, params, 0)
+}
+
+// callFor is the body of both: a timeout above zero bounds the wait for the
+// response, and a zero timeout leaves the wait to the context and the end of
+// the child. The timeout bounds only the wait: the write itself completes
+// when the child has drained its stdin or died, and Close ends it through
+// the broken pipe.
+func (c *Client) callFor(ctx context.Context, name string, params any, timeout time.Duration) (Response, error) {
 	c.mu.Lock()
 	if err := c.unavailableLocked(name); err != nil {
 		c.mu.Unlock()
@@ -472,8 +492,14 @@ func (c *Client) call(ctx context.Context, name string, params any) (Response, e
 		return Response{}, err
 	}
 
-	timer := time.NewTimer(c.commandTimeout)
-	defer timer.Stop()
+	// A nil channel never becomes ready, so a zero timeout leaves the wait
+	// to the answer, the context, and the child.
+	var timerC <-chan time.Time
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		timerC = timer.C
+	}
 	select {
 	case result := <-call.result:
 		return result.resp, result.err
@@ -483,12 +509,12 @@ func (c *Client) call(ctx context.Context, name string, params any) (Response, e
 		}
 		c.forget(id)
 		return Response{}, fmt.Errorf("%s: %w", name, ctx.Err())
-	case <-timer.C:
+	case <-timerC:
 		if result, ok := arrived(call); ok {
 			return result.resp, result.err
 		}
 		c.forget(id)
-		return Response{}, fmt.Errorf("%s: no response within %s", name, c.commandTimeout)
+		return Response{}, fmt.Errorf("%s: no response within %s", name, timeout)
 	}
 }
 

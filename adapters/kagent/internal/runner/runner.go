@@ -48,6 +48,16 @@ const validateKillGrace = time.Second
 // longer or empty one is replaced by its fixed text.
 const failureLimit = 512
 
+// handledRunWindow is how long a handled prompt is watched for the run its
+// extension-command handler may have started on returning: /goal and every
+// roster delegation deliver their message as a follow-up, which starts one
+// just after the engine answers the prompt handled.
+const handledRunWindow = 3 * time.Second
+
+// handledRunTick is how often the handled window polls the engine's state
+// for a run whose agent_start record has not arrived yet.
+const handledRunTick = 100 * time.Millisecond
+
 // Options configures New. The zero value runs torus from PATH with /data as
 // its durable directory.
 type Options struct {
@@ -328,9 +338,10 @@ type promptResult struct {
 // sendPrompt sends the prompt on a goroutine that delivers the call's result
 // on s.prompt. The call is detached from ctx: kagent cancels Run's context
 // as soon as Run returns, and a select that parks the turn before the prompt
-// is answered must leave the call pending for Resume. The call still ends
-// with the engine's answer, the client's command timeout, or the child's
-// exit.
+// is answered must leave the call pending for Resume. The call carries no
+// command timeout: the engine rejects a bad prompt synchronously, so an
+// unanswered prompt is an extension-command handler still at work. It ends
+// with the engine's answer or the child's exit.
 func (s *session) sendPrompt(ctx context.Context) {
 	result := make(chan promptResult, 1)
 	s.prompt = result
@@ -345,80 +356,21 @@ func (s *session) sendPrompt(ctx context.Context) {
 // handler's dialog is seen: the engine answers the prompt only once the
 // handler has returned.
 //
-// resumed says the wait continues after such a park. The call that sent the
-// prompt may have failed meanwhile, because the client bounds every command
-// while the engine held the answer until the dialog was resolved. The answer
-// still comes, as a response record nobody awaits, so it is then read from
-// the events; it is due within one more command timeout of the dialog's
-// resolution, or the prompt counts as unanswered.
+// resumed says the wait continues after such a park; the call that sent the
+// prompt is still pending there, since it carries no command timeout. The
+// wait ends with the answer, a park, the child's exit, or ctx.
 func (s *session) awaitPrompt(ctx context.Context, resumed bool) (runtime.Outcome, error) {
-	var (
-		lost       error
-		late       <-chan time.Time
-		lateEvents <-chan json.RawMessage
-		ahead      []json.RawMessage
-		timer      *time.Timer
-	)
-	defer func() {
-		if timer != nil {
-			timer.Stop()
-		}
-	}()
-	readLate := func(err error) {
-		lost = err
-		s.prompt = nil
-		lateEvents = s.events
-		s.logger.Debug("torus prompt answer outlasted the command timeout; reading it as a record", "error", err)
-		timer = time.NewTimer(s.runner.commandTimeout())
-		late = timer.C
-	}
-	// A failed call on a resumed turn either lost its answer to the command
-	// timeout, or the child left, which the exit path judges.
-	lostAnswer := func(result promptResult) (handled bool) {
-		if !resumed || result.err == nil {
-			return false
-		}
-		var exit *pirpc.ExitError
-		if errors.As(result.err, &exit) {
-			return false
-		}
-		readLate(result.err)
-		return true
-	}
 	if resumed {
 		select {
 		case result := <-s.prompt:
-			if !lostAnswer(result) {
-				return s.promptAnswered(ctx, result)
-			}
+			return s.promptAnswered(ctx, result)
 		default:
 		}
 	}
 	for {
 		select {
 		case result := <-s.prompt:
-			if lostAnswer(result) {
-				continue
-			}
 			return s.promptAnswered(ctx, result)
-		case raw, ok := <-lateEvents:
-			if !ok {
-				lateEvents = nil
-				continue
-			}
-			response, isAnswer := latePromptResponse(raw)
-			if !isAnswer {
-				ahead = append(ahead, raw)
-				continue
-			}
-			// The engine writes its answer before the run's first record, so
-			// what preceded it is translated first, in order.
-			for _, record := range ahead {
-				if err := s.state.record(record, s.sink, s.logger); err != nil {
-					return runtime.Outcome{}, err
-				}
-			}
-			return s.promptAnswered(ctx, promptResult{response: response})
 		case request, ok := <-s.parked:
 			if !ok {
 				s.parked = nil
@@ -431,28 +383,10 @@ func (s *session) awaitPrompt(ctx context.Context, resumed bool) (runtime.Outcom
 				continue
 			}
 			return s.exited(exit)
-		case <-late:
-			return s.commandFailed(ctx, "prompt", lost)
 		case <-ctx.Done():
 			return s.cancel(ctx)
 		}
 	}
-}
-
-// latePromptResponse recognizes the prompt's answer among the records nobody
-// awaited: a response record for the prompt command.
-func latePromptResponse(raw json.RawMessage) (pirpc.Response, bool) {
-	var record struct {
-		Type    string          `json:"type"`
-		Command string          `json:"command"`
-		Success *bool           `json:"success"`
-		Error   string          `json:"error"`
-		Data    json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &record); err != nil || record.Type != "response" || record.Command != "prompt" {
-		return pirpc.Response{}, false
-	}
-	return pirpc.Response{Success: record.Success != nil && *record.Success, Error: record.Error, Data: record.Data}, true
 }
 
 // promptAnswered handles the engine's answer to the prompt.
@@ -470,20 +404,161 @@ func (s *session) promptAnswered(ctx context.Context, result promptResult) (runt
 		return runtime.Outcome{}, err
 	}
 	if disposition == "handled" {
-		s.logger.Info("torus prompt handled without a run", "task", s.turn.TaskID)
-		return runtime.Outcome{}, nil
+		// An extension-command handler consumed the prompt; its own run, if
+		// it started one, begins just after this answer.
+		return s.handled(ctx)
 	}
 	// started or queued: a run is under way and binds the Actor's continuation.
-	if err := s.sink.SessionStarted(runtime.SessionStarted{ContinuationID: s.sessionID}); err != nil {
+	return s.startRun(ctx, nil)
+}
+
+// startRun binds the Actor's continuation and drives the run to its end:
+// ahead (its first records, the agent_start among them) is translated
+// before the loop takes over.
+func (s *session) startRun(ctx context.Context, ahead []json.RawMessage) (runtime.Outcome, error) {
+	if err := s.bindRun(ahead); err != nil {
 		return runtime.Outcome{}, err
 	}
-	s.logger.Info("torus turn", "sessionId", s.sessionID, "task", s.turn.TaskID, "resumed", s.turn.ContinuationID != "")
-	s.phase = translating
 	end, outcome, err := s.translate(ctx)
 	if end != turnCanceled {
 		return outcome, err
 	}
 	return s.cancel(ctx)
+}
+
+// bindRun binds the Actor's continuation and translates the run's first
+// records (ahead, the agent_start among them) in wire order.
+func (s *session) bindRun(ahead []json.RawMessage) error {
+	if err := s.sink.SessionStarted(runtime.SessionStarted{ContinuationID: s.sessionID}); err != nil {
+		return err
+	}
+	s.logger.Info("torus turn", "sessionId", s.sessionID, "task", s.turn.TaskID, "resumed", s.turn.ContinuationID != "")
+	s.phase = translating
+	for _, record := range ahead {
+		if err := s.state.record(record, s.sink, s.logger); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// handled watches the window a handled prompt gets for the run its
+// extension-command handler may have started on returning: a run announces
+// itself with an agent_start record on the events, or shows in the engine's
+// state as streaming. Either way the run is translated to its settle like a
+// started prompt's; a window that closes without one, or a settle that
+// reaches it first, ends the turn with nothing to report, as the engine's
+// handled answer alone always did. A select raised meanwhile parks the turn,
+// the child's exit and ctx take their own paths.
+func (s *session) handled(ctx context.Context) (runtime.Outcome, error) {
+	var ahead []json.RawMessage
+	window := time.NewTimer(handledRunWindow)
+	defer window.Stop()
+	tick := time.NewTicker(handledRunTick)
+	defer tick.Stop()
+	for {
+		select {
+		case raw, ok := <-s.events:
+			if !ok {
+				s.events = nil
+				continue
+			}
+			ahead = append(ahead, raw)
+			if isRunStart(raw) {
+				return s.startRun(ctx, ahead)
+			}
+		case settled, ok := <-s.settled:
+			if !ok {
+				s.settled = nil
+				continue
+			}
+			// A run's agent_start precedes its settle on the wire, so the
+			// records already delivered tell whether one was under way. A
+			// run that settled inside the window binds the session and
+			// reports the settle; a settle with no run ends the turn as the
+			// handled answer alone always did.
+			ahead, started := s.collectRunStart(ahead)
+			if !started {
+				s.logger.Info("torus prompt handled without a run", "task", s.turn.TaskID)
+				return runtime.Outcome{}, nil
+			}
+			if err := s.bindRun(ahead); err != nil {
+				return runtime.Outcome{}, err
+			}
+			outcome, err := s.settledOutcome(settled)
+			return outcome, err
+		case request, ok := <-s.parked:
+			if !ok {
+				s.parked = nil
+				continue
+			}
+			return s.parkOutcome(request)
+		case exit, ok := <-s.done:
+			if !ok {
+				s.done = nil
+				continue
+			}
+			return s.exited(exit)
+		case <-tick.C:
+			if s.streaming(ctx) {
+				return s.startRun(ctx, ahead)
+			}
+		case <-window.C:
+			s.logger.Debug("torus prompt handled without a run", "task", s.turn.TaskID)
+			return runtime.Outcome{}, nil
+		case <-ctx.Done():
+			return s.cancel(ctx)
+		}
+	}
+}
+
+// isRunStart reports whether a record announces a run's start.
+func isRunStart(raw json.RawMessage) bool {
+	var record struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(raw, &record) == nil && record.Type == "agent_start"
+}
+
+// collectRunStart reads the records the child has already delivered, without
+// waiting, past them onto ahead in wire order; it reports whether a run's
+// agent_start is among them.
+func (s *session) collectRunStart(ahead []json.RawMessage) ([]json.RawMessage, bool) {
+	for {
+		select {
+		case raw, ok := <-s.events:
+			if !ok {
+				s.events = nil
+				continue
+			}
+			ahead = append(ahead, raw)
+			if isRunStart(raw) {
+				return ahead, true
+			}
+		default:
+			return ahead, false
+		}
+	}
+}
+
+// streaming polls the engine's state for a run under way, the handled
+// window's second signal, for a run whose agent_start record has not
+// arrived yet. A state the engine will not report is no run: the window
+// keeps watching.
+func (s *session) streaming(ctx context.Context) bool {
+	state, err := s.client.GetState(ctx)
+	if err != nil || !state.Success {
+		s.logger.Debug("torus handled window get_state failed", "error", err)
+		return false
+	}
+	var data struct {
+		IsStreaming bool `json:"isStreaming"`
+	}
+	if err := json.Unmarshal(state.Data, &data); err != nil {
+		s.logger.Debug("torus handled window state does not decode", "error", err)
+		return false
+	}
+	return data.IsStreaming
 }
 
 // promptDisposition reads the disposition of an accepted prompt. An absent
@@ -725,15 +800,6 @@ func (s *session) finishOn(sink runtime.EventSink, reason endReason) error {
 	}
 	s.finished = true
 	return s.state.finish(sink, reason)
-}
-
-// commandTimeout is the bound on one engine command's answer, the one the
-// client applies.
-func (r *Runner) commandTimeout() time.Duration {
-	if r.opts.CommandTimeout > 0 {
-		return r.opts.CommandTimeout
-	}
-	return pirpc.DefaultCommandTimeout
 }
 
 // closeQuietly is close with its failure logged, for the paths that have no
