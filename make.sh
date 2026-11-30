@@ -51,13 +51,15 @@ case "$cmd" in
 			exit 1
 		fi
 		# podman's docker emulation answers `docker buildx version` but not
-		# `imagetools inspect --format`, so the tool probe cannot be trusted;
-		# the digest's shape decides which source was real.
+		# `imagetools inspect --format`, and it prints a banner on stdout for
+		# both, so the tool probe cannot be trusted and neither output is
+		# clean: take the last digest-looking line from whichever source ran.
 		digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
-		case "$digest" in
-		sha256:????????????????????????????????????????????????????????????????) ;;
-		*) digest="$(docker image inspect --format '{{.Digest}}' "$ref")" ;;
-		esac
+		digest="$(printf '%s' "$digest" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -1)"
+		if [ -z "$digest" ]; then
+			digest="$(docker image inspect --format '{{.Digest}}' "$ref")"
+			digest="$(printf '%s' "$digest" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -1)"
+		fi
 		echo "$ref@$digest"
 		;;
 	link)
