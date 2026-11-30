@@ -208,3 +208,48 @@ func TestTranslatorRetryFailure(t *testing.T) {
 		t.Errorf("failure = %#v, want none after a successful retry", failure)
 	}
 }
+
+// A call the engine does not retry ends the turn by itself: the failed
+// message is the failure, and a later message decides whether it stays one.
+func TestTranslatorProviderError(t *testing.T) {
+	const failed = `{"type":"message_end","message":{"role":"assistant","provider":"p","model":"m","stopReason":"error","errorMessage":"401 Unauthorized: invalid API key"}}`
+	state, sink := feed(t, nil,
+		`{"type":"message_start","message":{"role":"assistant","provider":"p","model":"m","stopReason":"error","errorMessage":"401 Unauthorized: invalid API key"}}`,
+		failed, `{"type":"agent_end","willRetry":false}`, `{"type":"agent_settled","aborted":false}`)
+	if failure := state.failure(); failure == nil || failure.Message != "401 Unauthorized: invalid API key" {
+		t.Errorf("failure = %#v, want the message's error", failure)
+	}
+	if calls := sink.of("ModelCall"); len(calls) != 1 || calls[0].model.StopReason != "error" {
+		t.Errorf("ModelCall = %#v, want the failed call published", calls)
+	}
+
+	state, _ = feed(t, nil, `{"type":"message_end","message":{"role":"assistant","stopReason":"error"}}`)
+	if failure := state.failure(); failure == nil || failure.Message != "torus reported a failure without a reason" {
+		t.Errorf("failure = %#v, want the fixed text for an unnamed error", failure)
+	}
+
+	state, sink = feed(t, nil, failed,
+		`{"type":"message_start","message":{"role":"assistant","provider":"p","model":"m"}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"ok"}}`,
+		`{"type":"message_end","message":{"role":"assistant","provider":"p","model":"m","stopReason":"stop"}}`)
+	if failure := state.failure(); failure != nil {
+		t.Errorf("failure = %#v, want none once a later message succeeded", failure)
+	}
+	if calls := sink.of("ModelCall"); len(calls) != 2 || calls[0].model.StopReason != "error" || calls[1].model.StopReason != "stop" {
+		t.Errorf("ModelCall = %#v, want the failed call kept before the successful one", calls)
+	}
+
+	const gaveUp = `{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"529 overloaded after 3 attempts"}`
+	state, _ = feed(t, nil, failed, gaveUp)
+	if failure := state.failure(); failure == nil || failure.Message != "529 overloaded after 3 attempts" {
+		t.Errorf("failure = %#v, want the retry's final error as the later record", failure)
+	}
+	state, _ = feed(t, nil, gaveUp, failed)
+	if failure := state.failure(); failure == nil || failure.Message != "401 Unauthorized: invalid API key" {
+		t.Errorf("failure = %#v, want the message's error as the later record", failure)
+	}
+	state, _ = feed(t, nil, gaveUp, `{"type":"message_end","message":{"role":"assistant","stopReason":"error"}}`)
+	if failure := state.failure(); failure == nil || failure.Message != "529 overloaded after 3 attempts" {
+		t.Errorf("failure = %#v, want the final error kept for a message that names none", failure)
+	}
+}

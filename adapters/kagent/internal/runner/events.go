@@ -34,10 +34,15 @@ type translator struct {
 	// tools names each tool call without a result, in call order.
 	tools map[string]string
 	order []string
-	// retryFailed is set by an auto_retry_end that gave up; finalError is its
-	// reason, which the engine may leave empty.
-	retryFailed bool
-	finalError  string
+	// failed is the failure the records have named so far: the reason of an
+	// auto_retry_end that gave up, or the error an assistant message stopped
+	// with. The engine does not retry every failed call (a rejected key, a
+	// missing model, retries switched off), so the message itself is a turn's
+	// reason as much as the retry's end is. A later assistant message decides
+	// otherwise: one that stopped with an error records its own reason, one
+	// that stopped for any other reason clears it, so a call that failed once
+	// and then succeeded is no failure.
+	failed *runtime.Failure
 	// records counts the records read so far.
 	records int
 }
@@ -99,7 +104,10 @@ type messageRecord struct {
 	Provider   string `json:"provider"`
 	Model      string `json:"model"`
 	StopReason string `json:"stopReason"`
-	Usage      *usage `json:"usage"`
+	// ErrorMessage is set on a message that stopped with an error, which the
+	// engine may leave empty.
+	ErrorMessage string `json:"errorMessage"`
+	Usage        *usage `json:"usage"`
 }
 
 // assistantMessageEvent is the nested event of a message_update record.
@@ -133,7 +141,11 @@ func (t *translator) record(raw json.RawMessage, sink runtime.EventSink, logger 
 		return t.messageEnd(head, sink)
 	case "auto_retry_end":
 		if head.Success != nil && !*head.Success {
-			t.retryFailed, t.finalError = true, head.FinalError
+			if head.FinalError == "" {
+				t.failed = &runtime.Failure{Message: retryFailure}
+			} else {
+				t.failed = newFailure("%s", head.FinalError)
+			}
 		}
 	}
 	return nil
@@ -222,6 +234,16 @@ func (t *translator) messageEnd(head recordHead, sink runtime.EventSink) error {
 	}
 	t.open.active = false
 	sink.ModelCall(call)
+	if message.StopReason != tracing.FinishReasonError {
+		t.failed = nil
+	} else {
+		// A message that stopped with an error and names none keeps the
+		// reason already recorded, such as the final error of the retry it
+		// ended.
+		if message.ErrorMessage != "" || t.failed == nil {
+			t.failed = newFailure("%s", message.ErrorMessage)
+		}
+	}
 	return nil
 }
 
@@ -309,13 +331,7 @@ func (t *translator) finish(sink runtime.EventSink, reason endReason) error {
 
 // failure is the turn's failure, nil when the turn did not fail.
 func (t *translator) failure() *runtime.Failure {
-	if !t.retryFailed {
-		return nil
-	}
-	if t.finalError == "" {
-		return &runtime.Failure{Message: retryFailure}
-	}
-	return newFailure("%s", t.finalError)
+	return t.failed
 }
 
 // abandoned reports whether the child left before writing any record, which

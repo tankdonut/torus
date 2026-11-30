@@ -464,6 +464,44 @@ func TestRunRetryFailure(t *testing.T) {
 	}
 }
 
+// A model call the engine does not retry never reports auto_retry_end; the
+// failed message itself is the turn's failure.
+func TestRunProviderError(t *testing.T) {
+	f := newFake(t, []any{map[string]any{"emit": fixture("provider-error.jsonl")}}, accepted())
+	sink := &recordingSink{}
+	outcome, err, _ := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure == nil || outcome.Failure.Message != "401 Unauthorized: invalid API key" {
+		t.Fatalf("Run() = %#v, %v, want the provider's error", outcome, err)
+	}
+	want := []string{"SessionStarted", "ModelCall"}
+	if got := sink.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("sink = %v, want %v", got, want)
+	}
+	model := sink.of("ModelCall")[0].model
+	if model.StopReason != "error" || model.InputTokens != 0 || model.UsagePartial || model.Canceled {
+		t.Errorf("ModelCall = %#v, want the failed call published as it ended", model)
+	}
+}
+
+// A call that fails once and succeeds on the retry is no failure: the later
+// message clears the failed one, and both calls reach the sink.
+func TestRunProviderErrorThenSuccess(t *testing.T) {
+	f := newFake(t, []any{map[string]any{"emit": fixture("provider-error-then-success.jsonl")}}, accepted())
+	sink := &recordingSink{}
+	outcome, err, _ := run(t, f.options(t), turn(""), sink)
+	if err != nil || outcome.Failure != nil || outcome.Pending != nil {
+		t.Fatalf("Run() = %#v, %v, want an empty outcome", outcome, err)
+	}
+	want := []string{"SessionStarted", "ModelCall", "TextDelta", "ModelCall"}
+	if got := sink.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("sink = %v, want %v", got, want)
+	}
+	models := sink.of("ModelCall")
+	if models[0].model.StopReason != "error" || models[1].model.StopReason != "stop" || models[1].model.InputTokens != 1200 {
+		t.Errorf("ModelCall = %#v, want the failed call kept before the successful one", models)
+	}
+}
+
 // A slash-command handler can raise a dialog before the engine answers the
 // prompt. The fake raises a confirm first and answers the prompt afterwards,
 // so the dismissal must happen while Run is still waiting on Prompt. (A

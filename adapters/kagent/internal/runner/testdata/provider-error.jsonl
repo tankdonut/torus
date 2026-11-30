@@ -1,0 +1,4 @@
+{"type":"message_start","message":{"role":"assistant","api":"openai-completions","provider":"zai","model":"glm-5.4","content":[],"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","errorMessage":"401 Unauthorized: invalid API key","timestamp":1764420000000}}
+{"type":"message_end","message":{"role":"assistant","api":"openai-completions","provider":"zai","model":"glm-5.4","content":[],"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","errorMessage":"401 Unauthorized: invalid API key","timestamp":1764420009000}}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"agent_settled","aborted":false}
