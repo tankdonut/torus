@@ -50,11 +50,14 @@ case "$cmd" in
 			echo "make.sh: ghcr.io/tankdonut/torus-kagent:$tag is not published (docker pull failed)" >&2
 			exit 1
 		fi
-		if docker buildx version >/dev/null 2>&1; then
-			digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
-		else
-			digest="$(docker image inspect --format '{{.Digest}}' "$ref")"
-		fi
+		# podman's docker emulation answers `docker buildx version` but not
+		# `imagetools inspect --format`, so the tool probe cannot be trusted;
+		# the digest's shape decides which source was real.
+		digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
+		case "$digest" in
+		sha256:????????????????????????????????????????????????????????????????) ;;
+		*) digest="$(docker image inspect --format '{{.Digest}}' "$ref")" ;;
+		esac
 		echo "$ref@$digest"
 		;;
 	link)
