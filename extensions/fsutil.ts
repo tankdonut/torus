@@ -57,7 +57,14 @@ export function projectKeyFor(cwd: string): string {
 	return projectKey(canonicalProjectDir(cwd));
 }
 
-const canonicalProjectCache = new Map<string, string>();
+// pi evaluates this module once per extension entry (one jiti instance each),
+// and the answer is per-process: cache on globalThis so only the first pays.
+const processGlobals = globalThis as typeof globalThis & {
+	__torusCanonicalProjectCache?: Map<string, string>;
+};
+const canonicalProjectCache: Map<string, string> =
+	processGlobals.__torusCanonicalProjectCache ?? new Map();
+processGlobals.__torusCanonicalProjectCache = canonicalProjectCache;
 
 function canonicalProjectDir(cwd: string): string {
 	let dir = canonicalProjectCache.get(cwd);
@@ -70,8 +77,11 @@ function canonicalProjectDir(cwd: string): string {
 
 // --git-dir and --git-common-dir resolve to the same directory only in the
 // main checkout; in a linked worktree the common dir is <main>/.git, whose
-// parent is the main checkout root.
+// parent is the main checkout root. A .git directory at cwd already proves the
+// main checkout (linked worktrees carry a .git file), so git runs only where
+// the answer is in doubt.
 function linkedWorktreeMain(cwd: string): string | null {
+	if (statSync(path.join(cwd, ".git"), { throwIfNoEntry: false })?.isDirectory()) return null;
 	const result = spawnSync("git", ["-C", cwd, "rev-parse", "--git-dir", "--git-common-dir"], {
 		encoding: "utf8",
 	});

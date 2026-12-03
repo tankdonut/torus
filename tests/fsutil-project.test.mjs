@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 const home = mkdtempSync(path.join(tmpdir(), "torus-fsutil-project-"));
 process.env["TORUS_HOME"] = home;
@@ -298,4 +301,70 @@ test("readFileCached: hit on unchanged stat, invalidated by rewrite, LRU-bounded
 		missesAfterBulk + 1,
 		"LRU-evicted entry is re-read, not resurrected",
 	);
+});
+
+// fsutil.ts binds child_process.spawnSync by name: patch the builtin and sync
+// so the module under test sees the counter.
+function gitSpawnsDuring(run) {
+	const real = childProcess.spawnSync;
+	let count = 0;
+	childProcess.spawnSync = function (command, ...rest) {
+		if (command === "git") count += 1;
+		return real.call(this, command, ...rest);
+	};
+	syncBuiltinESMExports();
+	try {
+		run();
+	} finally {
+		childProcess.spawnSync = real;
+		syncBuiltinESMExports();
+	}
+	return count;
+}
+
+test("main checkout: the canonical lookup answers from .git without spawning git", () => {
+	const { root, main } = tempRepo("torus-main-nospawn-");
+	try {
+		const spawns = gitSpawnsDuring(() => fsutil.projectKeyFor(main));
+		assert.equal(spawns, 0, "a .git directory at cwd is a main checkout: no git process needed");
+		assert.equal(fsutil.projectKeyFor(main), fsutil.projectKey(main));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("worktree canonical lookup is shared across module instances", async () => {
+	const { root, main } = tempRepo("torus-wt-shared-");
+	// A second evaluation of the same source, the way jiti's per-extension
+	// instances re-evaluate shared modules inside the engine.
+	const hooks = registerHooks({
+		load(url, context, nextLoad) {
+			if (!url.endsWith(".ts?instance=2")) return nextLoad(url, context);
+			return {
+				format: "module-typescript",
+				source: readFileSync(fileURLToPath(url), "utf8"),
+				shortCircuit: true,
+			};
+		},
+	});
+	try {
+		const wt = path.join(root, "wt");
+		git(main, "worktree", "add", wt, "-b", "topic");
+		const fsutil2 = await import("../extensions/fsutil.ts?instance=2");
+		assert.notEqual(fsutil2, fsutil);
+		assert.equal(
+			gitSpawnsDuring(() => fsutil.projectKeyFor(wt)),
+			1,
+			"first instance resolves once",
+		);
+		assert.equal(
+			gitSpawnsDuring(() => fsutil2.projectKeyFor(wt)),
+			0,
+			"second instance reuses the process-wide cache",
+		);
+		assert.equal(fsutil2.projectKeyFor(wt), fsutil.projectKey(main));
+	} finally {
+		hooks.deregister();
+		rmSync(root, { recursive: true, force: true });
+	}
 });
