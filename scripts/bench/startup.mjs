@@ -4,6 +4,11 @@
 // engine, interleaved run-for-run with rotated order, warmups discarded,
 // medians reported. `--list-models` exits before any model call, so no
 // tokens are spent; a spawn is keyless (same path make.sh smoke uses).
+// The stock leg runs with NODE_COMPILE_CACHE unset: the launcher exports that
+// cache to the engine and the engine to its tools, so a bench started from
+// inside a torus session would otherwise hand the bare engine the harness's
+// V8 cache. The torus leg keeps the launcher's own setting, which is part of
+// the harness layer being measured.
 //
 // Run from the repo root:
 //   npm run bench:startup
@@ -29,6 +34,7 @@ Each measured round runs both configs back to back (which config goes first
 alternates per round), through a full spawn of \`--list-models\`, keyless and
 token-free. Warmup rounds are discarded. Reports median/min/max per config
 plus the torus-minus-stock delta. Exits non-zero if any measured run fails.
+// The stock leg runs with NODE_COMPILE_CACHE unset (bare engine).
 
 Options:
   --runs N          measured rounds (default: 5)
@@ -77,13 +83,20 @@ function enginePin() {
 	}
 }
 
+export function stockEnv(inherited) {
+	const env = { ...inherited };
+	delete env["NODE_COMPILE_CACHE"];
+	return env;
+}
+
 /** Times one spawn; failures throw instead of returning a sample. */
-function timedSpawn(command, args, timeoutSec) {
+function timedSpawn(command, args, timeoutSec, env) {
 	const start = performance.now();
 	const run = spawnSync(command, args, {
 		stdio: ["ignore", "ignore", "pipe"],
 		timeout: timeoutSec * 1000,
 		encoding: "utf8",
+		env,
 	});
 	const ms = performance.now() - start;
 	const failed = run.error !== undefined || run.status !== 0 || (run.signal ?? "") !== "";
@@ -108,8 +121,13 @@ function main() {
 	}
 
 	const configs = [
-		{ id: "stock", command: STOCK_BIN, args: ["--list-models"] },
-		{ id: "torus", command: process.execPath, args: [TORUS_LAUNCHER, "--list-models"] },
+		{ id: "stock", command: STOCK_BIN, args: ["--list-models"], env: stockEnv(process.env) },
+		{
+			id: "torus",
+			command: process.execPath,
+			args: [TORUS_LAUNCHER, "--list-models"],
+			env: process.env,
+		},
 	];
 	const samples = { stock: [], torus: [] };
 
@@ -119,7 +137,7 @@ function main() {
 		// rotate which config leads each round so background drift hits both sides
 		const order = round % 2 === 0 ? configs : [...configs].reverse();
 		for (const config of order) {
-			const ms = timedSpawn(config.command, config.args, opts.timeoutSec);
+			const ms = timedSpawn(config.command, config.args, opts.timeoutSec, config.env);
 			if (!warmup) samples[config.id].push(ms);
 			console.log(
 				`${warmup ? "warmup" : `run ${samples[config.id].length}/${opts.runs}`} ` +
@@ -157,7 +175,7 @@ function main() {
 	);
 	console.log();
 	console.log(
-		`Cold start via \`--list-models\`, ${opts.runs} measured runs, ${opts.warmup} warmup discarded, order rotated.`,
+		`Cold start via \`--list-models\`, ${opts.runs} measured runs, ${opts.warmup} warmup discarded, order rotated; stock runs with \`NODE_COMPILE_CACHE\` unset.`,
 	);
 	console.log();
 	console.log("| config | median ms | min ms | max ms | runs |");
@@ -173,4 +191,4 @@ function main() {
 	);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
