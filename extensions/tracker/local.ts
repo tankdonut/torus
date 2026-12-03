@@ -1,0 +1,420 @@
+/**
+ * torus tracker — the local markdown backend.
+ *
+ * The store is `<cwd>/.torus/issues/`: one directory per plan stem holding
+ * `spec.md` and one `NN-<slug>.md` per ticket, numbered in publish order.
+ * Markdown a team can read, hand-edit, and commit is the point, so a ticket
+ * file is a header block (`Key: value` lines up to the first blank line), the
+ * published body verbatim, the edge and gap facts as lines closing the body
+ * block, and a `## Comments` log of dated bullets. Every write reparses the
+ * file and rewrites it from its parts, so a file nothing changed in renders
+ * byte for byte and a hand edit elsewhere in it survives. Reads normalize a
+ * leading BOM and CRLF or CR line endings away (a store committed with no
+ * `.gitattributes` comes back from a Windows checkout with CRLF) and trim the
+ * values they read; writes always use LF, so a CRLF file becomes LF on its
+ * first rewrite.
+ *
+ * The stem scopes every write to its directory and `listTickets` to that
+ * plan; a null stem reads every plan directory and makes every write throw.
+ * Sync `fs` only, nothing exits the process or touches the stdio streams,
+ * and every failure is a TrackerError.
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { PROJECT_DIR_NAME } from "../config/loader.ts";
+import type { Ref, Ticket, TrackerBackend } from "./core.ts";
+import { TrackerError } from "./errors.ts";
+import type { ResolvedLabels } from "./labels.ts";
+
+export interface LocalBackendInput {
+	/** Repository root: the store is `<cwd>/<PROJECT_DIR_NAME>/issues/`. */
+	cwd: string;
+	/**
+	 * Plan stem whose directory every write lands in and `listTickets` reads;
+	 * validated at creation (`validateStem`), before anything is written.
+	 * null reads every plan directory and makes every write throw.
+	 */
+	stem: string | null;
+	/** Resolved label names; the spec file records the spec label. */
+	labels: ResolvedLabels;
+}
+
+const SPEC_FILE_NAME = "spec.md";
+const COMMENTS_HEADING = "## Comments";
+/** A ticket file: `NN-<slug>.md`. */
+const TICKET_FILE_RE = /^(\d+)-.*\.md$/;
+/** The `NN-` prefix of every numbered entry in a plan directory, ticket or not. */
+const NUMBERED_RE = /^(\d+)-/;
+/** A ref on a Blocked by line, written `#n` by the backend or bare `n` by a hand edit. */
+const BLOCKED_BY = "Blocked by:";
+const GAP = "Gap:";
+const MAX_SLUG_LENGTH = 40;
+const SEPARATOR_OR_NUL_RE = /[\\/\0]/;
+
+/** One store file split into its three blocks, every line verbatim. */
+interface TicketDoc {
+	/** Leading lines up to the first blank line. */
+	header: string[];
+	/** The body block: between that blank line and `## Comments`, trailing blank lines dropped. */
+	body: string[];
+	/** Lines after `## Comments` and its blank line, trailing blank lines dropped. */
+	comments: string[];
+}
+
+export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
+	const store = path.join(input.cwd, PROJECT_DIR_NAME, "issues");
+	const stem = input.stem === null ? null : validateStem(input.stem);
+
+	/** The plan directory a write lands in; a backend without a stem only reads. */
+	function writableDir(operation: string): string {
+		if (stem === null) {
+			throw new TrackerError(
+				`${operation} requires a plan stem: this local backend was created without one and only reads`,
+				1,
+			);
+		}
+		return path.join(store, stem);
+	}
+
+	/** The plan directory and the `Plan:` header must agree: an input naming another plan is refused before anything is written. */
+	function requirePlan(plan: string, operation: string): void {
+		if (plan === stem) return;
+		throw new TrackerError(
+			`${operation} was given plan ${JSON.stringify(plan)} but this local backend holds plan ${JSON.stringify(stem)}: the plan directory and the Plan: header must agree`,
+			1,
+		);
+	}
+
+	/** The plan directories `listTickets` reads: the stem's, or every directory under the store. */
+	function planDirs(): string[] {
+		if (stem !== null) return [path.join(store, stem)];
+		if (!existsSync(store)) return [];
+		return readdirSync(store, { withFileTypes: true })
+			.filter((entry) => entry.isDirectory())
+			.map((entry) => path.join(store, entry.name));
+	}
+
+	/** The file of ticket `ref`; when several names map to it (`1-x.md` beside `01-a.md`), the lexicographically smallest, so every write lands in the same file. */
+	function ticketName(dir: string, ref: Ref): string {
+		let found: string | null = null;
+		if (existsSync(dir)) {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const match = TICKET_FILE_RE.exec(entry.name);
+				if (!entry.isFile() || match === null || Number(match[1]) !== ref) continue;
+				if (found === null || byString(entry.name, found) < 0) found = entry.name;
+			}
+		}
+		if (found !== null) return found;
+		throw new TrackerError(`no local ticket #${ref} under ${dir}`, 1);
+	}
+
+	function update(operation: string, ref: Ref, change: (doc: TicketDoc) => void): void {
+		const dir = writableDir(operation);
+		const name = ticketName(dir, ref);
+		const doc = parseDoc(readFileSync(path.join(dir, name), "utf8"));
+		change(doc);
+		writeFileSync(path.join(dir, name), renderDoc(doc));
+	}
+
+	function readTickets(dir: string, out: Ticket[]): void {
+		if (!existsSync(dir)) return;
+		for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+			byString(a.name, b.name),
+		)) {
+			const match = TICKET_FILE_RE.exec(entry.name);
+			if (!entry.isFile() || match === null) continue;
+			const doc = parseDoc(readFileSync(path.join(dir, entry.name), "utf8"));
+			const task = headerValue(doc.header, "Task");
+			if (task === undefined) continue;
+			out.push({
+				ref: Number(match[1]),
+				plan: headerValue(doc.header, "Plan") ?? "",
+				task,
+				wave: parseWave(headerValue(doc.header, "Wave")),
+				title: bodyValue(doc.body, "Delivers"),
+				open: headerValue(doc.header, "Status") !== "closed",
+				gap: doc.body.some((line) => line.startsWith(GAP)),
+				blockers: blockersOf(doc.body),
+				assignee: nonEmpty(headerValue(doc.header, "Assignee")),
+			});
+		}
+	}
+
+	/** One more than the highest `NN-` prefix in the plan directory, so a resumed publish continues the numbering. */
+	function nextNumber(dir: string): number {
+		let highest = 0;
+		for (const name of readdirSync(dir)) {
+			const match = NUMBERED_RE.exec(name);
+			if (match !== null) highest = Math.max(highest, Number(match[1]));
+		}
+		return highest + 1;
+	}
+
+	/** The slug, or `-2`, `-3`, ... once an earlier ticket file in the plan directory already carries it. */
+	function uniqueSlug(dir: string, slug: string): string {
+		const taken = new Set<string>();
+		for (const name of readdirSync(dir)) {
+			const match = TICKET_FILE_RE.exec(name);
+			if (match !== null) taken.add(name.slice((match[1]?.length ?? 0) + 1, -".md".length));
+		}
+		if (!taken.has(slug)) return slug;
+		for (let n = 2; ; n += 1) {
+			const candidate = `${slug}-${n}`;
+			if (!taken.has(candidate)) return candidate;
+		}
+	}
+
+	return {
+		ensureLabels: () => Promise.resolve(),
+
+		async publishSpec(spec) {
+			const dir = writableDir("publishSpec");
+			requirePlan(spec.plan, "publishSpec");
+			const file = path.join(dir, SPEC_FILE_NAME);
+			if (existsSync(file)) {
+				const existing = headerValue(parseDoc(readFileSync(file, "utf8")).header, "Plan");
+				if (existing === spec.plan) return 0;
+				throw new TrackerError(
+					`${file} carries Plan: ${existing ?? ""}, not ${spec.plan}; refusing to overwrite it`,
+					1,
+				);
+			}
+			mkdirSync(dir, { recursive: true });
+			const header = [
+				headerLine("Plan", spec.plan),
+				headerLine("Labels", input.labels.kind.spec),
+				headerLine("Status", "open"),
+			];
+			writeFileSync(file, `${header.join("\n")}\n\n${spec.body}`);
+			return 0;
+		},
+
+		async publishTicket(ticket, blockers) {
+			const dir = writableDir("publishTicket");
+			requirePlan(ticket.plan, "publishTicket");
+			mkdirSync(dir, { recursive: true });
+			const ref = nextNumber(dir);
+			const name = `${String(ref).padStart(2, "0")}-${uniqueSlug(dir, slugify(ticket.title))}.md`;
+			const doc: TicketDoc = {
+				header: [
+					headerLine("Plan", ticket.plan),
+					headerLine("Task", ticket.task),
+					headerLine("Wave", ticket.wave === null ? "" : String(ticket.wave)),
+					headerLine("Status", "open"),
+					headerLine("Assignee", ""),
+				],
+				body: bodyLines(ticket.body),
+				comments: [],
+			};
+			if (blockers.length > 0) setBlockedBy(doc, blockers);
+			writeFileSync(path.join(dir, name), renderDoc(doc));
+			return ref;
+		},
+
+		async addEdge(child, blocker) {
+			update("addEdge", child, (doc) => setBlockedBy(doc, [...blockersOf(doc.body), blocker]));
+		},
+
+		async close(ref, comment, evidence) {
+			update("close", ref, (doc) => {
+				setHeader(doc, "Status", "closed");
+				appendComment(doc, comment, evidence);
+			});
+		},
+
+		async block(ref, reason) {
+			update("block", ref, (doc) => {
+				setHeader(doc, "Status", "gap");
+				setGap(doc, reason);
+				appendComment(doc, reason);
+			});
+		},
+
+		async listTickets() {
+			const tickets: Ticket[] = [];
+			for (const dir of planDirs()) readTickets(dir, tickets);
+			tickets.sort((a, b) => byString(a.plan, b.plan) || a.ref - b.ref);
+			return tickets;
+		},
+
+		async claim(ref, who) {
+			update("claim", ref, (doc) => setHeader(doc, "Assignee", who));
+		},
+
+		dispose() {},
+	};
+}
+
+/** A stem is one directory name under the store: never empty, ".", or "..", and never holding "/", "\\", or a NUL, so it can neither escape the store nor alias it. */
+export function validateStem(stem: string): string {
+	if (stem === "" || stem === "." || stem === ".." || SEPARATOR_OR_NUL_RE.test(stem)) {
+		throw new TrackerError(
+			`invalid plan stem ${JSON.stringify(stem)}: a stem is one directory name under the store, so it is not empty, not "." or "..", and holds no "/", "\\", or NUL`,
+			2,
+		);
+	}
+	return stem;
+}
+
+/** A leading BOM and CRLF/CR endings go before the split, as parsePlan does for plans; every write renders LF. */
+function parseDoc(text: string): TicketDoc {
+	const lines = text
+		.replace(/^\uFEFF/, "")
+		.replace(/\r\n?/g, "\n")
+		.split("\n");
+	if (lines.at(-1) === "") lines.pop();
+	const headerEnd = lines.indexOf("");
+	if (headerEnd === -1) return { header: lines, body: [], comments: [] };
+	const rest = lines.slice(headerEnd + 1);
+	const commentsAt = rest.indexOf(COMMENTS_HEADING);
+	if (commentsAt === -1) {
+		return { header: lines.slice(0, headerEnd), body: trimTrailingBlanks(rest), comments: [] };
+	}
+	const comments = rest.slice(commentsAt + 1);
+	if (comments[0] === "") comments.shift();
+	return {
+		header: lines.slice(0, headerEnd),
+		body: trimTrailingBlanks(rest.slice(0, commentsAt)),
+		comments: trimTrailingBlanks(comments),
+	};
+}
+
+function renderDoc(doc: TicketDoc): string {
+	const lines = [...doc.header, ""];
+	if (doc.body.length > 0) lines.push(...doc.body, "");
+	lines.push(COMMENTS_HEADING, "", ...doc.comments);
+	return `${lines.join("\n")}\n`;
+}
+
+function trimTrailingBlanks(lines: string[]): string[] {
+	const end = lines.findLastIndex((line) => line !== "");
+	return end === -1 ? [] : lines.slice(0, end + 1);
+}
+
+/** `Key: value`, or bare `Key:` for an empty value; an empty header value reads as empty, never as a stray space. */
+function headerLine(key: string, value: string): string {
+	return value === "" ? `${key}:` : `${key}: ${value}`;
+}
+
+function headerValue(header: string[], key: string): string | undefined {
+	const line = header.find((candidate) => candidate.startsWith(`${key}:`));
+	return line === undefined ? undefined : afterColon(line, key);
+}
+
+function setHeader(doc: TicketDoc, key: string, value: string): void {
+	const index = doc.header.findIndex((candidate) => candidate.startsWith(`${key}:`));
+	if (index === -1) doc.header.push(headerLine(key, value));
+	else doc.header[index] = headerLine(key, value);
+}
+
+/** The value of a `Key: value` line, or "" when the body block has no such line. */
+function bodyValue(body: string[], key: string): string {
+	const line = body.find((candidate) => candidate.startsWith(`${key}:`));
+	return line === undefined ? "" : afterColon(line, key);
+}
+
+/** The value after `Key:`, trimmed at both ends: `Status: closed ` reads closed and `Assignee:  Ada` reads Ada. */
+function afterColon(line: string, key: string): string {
+	return line.slice(key.length + 1).trim();
+}
+
+function nonEmpty(value: string | undefined): string | null {
+	return value === undefined || value === "" ? null : value;
+}
+
+/** `Wave:` as a number, or null when empty or not an integer. */
+function parseWave(value: string | undefined): number | null {
+	return value !== undefined && /^-?\d+$/.test(value) ? Number(value) : null;
+}
+
+/**
+ * The refs of the `Blocked by:` line in written order: each comma-separated
+ * item that opens with `#<n>` or a bare `<n>` followed by a space, a
+ * parenthesis, or the end. A note after a ref (`#1 (needs review)`) stays a
+ * note and a number inside a note is never a ref; empty when the line is absent.
+ */
+function blockersOf(body: string[]): Ref[] {
+	const line = body.find((candidate) => candidate.startsWith(BLOCKED_BY));
+	if (line === undefined) return [];
+	const refs: Ref[] = [];
+	for (const item of line.slice(BLOCKED_BY.length).split(",")) {
+		const match = /^#?(\d+)(?:$|[\s(])/.exec(item.trim());
+		if (match?.[1] !== undefined) refs.push(Number(match[1]));
+	}
+	return refs;
+}
+
+/** Rewrites the line as `#n` refs, ascending and deduplicated; a bare ref or a parenthesized note a human wrote there goes. */
+function setBlockedBy(doc: TicketDoc, refs: Ref[]): void {
+	const line = `${BLOCKED_BY} ${[...new Set(refs)]
+		.sort((a, b) => a - b)
+		.map((ref) => `#${ref}`)
+		.join(", ")}`;
+	const index = doc.body.findIndex((candidate) => candidate.startsWith(BLOCKED_BY));
+	if (index === -1) appendFact(doc, line);
+	else doc.body[index] = line;
+}
+
+function setGap(doc: TicketDoc, reason: string): void {
+	const line = `${GAP} ${reason}`;
+	const index = doc.body.findIndex((candidate) => candidate.startsWith(GAP));
+	if (index === -1) appendFact(doc, line);
+	else doc.body[index] = line;
+}
+
+/**
+ * A fact line as the last line of the body block. The facts sit behind one
+ * blank line once the block carries any, so the published body above them
+ * reads as it was written.
+ */
+function appendFact(doc: TicketDoc, line: string): void {
+	const hasFacts = doc.body.some(
+		(candidate) => candidate.startsWith(BLOCKED_BY) || candidate.startsWith(GAP),
+	);
+	if (!hasFacts && doc.body.length > 0) doc.body.push("");
+	doc.body.push(line);
+}
+
+function appendComment(doc: TicketDoc, text: string, evidence?: string): void {
+	doc.comments.push(`- ${today()} ${text}`);
+	if (evidence === undefined || evidence === "") return;
+	doc.comments.push("", "  ```text", ...indent(evidence), "  ```");
+}
+
+/** Evidence lines with two spaces before each; trailing newlines go, an empty line stays empty. */
+function indent(text: string): string[] {
+	return text
+		.replace(/\n+$/, "")
+		.split("\n")
+		.map((line) => (line === "" ? "" : `  ${line}`));
+}
+
+/** Today's local date as `yyyy-mm-dd`: the people reading the store are in their own timezone. */
+function today(): string {
+	const now = new Date();
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** The body's lines with its closing newline dropped, so renderDoc can add exactly one back. */
+function bodyLines(body: string): string[] {
+	const lines = body.split("\n");
+	if (lines.at(-1) === "") lines.pop();
+	return lines;
+}
+
+/** Lowercase title with every run of non-alphanumerics as one `-`, cut to length, `task` when nothing is left. */
+function slugify(title: string): string {
+	const slug = title
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+/, "")
+		.slice(0, MAX_SLUG_LENGTH)
+		.replace(/-+$/, "");
+	return slug === "" ? "task" : slug;
+}
+
+function byString(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
