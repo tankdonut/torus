@@ -22,6 +22,10 @@ const EMDASH_ALLOWLIST = [
 		file: path.join("skills", "torus-roadmap", "assets", "ROADMAP.example.md"),
 		pattern: /^(# Roadmap |- R\d+\. )/,
 	},
+	{
+		file: path.join("tests", "fixtures", "tracker-plan.md"),
+		pattern: /^(# Plan — |### Wave \d+ — )/,
+	},
 ];
 
 // Quoted phrases are data (someone else's voice, counterexamples, marketing being

@@ -25,7 +25,7 @@ import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { displayPath, projectStateDir, readJson, torusHome, writeJson } from "../fsutil.ts";
 import { TORUS_MARKER } from "../markers.ts";
-import { lintPlan } from "../plangrammar.ts";
+import { lintPlan, parsePlan } from "../plangrammar.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { currentSessionId } from "../registry.ts";
 
@@ -127,34 +127,26 @@ export interface ParsedTask {
 	title: string;
 }
 
-/** Column-zero checkbox rows only — indented rows are detail, not tasks. */
-const TASK_RE = /^- \[( |x|X|~)\] (.*)$/;
-
 /**
  * Column-zero approval marker: plain text by design, so it can never be
  * mistaken for (or collide with) a task checkbox row.
  */
 const APPROVAL_RE = /^Approval: (.+)$/;
 
-/** Parse a plan's machine-readable task rows: done/total progress + next task. */
+/**
+ * Parse a plan's machine-readable task rows: done/total progress + next task.
+ * A thin view over the grammar parser (parsePlan): the same column-zero
+ * rows, with the title kept as the row's text after the marker (`N. <title>`).
+ */
 export function parsePlanTasks(markdown: string): { tasks: ParsedTask[]; done: number } {
-	const tasks: ParsedTask[] = [];
-	const lines = markdown.split("\n");
-	for (let i = 0; i < lines.length; i += 1) {
-		const match = TASK_RE.exec(lines[i] ?? "");
-		if (!match) continue;
-		const title = (match[2] ?? "").trim();
-		if (title.length === 0) continue;
-		const marker = match[1] ?? " ";
+	const tasks: ParsedTask[] = parsePlan(markdown).tasks.map((task) => ({
+		line: task.line,
+		checked: task.state === "done",
 		// `~` closes a task with a recorded gap: it satisfies the gate and the
 		// progress totals, but it is never the next task.
-		tasks.push({
-			line: i + 1,
-			checked: marker === "x" || marker === "X",
-			blocked: marker === "~",
-			title,
-		});
-	}
+		blocked: task.state === "gap",
+		title: task.id === "" ? task.title : `${task.id}. ${task.title}`,
+	}));
 	return { tasks, done: tasks.filter((t) => t.checked || t.blocked).length };
 }
 
