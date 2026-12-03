@@ -1692,8 +1692,8 @@ const teamRespawnTool = defineTool({
 	},
 });
 
-function rehydrateTeam(teamId: string): TeamRecord | null {
-	if (!AGENT_NAME_RE.test(teamId) || !listTeamIds().includes(teamId)) return null;
+function rehydrateTeam(teamId: string, knownIds: string[] = listTeamIds()): TeamRecord | null {
+	if (!AGENT_NAME_RE.test(teamId) || !knownIds.includes(teamId)) return null;
 	const spec = readTeamSpec(teamId);
 	if (!spec) return null;
 	const record: TeamRecord = {
@@ -1719,8 +1719,9 @@ function rehydrateTeam(teamId: string): TeamRecord | null {
 }
 
 function rehydrateAllTeams(): void {
-	for (const teamId of listTeamIds()) {
-		if (!getTeam(teamId)) rehydrateTeam(teamId);
+	const ids = listTeamIds();
+	for (const teamId of ids) {
+		if (!getTeam(teamId)) rehydrateTeam(teamId, ids);
 	}
 }
 
