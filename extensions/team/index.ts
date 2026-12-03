@@ -2,12 +2,12 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.js";
-import { displayPath, formatCost, projectKey, sleep } from "../fsutil.js";
-import { MARKER, TORUS_MARKER } from "../markers.js";
-import { osNotify, shutdownToast } from "../osnotify.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { DEFAULT_MEMBER_MODEL } from "../providers/index.js";
+import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import { displayPath, formatCost, projectKey, sleep } from "../fsutil.ts";
+import { MARKER, TORUS_MARKER } from "../markers.ts";
+import { osNotify, shutdownToast } from "../osnotify.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { DEFAULT_MEMBER_MODEL } from "../providers/index.ts";
 import {
 	AGENT_NAME_RE,
 	attachControl,
@@ -24,7 +24,7 @@ import {
 	type TeamRecord,
 	updateDelegation,
 	updateRunRecord,
-} from "../registry.js";
+} from "../registry.ts";
 import {
 	AGENTS,
 	concurrencyWarning,
@@ -35,7 +35,7 @@ import {
 	resolveRequestedModel,
 	runDelegation,
 	withWarning,
-} from "../roster/index.js";
+} from "../roster/index.ts";
 import {
 	MEMBER_DELIBERATE_STOPS_KEY,
 	MEMBER_GENERATIONS_KEY,
@@ -44,8 +44,8 @@ import {
 	sharedState,
 	TEAM_CONTROLS_KEY,
 	TEAM_RESULT_MARKERS_SUPPRESSED_KEY,
-} from "../shared-state.js";
-import { deliverWake, dropWakeEntries, torusWake, wakeGateFlushForTesting } from "../wake-gate.js";
+} from "../shared-state.ts";
+import { deliverWake, dropWakeEntries, torusWake, wakeGateFlushForTesting } from "../wake-gate.ts";
 import {
 	blockedTasks,
 	deliverMail,
@@ -64,7 +64,7 @@ import {
 	unblockedDependents,
 	updateTasksFile,
 	writeTeamSpec,
-} from "./team-runtime.js";
+} from "./team-runtime.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

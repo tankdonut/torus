@@ -20,7 +20,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { parseNetEntries, type SandboxMode } from "./index.js";
+import { parseNetEntries, type SandboxMode } from "./index.ts";
 
 /** Raw policy as it appears under torus.sandbox in a settings file. */
 export type SandboxPolicy = {

@@ -20,7 +20,7 @@
 
 import { appendFileSync } from "node:fs";
 import { type ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { PERSONA_COLORS, personaFg } from "./ui/index.js";
+import { PERSONA_COLORS, personaFg } from "./ui/index.ts";
 
 type AppTheme = ExtensionContext["ui"]["theme"];
 

@@ -29,8 +29,8 @@ import {
 	readStoredCredential,
 	type TurnEndEvent,
 } from "@earendil-works/pi-coding-agent";
-import { configFilePath, readSection, type SectionSource } from "../config/loader.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+import { configFilePath, readSection, type SectionSource } from "../config/loader.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

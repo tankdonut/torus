@@ -16,9 +16,9 @@
 
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { installCursorBlink } from "../cursor-blink.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { AskDialog, type AskDialogResult, CHAT_LABEL, CUSTOM_LABEL } from "./dialog.js";
+import { installCursorBlink } from "../cursor-blink.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { AskDialog, type AskDialogResult, CHAT_LABEL, CUSTOM_LABEL } from "./dialog.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

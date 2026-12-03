@@ -15,8 +15,8 @@ import {
 	statSync,
 } from "node:fs";
 import path from "node:path";
-import { killPane, tmuxPaneFor } from "./fleet/panes.js";
-import { flattenPreview } from "./fleet/theme-kit.js";
+import { killPane, tmuxPaneFor } from "./fleet/panes.ts";
+import { flattenPreview } from "./fleet/theme-kit.ts";
 import {
 	formatCost,
 	projectKeyFor,
@@ -24,8 +24,8 @@ import {
 	readHead,
 	torusHome,
 	writeJson,
-} from "./fsutil.js";
-import { type DelegationToastInfo, notifyDelegation, RUNNING_LATE_MS } from "./osnotify.js";
+} from "./fsutil.ts";
+import { type DelegationToastInfo, notifyDelegation, RUNNING_LATE_MS } from "./osnotify.ts";
 import {
 	CONTROLS_KEY,
 	CURRENT_SESSION,
@@ -36,9 +36,9 @@ import {
 	setSharedState,
 	sharedState,
 	TEAMS_KEY,
-} from "./shared-state.js";
+} from "./shared-state.ts";
 
-export { CURRENT_SESSION, FLEET_OPENER } from "./shared-state.js";
+export { CURRENT_SESSION, FLEET_OPENER } from "./shared-state.ts";
 
 export interface DelegationRecord {
 	id: string;
@@ -1076,7 +1076,7 @@ export async function finishDelegation(
 	evictFinishedRecords();
 	await killPane(paneId);
 	if (incognitoFlag()) {
-		const { incognitoSweep } = await import("./incognito.js");
+		const { incognitoSweep } = await import("./incognito.ts");
 		incognitoSweep();
 	}
 	return record;
@@ -1520,7 +1520,7 @@ export async function registryShutdown(reason: SessionEndReason = "quit"): Promi
 	}
 	await Promise.all(paneIds.map((paneId) => killPane(paneId)));
 	if (incognitoFlag()) {
-		const { incognitoSweep } = await import("./incognito.js");
+		const { incognitoSweep } = await import("./incognito.ts");
 		incognitoSweep();
 	}
 	if (reason === "new" || reason === "resume" || reason === "fork") {

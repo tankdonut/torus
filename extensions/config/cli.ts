@@ -15,9 +15,9 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { torusHome } from "../fsutil.js";
-import { loadProjectConfig, projectConfigPath } from "./loader.js";
-import { CONFIG_SECTIONS, type SectionSpec } from "./sections.js";
+import { torusHome } from "../fsutil.ts";
+import { loadProjectConfig, projectConfigPath } from "./loader.ts";
+import { CONFIG_SECTIONS, type SectionSpec } from "./sections.ts";
 
 const CONFIG_FILE_NAME = "config.json";
 

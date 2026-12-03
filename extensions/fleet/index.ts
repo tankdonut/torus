@@ -6,7 +6,7 @@ import {
 	type TuiMouseEventResult,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	type DelegationRecord,
 	externalRunAgeSeconds,
@@ -14,15 +14,15 @@ import {
 	listDelegations,
 	listExternalRuns,
 	type RunRecord,
-} from "../registry.js";
-import { padStatusHead, sanitizeRender } from "../text.js";
+} from "../registry.ts";
+import { padStatusHead, sanitizeRender } from "../text.ts";
 import {
 	delegationIcon,
 	entityColor,
 	externalRunIcon,
 	formatDuration,
 	type Theme,
-} from "./theme-kit.js";
+} from "./theme-kit.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

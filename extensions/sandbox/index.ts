@@ -55,23 +55,23 @@ import {
 	type ToolCallEvent,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
-import { type AutomodeProfile, isBypassActive, resolveProfileSource } from "../automode/config.js";
-import { scratchDir, torusHome } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { SANDBOX_SLOT } from "../shared-state.js";
-import { setTorusChip } from "../ui/index.js";
+import { type AutomodeProfile, isBypassActive, resolveProfileSource } from "../automode/config.ts";
+import { scratchDir, torusHome } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { SANDBOX_SLOT } from "../shared-state.ts";
+import { setTorusChip } from "../ui/index.ts";
 import {
 	askNetworkTrust,
 	captureTrustCtx,
 	readPersistedHosts,
 	registerApproval,
-} from "./approval.js";
+} from "./approval.ts";
 import {
 	loadSandboxPolicy,
 	type ResolvedSandboxPolicy,
 	type SandboxWritableRoot,
-} from "./policy.js";
-import { type SignRelay, type SignRelayOptions, startSignRelay } from "./sign-relay.js";
+} from "./policy.ts";
+import { type SignRelay, type SignRelayOptions, startSignRelay } from "./sign-relay.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux"],

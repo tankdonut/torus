@@ -23,8 +23,8 @@ import { StringDecoder } from "node:string_decoder";
 import { defineTool, type ExtensionAPI, loadSkills } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { type AcpAgentSpec, acpAgents, runAcpAgent } from "../acp/index.js";
-import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.js";
+import { type AcpAgentSpec, acpAgents, runAcpAgent } from "../acp/index.ts";
+import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
 import {
 	childExtensionArgs,
 	type EngineTally,
@@ -33,13 +33,13 @@ import {
 	reduceEngineEvent,
 	resolveEngineBin,
 	sessionIdFromState,
-} from "../engine-child.js";
-import { flattenPreview, formatDuration, shortModel, statusGlyphText } from "../fleet/theme-kit.js";
-import { parseFrontmatter, stripFrontmatter } from "../frontmatter.js";
-import { formatCost, pruneScratch, scratchDir, sleep, splitList } from "../fsutil.js";
-import { MARKER, TORUS_MARKER } from "../markers.js";
-import { clickable } from "../notify/index.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+} from "../engine-child.ts";
+import { flattenPreview, formatDuration, shortModel, statusGlyphText } from "../fleet/theme-kit.ts";
+import { parseFrontmatter, stripFrontmatter } from "../frontmatter.ts";
+import { formatCost, pruneScratch, scratchDir, sleep, splitList } from "../fsutil.ts";
+import { MARKER, TORUS_MARKER } from "../markers.ts";
+import { clickable } from "../notify/index.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	availableModels,
 	type ChainTier,
@@ -48,8 +48,8 @@ import {
 	providerAvailabilities,
 	resolveModels,
 	resolveRequestedModel,
-} from "../providers/index.js";
-import { cmdUsage } from "../ui/index.js";
+} from "../providers/index.ts";
+import { cmdUsage } from "../ui/index.ts";
 
 // The chain-model helpers live in providers (the chain-routing module) so every
 // chain consumer resolves through one availability + cooldown-filtered helper;
@@ -61,7 +61,7 @@ export {
 	resetFailureMemoForTesting,
 	resolveModels,
 	resolveRequestedModel,
-} from "../providers/index.js";
+} from "../providers/index.ts";
 
 import {
 	AGENT_NAME_RE,
@@ -86,16 +86,16 @@ import {
 	setSessionPersona,
 	startDelegation,
 	updateDelegation,
-} from "../registry.js";
-import { RpcChild } from "../rpc.js";
-import { findSessionFile } from "../sessions/index.js";
+} from "../registry.ts";
+import { RpcChild } from "../rpc.ts";
+import { findSessionFile } from "../sessions/index.ts";
 import {
 	deliverWake,
 	drainWakeSpool,
 	torusWake,
 	wakeGateAgentSettled,
 	wakeGateAgentStart,
-} from "../wake-gate.js";
+} from "../wake-gate.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

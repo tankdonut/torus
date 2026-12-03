@@ -23,11 +23,11 @@ import {
 import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { displayPath, projectStateDir, readJson, torusHome, writeJson } from "../fsutil.js";
-import { TORUS_MARKER } from "../markers.js";
-import { lintPlan } from "../plangrammar.js";
-import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.js";
-import { currentSessionId } from "../registry.js";
+import { displayPath, projectStateDir, readJson, torusHome, writeJson } from "../fsutil.ts";
+import { TORUS_MARKER } from "../markers.ts";
+import { lintPlan } from "../plangrammar.ts";
+import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
+import { currentSessionId } from "../registry.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

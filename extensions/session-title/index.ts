@@ -20,12 +20,12 @@ import type {
 	SessionEntry,
 	SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
-import { knobString } from "../config/knobs.js";
-import { goalTitleLine } from "../goal/index.js";
-import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.js";
-import { isModelMemoFailed, markModelFailed, resolveModels } from "../providers/index.js";
-import { todoTitleLines } from "../todo/index.js";
-import { workTitleLine } from "../work/index.js";
+import { knobString } from "../config/knobs.ts";
+import { goalTitleLine } from "../goal/index.ts";
+import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
+import { isModelMemoFailed, markModelFailed, resolveModels } from "../providers/index.ts";
+import { todoTitleLines } from "../todo/index.ts";
+import { workTitleLine } from "../work/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

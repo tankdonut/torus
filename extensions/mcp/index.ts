@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

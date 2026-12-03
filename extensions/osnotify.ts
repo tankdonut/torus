@@ -18,12 +18,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { runChild } from "./child-run.js";
-import { knobBoolean, parseZeroDisables } from "./config/knobs.js";
-import { formatDuration, formatTokens, shortModel, statusGlyphText } from "./fleet/theme-kit.js";
-import { MARKER } from "./markers.js";
-import { dbusNotify } from "./osnotify-dbus.js";
-import { previewLine } from "./text.js";
+import { runChild } from "./child-run.ts";
+import { knobBoolean, parseZeroDisables } from "./config/knobs.ts";
+import { formatDuration, formatTokens, shortModel, statusGlyphText } from "./fleet/theme-kit.ts";
+import { MARKER } from "./markers.ts";
+import { dbusNotify } from "./osnotify-dbus.ts";
+import { previewLine } from "./text.ts";
 
 /** Runs shorter than this never announce their start; completion always toasts. */
 export const RUNNING_LATE_MS = 45_000;

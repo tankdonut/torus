@@ -13,16 +13,16 @@ import {
 import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.js";
-import { flattenPreview } from "../fleet/theme-kit.js";
-import { parseFrontmatter } from "../frontmatter.js";
-import { readJson, splitList, torusHome, writeJson } from "../fsutil.js";
-import { incognitoActive, incognitoSweep } from "../incognito.js";
-import { TORUS_MARKER } from "../markers.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { gcReflectState, readReflectState, writeReflectState } from "../reflect-state.js";
-import { currentSessionId, emitTorusCustom, logsDir, recentLogFiles } from "../registry.js";
-import { gitEnv } from "../worktrees/index.js";
+import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import { flattenPreview } from "../fleet/theme-kit.ts";
+import { parseFrontmatter } from "../frontmatter.ts";
+import { readJson, splitList, torusHome, writeJson } from "../fsutil.ts";
+import { incognitoActive, incognitoSweep } from "../incognito.ts";
+import { TORUS_MARKER } from "../markers.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { gcReflectState, readReflectState, writeReflectState } from "../reflect-state.ts";
+import { currentSessionId, emitTorusCustom, logsDir, recentLogFiles } from "../registry.ts";
+import { gitEnv } from "../worktrees/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],
@@ -1333,10 +1333,10 @@ async function runIdleReflection(
 			}).reflect
 		)
 			return;
-		const { listDelegations } = await import("../registry.js");
+		const { listDelegations } = await import("../registry.ts");
 		const delegations = listDelegations();
 		if (delegations.some((record) => record.status === "running")) return;
-		const { findSessionFile } = await import("../sessions/index.js");
+		const { findSessionFile } = await import("../sessions/index.ts");
 		const transcript = findSessionFile(sessionId);
 		const recentLogs = sessionActivityLogs(delegations, sessionId).join(" ");
 		if (!transcript && !recentLogs) return;
@@ -1354,7 +1354,7 @@ async function runIdleReflection(
 		]
 			.filter(Boolean)
 			.join("\n");
-		const { runDelegation } = await import("../roster/index.js");
+		const { runDelegation } = await import("../roster/index.ts");
 		const outcome = await runDelegation(
 			"dreamer",
 			task,
@@ -1434,7 +1434,7 @@ async function dream(_pi: ExtensionAPI): Promise<void> {
 		"If a lesson extends an existing entry, propose the SAME topic — near-duplicate proposals update the existing entry in place rather than creating a second file.",
 		"You have read-only tools. READ the store and logs, then return your proposal using the exact ENTRY:/DELETE:/PROFILE: format from your role prompt. Do not attempt to write anything.",
 	].join("\n");
-	const { runDelegation } = await import("../roster/index.js");
+	const { runDelegation } = await import("../roster/index.ts");
 	const outcome = await runDelegation(
 		"dreamer",
 		task,
@@ -1524,7 +1524,7 @@ export function registerMemory(pi: ExtensionAPI): void {
 				.filter(Boolean)
 				.join("\n");
 			ctx.ui.notify("Reflecting — delegating to dreamer…", "info");
-			const { runDelegation } = await import("../roster/index.js");
+			const { runDelegation } = await import("../roster/index.ts");
 			const outcome = await runDelegation(
 				"dreamer",
 				task,

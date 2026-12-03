@@ -27,9 +27,9 @@ import type {
 	TextContent,
 } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
-import { resolveModels } from "../providers/index.js";
-import { CLASSIFY_TIMEOUT_MS, LOW_CONFIDENCE_THRESHOLD } from "./config.js";
-import { type AutomodeVerdict, type Decision, normalizeCommand } from "./policy.js";
+import { resolveModels } from "../providers/index.ts";
+import { CLASSIFY_TIMEOUT_MS, LOW_CONFIDENCE_THRESHOLD } from "./config.ts";
+import { type AutomodeVerdict, type Decision, normalizeCommand } from "./policy.ts";
 
 /** The slice of the engine registry this module needs; stubs only implement these. */
 export type DecisionRegistry = Pick<

@@ -15,7 +15,7 @@
  * convention: pass a preloaded config on hot paths to skip the file read.
  */
 
-import { configOverEnv, loadConfigFile, loadProjectConfig, parseEnvBoolean } from "./loader.js";
+import { configOverEnv, loadConfigFile, loadProjectConfig, parseEnvBoolean } from "./loader.ts";
 
 /**
  * Env-string parse hook: return the resolved value, or undefined to treat the

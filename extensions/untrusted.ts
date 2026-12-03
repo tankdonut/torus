@@ -34,7 +34,7 @@
  * inserts) is disqualified.
  */
 
-import { sanitizeRender } from "./text.js";
+import { sanitizeRender } from "./text.ts";
 
 /** One line, composed above every fence: what the block is and what it is not. */
 export const PREAMBLE =

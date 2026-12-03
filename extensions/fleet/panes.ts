@@ -6,7 +6,7 @@
  * the registry owns the records and calls in here.
  */
 
-import { runChild } from "../child-run.js";
+import { runChild } from "../child-run.ts";
 
 /** Single-quote a value for safe interpolation into a shell command string. */
 function shellQuote(value: string): string {

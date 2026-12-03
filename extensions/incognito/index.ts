@@ -10,9 +10,9 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { childSessionPaths, incognitoActive, incognitoSweep } from "../incognito.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { setTorusChip } from "../ui/index.js";
+import { childSessionPaths, incognitoActive, incognitoSweep } from "../incognito.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { setTorusChip } from "../ui/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

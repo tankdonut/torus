@@ -14,7 +14,7 @@
 
 import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { projectStateDir } from "./fsutil.js";
+import { projectStateDir } from "./fsutil.ts";
 
 export const INCOGNITO_ENV = "TORUS_INCOGNITO";
 export const INCOGNITO_FLAG = "--incognito";

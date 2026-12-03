@@ -19,18 +19,18 @@ import {
 	resolveEngineBin,
 	sessionIdFromState,
 	tallyHasDeadTail,
-} from "../engine-child.js";
-import { stripFrontmatter } from "../frontmatter.js";
-import { projectKey, projectStateDir, readJson, sleep, torusHome, writeJson } from "../fsutil.js";
+} from "../engine-child.ts";
+import { stripFrontmatter } from "../frontmatter.ts";
+import { projectKey, projectStateDir, readJson, sleep, torusHome, writeJson } from "../fsutil.ts";
 import {
 	type CredentialSourceOpts,
 	DEFAULT_MEMBER_MODEL,
 	markModelFailed,
 	resolveModels,
-} from "../providers/index.js";
-import { AGENT_NAME_RE, repoRoot } from "../registry.js";
-import { AGENTS, ENV_CONVENTION, fallbackReason } from "../roster/index.js";
-import { RpcChild } from "../rpc.js";
+} from "../providers/index.ts";
+import { AGENT_NAME_RE, repoRoot } from "../registry.ts";
+import { AGENTS, ENV_CONVENTION, fallbackReason } from "../roster/index.ts";
+import { RpcChild } from "../rpc.ts";
 
 /**
  * Global team index ($TORUS_HOME/teams.json): team id → project key. Member children

@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { isEngineChild } from "./platform.js";
+import { isEngineChild } from "./platform.ts";
 
 /**
  * Root of torus user state. `TORUS_HOME` overrides the default `~/.torus` —

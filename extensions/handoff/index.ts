@@ -28,12 +28,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { type GoalState, readGoal, writeGoal } from "../goal/index.js";
-import { liveTaskCount } from "../monitor/index.js";
-import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.js";
-import { currentSessionId, listDelegations } from "../registry.js";
-import { wakeGatePendingCount } from "../wake-gate.js";
-import { listWorkStates, type WorkState, writeWorkState } from "../work/index.js";
+import { type GoalState, readGoal, writeGoal } from "../goal/index.ts";
+import { liveTaskCount } from "../monitor/index.ts";
+import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
+import { currentSessionId, listDelegations } from "../registry.ts";
+import { wakeGatePendingCount } from "../wake-gate.ts";
+import { listWorkStates, type WorkState, writeWorkState } from "../work/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

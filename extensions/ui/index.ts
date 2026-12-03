@@ -19,15 +19,15 @@ import {
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
-import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.js";
-import { installCursorBlink } from "../cursor-blink.js";
-import { type EngineTally, reduceEngineEvent } from "../engine-child.js";
-import { createFleetStrip, FLEET_WIDGET_KEY, fleetRowLive } from "../fleet/index.js";
-import { formatCost } from "../fsutil.js";
-import { connectedServerCount, mcpStatusText } from "../mcp/index.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { providerAvailabilities } from "../providers/index.js";
-import { type DelegationRecord, onDelegationUsageChange, sessionPersona } from "../registry.js";
+import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import { installCursorBlink } from "../cursor-blink.ts";
+import { type EngineTally, reduceEngineEvent } from "../engine-child.ts";
+import { createFleetStrip, FLEET_WIDGET_KEY, fleetRowLive } from "../fleet/index.ts";
+import { formatCost } from "../fsutil.ts";
+import { connectedServerCount, mcpStatusText } from "../mcp/index.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { providerAvailabilities } from "../providers/index.ts";
+import { type DelegationRecord, onDelegationUsageChange, sessionPersona } from "../registry.ts";
 import {
 	CHIPS_KEY,
 	CHIPS_REPAINT_KEY,
@@ -39,8 +39,8 @@ import {
 	STATUS_WRAP_MARK,
 	setSharedState,
 	sharedState,
-} from "../shared-state.js";
-import { padStatusHead, STATUS_HEAD_WIDTH } from "../text.js";
+} from "../shared-state.ts";
+import { padStatusHead, STATUS_HEAD_WIDTH } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

@@ -11,11 +11,11 @@ import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { runChild } from "../child-run.js";
-import { type StatusState, statusGlyphText } from "../fleet/theme-kit.js";
-import { torusHome } from "../fsutil.js";
-import { gateExtension, type PlatformSupport, platformDecisions } from "../platform.js";
-import { SANDBOX_SLOT } from "../shared-state.js";
+import { runChild } from "../child-run.ts";
+import { type StatusState, statusGlyphText } from "../fleet/theme-kit.ts";
+import { torusHome } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport, platformDecisions } from "../platform.ts";
+import { SANDBOX_SLOT } from "../shared-state.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],
@@ -305,8 +305,8 @@ export function registerDoctor(pi: ExtensionAPI): void {
 	pi.registerCommand("doctor", {
 		description: "Health-check torus: engine pin, auth, MCP, LSP, ast-grep, tmux, git, state dirs",
 		handler: async (_args, ctx) => {
-			const { resolveEngineBin } = await import("../engine-child.js");
-			const { repoRoot } = await import("../registry.js");
+			const { resolveEngineBin } = await import("../engine-child.ts");
+			const { repoRoot } = await import("../registry.ts");
 			const pkg = JSON.parse(readFileSync(path.join(repoRoot(), "package.json"), "utf8")) as {
 				dependencies?: Record<string, string>;
 				devDependencies?: Record<string, string>;

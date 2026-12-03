@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { engineChildEnv } from "./engine-child.js";
+import { engineChildEnv } from "./engine-child.ts";
 
 const STDERR_CAP = 64 * 1024;
 const LINE_CAP = 1024 * 1024;

@@ -40,10 +40,10 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { runChild } from "../child-run.js";
-import { projectKey, torusHome } from "../fsutil.js";
-import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.js";
-import { setTorusChip } from "../ui/index.js";
+import { runChild } from "../child-run.ts";
+import { projectKey, torusHome } from "../fsutil.ts";
+import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
+import { setTorusChip } from "../ui/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

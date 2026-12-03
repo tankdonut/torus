@@ -25,17 +25,17 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolveProfileSource } from "../automode/config.js";
-import { runChild } from "../child-run.js";
-import { knobBoolean, parseZeroDisables } from "../config/knobs.js";
-import { flattenPreview } from "../fleet/theme-kit.js";
-import { projectStateDir } from "../fsutil.js";
-import { incognitoActive, incognitoSweep } from "../incognito.js";
-import { MARKER } from "../markers.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { BG_KEY, MONITORS_KEY } from "../shared-state.js";
-import { setTorusChip } from "../ui/index.js";
-import { deliverWake, torusWake } from "../wake-gate.js";
+import { resolveProfileSource } from "../automode/config.ts";
+import { runChild } from "../child-run.ts";
+import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
+import { flattenPreview } from "../fleet/theme-kit.ts";
+import { projectStateDir } from "../fsutil.ts";
+import { incognitoActive, incognitoSweep } from "../incognito.ts";
+import { MARKER } from "../markers.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { BG_KEY, MONITORS_KEY } from "../shared-state.ts";
+import { setTorusChip } from "../ui/index.ts";
+import { deliverWake, torusWake } from "../wake-gate.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin"],

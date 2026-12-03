@@ -31,11 +31,11 @@ import {
 	type ToolResultEvent,
 	type WriteToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
-import { isBypassActive } from "../automode/config.js";
-import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.js";
-import { projectStateDir, readFileCached, torusHome } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { escapeRegExp } from "../text.js";
+import { isBypassActive } from "../automode/config.ts";
+import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import { projectStateDir, readFileCached, torusHome } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { escapeRegExp } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

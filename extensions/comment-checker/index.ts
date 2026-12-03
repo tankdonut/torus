@@ -1,8 +1,8 @@
 import path from "node:path";
 import type { ExtensionAPI, ToolCallEvent, ToolResultEvent } from "@earendil-works/pi-coding-agent";
-import { knobBoolean, parseZeroDisables } from "../config/knobs.js";
-import { readFileCached } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
+import { readFileCached } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

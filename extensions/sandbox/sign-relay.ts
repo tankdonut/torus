@@ -51,7 +51,7 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { runChild } from "../child-run.js";
+import { runChild } from "../child-run.ts";
 
 export interface SignRelayOptions {
 	/** Pre-created private dir; all relay state (watcher side) lives under it. */

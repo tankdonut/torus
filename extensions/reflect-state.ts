@@ -9,8 +9,8 @@
  */
 
 import path from "node:path";
-import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "./fsutil.js";
-import { sessionFileExists } from "./sessions/index.js";
+import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "./fsutil.ts";
+import { sessionFileExists } from "./sessions/index.ts";
 
 export interface ReflectState {
 	lastReflectSettles: number;

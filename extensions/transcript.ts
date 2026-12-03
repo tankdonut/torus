@@ -2,8 +2,8 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } fr
 import { homedir } from "node:os";
 import path from "node:path";
 import type { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
-import { childSessionsRoot } from "./fsutil.js";
-import { TORUS_MARKER } from "./markers.js";
+import { childSessionsRoot } from "./fsutil.ts";
+import { TORUS_MARKER } from "./markers.ts";
 
 export type AssistantMessageLike = ConstructorParameters<typeof AssistantMessageComponent>[0];
 

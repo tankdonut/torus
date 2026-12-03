@@ -14,9 +14,9 @@
  */
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { knobBoolean, parseZeroDisables } from "../config/knobs.js";
-import { projectStateDir, readJson, writeJson } from "../fsutil.js";
-import { TRUST_LABELS, trustDialogTimeoutMs, trustDurabilityLine } from "../ui/index.js";
+import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
+import { projectStateDir, readJson, writeJson } from "../fsutil.ts";
+import { TRUST_LABELS, trustDialogTimeoutMs, trustDurabilityLine } from "../ui/index.ts";
 
 export type TrustDecision =
 	| { kind: "allow" }

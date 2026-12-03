@@ -16,8 +16,8 @@
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE_NAME, readSection } from "../config/loader.js";
-import { torusHome } from "../fsutil.js";
+import { CONFIG_FILE_NAME, readSection } from "../config/loader.ts";
+import { torusHome } from "../fsutil.ts";
 
 export type PermissionMode = "default" | "auto" | "bypass";
 

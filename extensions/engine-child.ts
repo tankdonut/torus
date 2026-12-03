@@ -8,9 +8,9 @@
 
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { knobString } from "./config/knobs.js";
-import { childSessionsRoot } from "./fsutil.js";
-import { repoRoot } from "./registry.js";
+import { knobString } from "./config/knobs.ts";
+import { childSessionsRoot } from "./fsutil.ts";
+import { repoRoot } from "./registry.ts";
 
 /**
  * How delegated engine children persist their session transcripts.

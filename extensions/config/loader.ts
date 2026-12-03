@@ -18,8 +18,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { torusHome } from "../fsutil.js";
-import { PROJECT_READABLE_SECTIONS } from "./sections.js";
+import { torusHome } from "../fsutil.ts";
+import { PROJECT_READABLE_SECTIONS } from "./sections.ts";
 
 export const CONFIG_FILE_NAME = "config.json";
 

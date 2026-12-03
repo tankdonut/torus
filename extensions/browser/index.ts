@@ -36,8 +36,8 @@ import {
 	shortModel,
 	type Theme,
 	teamBadgeText,
-} from "../fleet/theme-kit.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+} from "../fleet/theme-kit.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	type DelegationRecord,
 	externalRunAgeSeconds,
@@ -47,9 +47,9 @@ import {
 	type RunRecordView,
 	steerDelegation,
 	stopDelegation,
-} from "../registry.js";
-import { sanitizeRender } from "../text.js";
-import { liveTail, type TranscriptItem, transcriptItems } from "../transcript.js";
+} from "../registry.ts";
+import { sanitizeRender } from "../text.ts";
+import { liveTail, type TranscriptItem, transcriptItems } from "../transcript.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

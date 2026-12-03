@@ -15,7 +15,7 @@
  * too — an honest fail-safe rather than a silent linux assumption.
  */
 
-import { PLATFORM_SLOT, setSharedState, sharedState } from "./shared-state.js";
+import { PLATFORM_SLOT, setSharedState, sharedState } from "./shared-state.ts";
 
 export type Platform = "linux" | "darwin" | "win32";
 

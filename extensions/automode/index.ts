@@ -37,10 +37,10 @@ import {
 	loadConfigFile,
 	loadProjectConfig,
 	writeSection,
-} from "../config/loader.js";
-import { PROJECT_AUTOMODE_KEYS } from "../config/sections.js";
-import { scratchDir } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+} from "../config/loader.ts";
+import { PROJECT_AUTOMODE_KEYS } from "../config/sections.ts";
+import { scratchDir } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	cmdUsage,
 	refreshToruStatus,
@@ -48,8 +48,8 @@ import {
 	TRUST_LABELS,
 	trustDialogTimeoutMs,
 	trustDurabilityLine,
-} from "../ui/index.js";
-import { DecisionCache, decide, pickChatModel, pickModel } from "./classify.js";
+} from "../ui/index.ts";
+import { DecisionCache, decide, pickChatModel, pickModel } from "./classify.ts";
 import {
 	type AuditRow,
 	type AutomodeProfile,
@@ -65,7 +65,7 @@ import {
 	parseModelPin,
 	resolveModeSource,
 	resolveProfileSource,
-} from "./config.js";
+} from "./config.ts";
 import {
 	criticalAskFloor,
 	type Decision,
@@ -74,7 +74,7 @@ import {
 	isReadOnlyFastPath,
 	isScratchFastPath,
 	matchRules,
-} from "./policy.js";
+} from "./policy.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

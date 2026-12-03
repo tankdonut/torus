@@ -7,11 +7,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { projectStateDir, pruneOrphanSessionFiles, readJson } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { sessionFileExists } from "../sessions/index.js";
-import { CURRENT_SESSION, setSharedState } from "../shared-state.js";
-import { setTorusChip } from "../ui/index.js";
+import { projectStateDir, pruneOrphanSessionFiles, readJson } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { sessionFileExists } from "../sessions/index.ts";
+import { CURRENT_SESSION, setSharedState } from "../shared-state.ts";
+import { setTorusChip } from "../ui/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

@@ -7,11 +7,11 @@ import {
 	type StatusState,
 	statusGlyph,
 	teamName,
-} from "../fleet/theme-kit.js";
-import { MARKER, parseMarkerType, TORUS_MARKER } from "../markers.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { FLEET_OPENER, listExternalRuns } from "../registry.js";
-import { sanitizeRender } from "../text.js";
+} from "../fleet/theme-kit.ts";
+import { MARKER, parseMarkerType, TORUS_MARKER } from "../markers.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { FLEET_OPENER, listExternalRuns } from "../registry.ts";
+import { sanitizeRender } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin"],

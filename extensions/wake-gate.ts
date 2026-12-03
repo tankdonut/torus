@@ -9,13 +9,13 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { knobBoolean, knobNumber, parseZeroDisables } from "./config/knobs.js";
-import { projectStateDir } from "./fsutil.js";
-import { markerType, parseMarkerType, TORUS_MARKER, type WakeMarkerType } from "./markers.js";
-import { osNotify, wakeToast } from "./osnotify.js";
-import { isEngineChild } from "./platform.js";
-import { currentSessionId, emitTorusCustom } from "./registry.js";
-import { sharedState, WAKE_GATE_KEY } from "./shared-state.js";
+import { knobBoolean, knobNumber, parseZeroDisables } from "./config/knobs.ts";
+import { projectStateDir } from "./fsutil.ts";
+import { markerType, parseMarkerType, TORUS_MARKER, type WakeMarkerType } from "./markers.ts";
+import { osNotify, wakeToast } from "./osnotify.ts";
+import { isEngineChild } from "./platform.ts";
+import { currentSessionId, emitTorusCustom } from "./registry.ts";
+import { sharedState, WAKE_GATE_KEY } from "./shared-state.ts";
 
 /** Optional segments for torusWake(); every absent segment leaves no empty parens or dashes. */
 export interface TorusWakeOpts {

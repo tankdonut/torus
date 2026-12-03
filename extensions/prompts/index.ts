@@ -8,16 +8,16 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { readSection } from "../config/loader.js";
-import { stripFrontmatter } from "../frontmatter.js";
-import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.js";
-import { memoryPolicyPointer } from "../memory/index.js";
-import { applyPersonaTheme } from "../persona-theme.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { repoRoot, sessionPersona, setSessionPersona } from "../registry.js";
-import { AGENTS, personaModel } from "../roster/index.js";
-import { sessionFileExists } from "../sessions/index.js";
-import { refreshToruStatus } from "../ui/index.js";
+import { readSection } from "../config/loader.ts";
+import { stripFrontmatter } from "../frontmatter.ts";
+import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.ts";
+import { memoryPolicyPointer } from "../memory/index.ts";
+import { applyPersonaTheme } from "../persona-theme.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { repoRoot, sessionPersona, setSessionPersona } from "../registry.ts";
+import { AGENTS, personaModel } from "../roster/index.ts";
+import { sessionFileExists } from "../sessions/index.ts";
+import { refreshToruStatus } from "../ui/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

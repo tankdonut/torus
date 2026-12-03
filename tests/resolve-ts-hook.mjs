@@ -1,6 +1,6 @@
-// Maps ./x.js specifiers to ./x.ts when only the TS source exists, so tests
-// can import the extension modules (which use .js specifiers for bundler
-// resolution) under node --experimental-strip-types.
+// Maps ./x.js specifiers to ./x.ts when only the TS source exists, so test
+// fixtures written with .js specifiers import under
+// node --experimental-strip-types (extensions/ name .ts files directly).
 
 import { existsSync } from "node:fs";
 import module, { registerHooks } from "node:module";

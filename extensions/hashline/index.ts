@@ -16,8 +16,8 @@ import {
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { knobBoolean, knobString, parseZeroDisables } from "../config/knobs.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
+import { knobBoolean, knobString, parseZeroDisables } from "../config/knobs.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	anchorAll,
 	anchoredLine,
@@ -25,7 +25,7 @@ import {
 	computeLineHash,
 	type HashlineEditOp,
 	normalizeEdits,
-} from "./core.js";
+} from "./core.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

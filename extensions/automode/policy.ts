@@ -12,7 +12,7 @@
  * or IO.
  */
 
-import type { AutomodeProfile } from "./config.js";
+import type { AutomodeProfile } from "./config.ts";
 
 export type AutomodeVerdict = "allow" | "ask" | "deny";
 

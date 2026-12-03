@@ -28,11 +28,11 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { childExtensionArgs, resolveEngineBin } from "../engine-child.js";
-import { torusHome } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { repoRoot } from "../registry.js";
-import { RpcChild } from "../rpc.js";
+import { childExtensionArgs, resolveEngineBin } from "../engine-child.ts";
+import { torusHome } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { repoRoot } from "../registry.ts";
+import { RpcChild } from "../rpc.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

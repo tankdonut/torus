@@ -7,8 +7,8 @@
  */
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { formatCost } from "../fsutil.js";
-import type { RunRecord } from "../registry.js";
+import { formatCost } from "../fsutil.ts";
+import type { RunRecord } from "../registry.ts";
 
 export type Theme = ExtensionContext["ui"]["theme"];
 export type ThemeColor = Parameters<Theme["fg"]>[0];

@@ -29,10 +29,10 @@ import {
 	type AutocompleteProvider,
 	fuzzyFilter,
 } from "@earendil-works/pi-tui";
-import { entityColor } from "../fleet/theme-kit.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { listDelegations, listTeams, steerDelegation } from "../registry.js";
-import { THEME_SLOT } from "../shared-state.js";
+import { entityColor } from "../fleet/theme-kit.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { listDelegations, listTeams, steerDelegation } from "../registry.ts";
+import { THEME_SLOT } from "../shared-state.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],
@@ -166,7 +166,7 @@ export async function routeMention(command: MentionCommand): Promise<MentionRout
 			},
 		};
 	}
-	const { deliverMail } = await import("../team/team-runtime.js");
+	const { deliverMail } = await import("../team/team-runtime.ts");
 	deliverMail(target.teamId, target.name, "lead", command.message);
 	return {
 		action: "handled",

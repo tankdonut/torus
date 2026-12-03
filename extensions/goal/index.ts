@@ -5,12 +5,12 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { flattenPreview, type StatusState, statusGlyphText } from "../fleet/theme-kit.js";
-import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.js";
-import { gateExtension, type PlatformSupport } from "../platform.js";
-import { currentSessionId, setCurrentSessionId } from "../registry.js";
-import { sessionFileExists } from "../sessions/index.js";
-import { cmdUsage, type GoalChip, refreshToruStatus, setStatusGoal } from "../ui/index.js";
+import { flattenPreview, type StatusState, statusGlyphText } from "../fleet/theme-kit.ts";
+import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { currentSessionId, setCurrentSessionId } from "../registry.ts";
+import { sessionFileExists } from "../sessions/index.ts";
+import { cmdUsage, type GoalChip, refreshToruStatus, setStatusGoal } from "../ui/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
