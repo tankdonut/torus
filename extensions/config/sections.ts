@@ -39,6 +39,7 @@ export const PROJECT_READABLE_SECTIONS: readonly string[] = [
 	"team",
 	"reflection",
 	"automode",
+	"tracker",
 ];
 
 /** Keys of the automode section a project file may set: tightening only. */
