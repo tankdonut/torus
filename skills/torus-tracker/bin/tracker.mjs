@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+/**
+ * tracker — the CLI for extensions/tracker/cli.ts: publish a torus plan to
+ * the issue tracker (GitHub through `gh`, or local markdown under
+ * `.torus/issues/`), read the frontier back, and claim tickets.
+ *
+ * Subcommands (one line per result on stdout):
+ *   init                                 ensure the labels; print kind, repo, and the count
+ *   publish-spec --plan <file>            lint the plan, publish it as the spec
+ *   publish-tickets --plan <file>         publish every wave task the tracker lacks
+ *   frontier [--plan <file> | --stem <name>]
+ *                                         open, unclaimed, unblocked tickets, per plan
+ *   edge --task <id> --blocked-by <id>    make one ticket wait on another
+ *   close --task <id> [--evidence-file <path>]
+ *                                         close with a dated Done comment and the evidence
+ *   block --task <id> [--reason <text>]   mark the ticket a gap
+ *   claim --task <id> [--as <login>]      assign the ticket
+ *   sync --plan <file>                    push the plan's checkbox state onto its tickets
+ *
+ * Every command but init and frontier takes --plan <file> or --stem <name>;
+ * --cwd <dir> names the repository (default: the working directory). Exit 0
+ * ok or tracker off; 1 failure, unknown task, refused limit; 2 usage, lint,
+ * invalid stem; 3 gh missing, too old, or not authenticated.
+ *
+ * Tested invocation, from any directory under plain node (no npm scripts,
+ * no flags):
+ *   node <skill dir>/bin/tracker.mjs <command> [options]
+ *
+ * The CLI module is TypeScript. Node with default stripping (>=23.6,
+ * 22.18+) runs it as-is; an older Node is re-exec'd once with
+ * --experimental-strip-types --no-warnings. Every relative import under
+ * extensions/ names the .ts file directly, so plain node resolves the graph
+ * once stripping is on and no resolve hook is needed.
+ */
+
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+// Pre-strip-types Node cannot load the .ts CLI module; re-exec this script
+// with the flag once (the env marker prevents any loop on nodes that lack
+// the flag entirely — they exit with a bad-option error instead).
+if (!process.features.typescript && !process.env["TORUS_TRACKER_BOOTSTRAPPED"]) {
+	const reexec = spawnSync(
+		process.execPath,
+		["--experimental-strip-types", "--no-warnings", process.argv[1], ...process.argv.slice(2)],
+		{ stdio: "inherit", env: { ...process.env, TORUS_TRACKER_BOOTSTRAPPED: "1" } },
+	);
+	process.exit(reexec.status ?? 1);
+}
+
+const { main } = await import(
+	pathToFileURL(path.join(import.meta.dirname, "..", "..", "..", "extensions", "tracker", "cli.ts"))
+		.href
+);
+process.exitCode = await main(process.argv.slice(2), {
+	cwd: process.cwd(),
+	stdout: (s) => process.stdout.write(s),
+	stderr: (s) => process.stderr.write(s),
+});

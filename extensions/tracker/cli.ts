@@ -1,0 +1,627 @@
+/**
+ * torus tracker — the command line behind `skills/torus-tracker/bin/tracker.mjs`.
+ *
+ * `main` parses one invocation, resolves the backend for the repository
+ * (`resolveTrackerConfig`: GitHub through `gh`, local markdown under
+ * `<repo>/.torus/issues/`, or off), and runs one subcommand against it:
+ *
+ * | Command | Options | Does |
+ * |---|---|---|
+ * | `init` | none | ensures the three labels; prints the kind, the repo, and the count |
+ * | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec |
+ * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks |
+ * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
+ * | `edge` | `--task <id> --blocked-by <id>` | makes one ticket wait on another |
+ * | `close` | `--task <id> [--evidence-file <path>]` | closes a ticket with a dated `Done:` comment and a file as evidence |
+ * | `block` | `--task <id> [--reason <text>]` | marks a ticket a gap |
+ * | `claim` | `--task <id> [--as <login>]` | assigns a ticket |
+ * | `sync` | `--plan <file>` | pushes the plan's checkbox state onto its tickets |
+ *
+ * A command names its plan by `--stem <name>` or by `--plan <file>`, whose
+ * basename without `.md` is the stem. Only the three publishing commands read
+ * the file, so every other command works from the tracker alone. `--cwd <dir>`
+ * is the repository the config, git, and the local store read (the invoking
+ * directory by default); `--plan` and `--evidence-file` resolve against the
+ * invoking directory, never against `--cwd`.
+ *
+ * `main` returns the exit status and writes through the injected sinks:
+ * nothing here reads the stdio streams or exits. A TrackerError becomes its
+ * exitCode with `tracker: <message>`, then the `gh` argv that failed and its
+ * captured stderr. A plan that fails the lint prints one
+ * `<plan>:<line>: <message>` line per violation and exits 2. Anything else
+ * exits 1.
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { PROJECT_DIR_NAME } from "../config/loader.ts";
+import type { ParsedPlan } from "../plangrammar.ts";
+import { lintPlan, parsePlan } from "../plangrammar.ts";
+import type { TrackerConfig } from "./config.ts";
+import { resolveTrackerConfig } from "./config.ts";
+import type { Ref, SpecInput, Ticket, TrackerBackend } from "./core.ts";
+import { computeFrontier, specBody, ticketBody } from "./core.ts";
+import { TrackerError } from "./errors.ts";
+import type { RunGh } from "./github.ts";
+import { createGithubBackend } from "./github.ts";
+import { createLocalBackend, validateStem } from "./local.ts";
+
+export interface CliIo {
+	/** The invoking working directory: `--plan` and `--evidence-file` resolve against it. */
+	cwd: string;
+	stdout: (s: string) => void;
+	stderr: (s: string) => void;
+}
+
+const OPTIONS = {
+	plan: { type: "string" },
+	stem: { type: "string" },
+	task: { type: "string" },
+	"blocked-by": { type: "string" },
+	"evidence-file": { type: "string" },
+	reason: { type: "string" },
+	as: { type: "string" },
+	cwd: { type: "string" },
+} as const;
+
+interface Values {
+	plan?: string;
+	stem?: string;
+	task?: string;
+	"blocked-by"?: string;
+	"evidence-file"?: string;
+	reason?: string;
+	as?: string;
+	cwd?: string;
+}
+
+const USAGE = {
+	init: "tracker init [--cwd <dir>]",
+	"publish-spec": "tracker publish-spec --plan <file> [--cwd <dir>]",
+	"publish-tickets": "tracker publish-tickets --plan <file> [--cwd <dir>]",
+	frontier: "tracker frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
+	edge: "tracker edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
+	close:
+		"tracker close (--plan <file> | --stem <name>) --task <id> [--evidence-file <path>] [--cwd <dir>]",
+	block:
+		"tracker block (--plan <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
+	claim: "tracker claim (--plan <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
+	sync: "tracker sync --plan <file> [--cwd <dir>]",
+} as const;
+
+type Command = keyof typeof USAGE;
+type PlanCommand = "publish-spec" | "publish-tickets" | "sync";
+type TicketCommand = "edge" | "close" | "block" | "claim";
+
+const COMMANDS_USAGE = `usage: tracker <${Object.keys(USAGE).join(" | ")}> ...`;
+
+/** One validated invocation. `repo` is the resolved `--cwd`; `stem` is the plan every ticket names, null when the command reads every plan. */
+type Invocation =
+	| { command: "init"; repo: string; stem: null }
+	| { command: "frontier"; repo: string; stem: string | null }
+	| { command: "publish-spec"; repo: string; stem: string; planFile: string }
+	| { command: "publish-tickets"; repo: string; stem: string; planFile: string }
+	| { command: "sync"; repo: string; stem: string; planFile: string }
+	| { command: "edge"; repo: string; stem: string; task: string; blockedBy: string }
+	| { command: "close"; repo: string; stem: string; task: string; evidenceFile: string | undefined }
+	| { command: "block"; repo: string; stem: string; task: string; reason: string | undefined }
+	| { command: "claim"; repo: string; stem: string; task: string; as: string | undefined };
+
+/** The commands that read the plan file; `planFile` is as written on the command line and resolves against the invoking directory. */
+type PlanInvocation = Extract<Invocation, { planFile: string }>;
+type PublishInvocation = Extract<PlanInvocation, { command: "publish-spec" | "publish-tickets" }>;
+type Of<C extends Command> = Extract<Invocation, { command: C }>;
+interface PlanShape<C extends PlanCommand> {
+	command: C;
+	repo: string;
+	stem: string;
+	planFile: string;
+}
+interface TicketShape<C extends TicketCommand> {
+	command: C;
+	repo: string;
+	stem: string;
+	task: string;
+}
+
+/** The reason recorded for a gap nobody gave one: a plan row without `blocked by:`, or `block` without `--reason`. */
+const NO_REASON = "gap closed, no reason recorded";
+
+/** Variables a git hook or a worktree session leaves behind that would redirect a git lookup to another repository. */
+const GIT_REDIRECTS = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"] as const;
+
+/**
+ * The backend plus the one fact `TrackerBackend` cannot report: `publishSpec`
+ * returns the same ref for a spec it created and for one it found, and
+ * publish-tickets prints the spec line only for a created one. So the CLI
+ * looks itself: the local store keeps a plan's spec at
+ * `<repo>/.torus/issues/<stem>/spec.md`, and on GitHub the runner the CLI
+ * injects counts the `issue create` calls.
+ */
+interface Tracker {
+	backend: TrackerBackend;
+	publishSpec(spec: SpecInput): Promise<{ ref: Ref; created: boolean }>;
+}
+
+interface Context {
+	io: CliIo;
+	config: TrackerConfig;
+	/** Builds the backend for the command; `main` disposes it before returning. */
+	open(plan?: ParsedPlan): Tracker;
+}
+
+export async function main(args: string[], io: CliIo): Promise<number> {
+	const held: { backend: TrackerBackend | null } = { backend: null };
+	let status: number;
+	try {
+		status = await run(args, io, held);
+	} catch (error) {
+		status = report(error, io);
+	} finally {
+		held.backend?.dispose();
+	}
+	return status;
+}
+
+/** The exit status of one invocation whose failures are not yet reported; the backend it builds lands in `held` for `main` to dispose. */
+async function run(
+	args: string[],
+	io: CliIo,
+	held: { backend: TrackerBackend | null },
+): Promise<number> {
+	const invocation = parseInvocation(args, io);
+	if (invocation === undefined) return 2;
+	const config = resolveTrackerConfig({ cwd: invocation.repo, stderr: io.stderr });
+	if (config.kind === "off") {
+		io.stdout("tracker: off\n");
+		return 0;
+	}
+	if (invocation.stem !== null) validateStem(invocation.stem);
+	const ctx: Context = {
+		io,
+		config,
+		open: (plan) => {
+			const tracker = buildTracker(config, invocation.repo, invocation.stem, plan);
+			held.backend = tracker.backend;
+			return tracker;
+		},
+	};
+	switch (invocation.command) {
+		case "init":
+			return await init(ctx);
+		case "publish-spec":
+			return await publishSpec(ctx, invocation);
+		case "publish-tickets":
+			return await publishTickets(ctx, invocation);
+		case "sync":
+			return await sync(ctx, invocation);
+		case "frontier":
+			return await frontier(ctx, invocation.stem);
+		case "edge":
+			return await edge(ctx, invocation);
+		case "close":
+			return await close(ctx, invocation);
+		case "block":
+			return await block(ctx, invocation);
+		case "claim":
+			return await claim(ctx, invocation);
+	}
+}
+
+/**
+ * The invocation `args` spell, or undefined after the one-line reason reached
+ * `io.stderr`: a flag `parseArgs` refuses, an unknown command, or a flag the
+ * command cannot run without.
+ */
+function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
+	let parsed: ReturnType<typeof parseArgs>;
+	try {
+		parsed = parseArgs({ args, options: OPTIONS, strict: true, allowPositionals: true });
+	} catch (error) {
+		io.stderr(`tracker: ${describe(error)}\n${COMMANDS_USAGE}\n`);
+		return undefined;
+	}
+	const [name, ...extra] = parsed.positionals;
+	if (name === undefined || !isCommand(name)) {
+		const shown = name === undefined ? "(none given)" : JSON.stringify(name);
+		io.stderr(`tracker: unknown command ${shown}\n${COMMANDS_USAGE}\n`);
+		return undefined;
+	}
+	if (extra.length > 0) {
+		io.stderr(`tracker: unexpected argument ${JSON.stringify(extra[0])}\n${COMMANDS_USAGE}\n`);
+		return undefined;
+	}
+	const values: Values = parsed.values;
+	const repo = values.cwd === undefined ? io.cwd : path.resolve(io.cwd, values.cwd);
+	const planFile = values.plan;
+	const fromPlan = planFile === undefined ? undefined : stemOf(planFile);
+	const hint = (missing: string): undefined => {
+		io.stderr(`usage: ${USAGE[name]} (${missing} is missing)\n`);
+		return undefined;
+	};
+
+	switch (name) {
+		case "init":
+			return { command: name, repo, stem: null };
+		case "frontier":
+			return { command: name, repo, stem: values.stem ?? fromPlan ?? null };
+		case "publish-spec":
+			return planInvocation(name, values, planFile, repo, hint);
+		case "publish-tickets":
+			return planInvocation(name, values, planFile, repo, hint);
+		case "sync":
+			return planInvocation(name, values, planFile, repo, hint);
+		case "edge": {
+			const ticket = ticketInvocation(name, values, fromPlan, repo, hint);
+			if (ticket === undefined) return undefined;
+			const blockedBy = values["blocked-by"];
+			return blockedBy === undefined ? hint("--blocked-by <id>") : { ...ticket, blockedBy };
+		}
+		case "close": {
+			const ticket = ticketInvocation(name, values, fromPlan, repo, hint);
+			return ticket === undefined
+				? undefined
+				: { ...ticket, evidenceFile: values["evidence-file"] };
+		}
+		case "block": {
+			const ticket = ticketInvocation(name, values, fromPlan, repo, hint);
+			return ticket === undefined ? undefined : { ...ticket, reason: values.reason };
+		}
+		case "claim": {
+			const ticket = ticketInvocation(name, values, fromPlan, repo, hint);
+			return ticket === undefined ? undefined : { ...ticket, as: values.as };
+		}
+	}
+}
+
+function isCommand(name: string): name is Command {
+	return Object.hasOwn(USAGE, name);
+}
+
+function stemOf(planFile: string): string {
+	const base = path.basename(planFile);
+	return base.endsWith(".md") ? base.slice(0, -".md".length) : base;
+}
+
+/** The invocation of a command that reads the plan file, or undefined after the `--plan` hint was printed. */
+function planInvocation<C extends PlanCommand>(
+	command: C,
+	values: Values,
+	planFile: string | undefined,
+	repo: string,
+	hint: (missing: string) => undefined,
+): PlanShape<C> | undefined {
+	if (planFile === undefined) return hint("--plan <file>");
+	return { command, repo, stem: values.stem ?? stemOf(planFile), planFile };
+}
+
+/**
+ * The part every one-ticket command shares once its required flags are
+ * present: the stem (`--stem`, or the plan file's) and `--task`. Undefined
+ * after the missing flag's hint was printed through `hint`.
+ */
+function ticketInvocation<C extends TicketCommand>(
+	command: C,
+	values: Values,
+	fromPlan: string | undefined,
+	repo: string,
+	hint: (missing: string) => undefined,
+): TicketShape<C> | undefined {
+	const stem = values.stem ?? fromPlan;
+	if (stem === undefined) return hint("--plan <file> or --stem <name>");
+	const task = values.task;
+	if (task === undefined) return hint("--task <id>");
+	return { command, repo, stem, task };
+}
+
+function report(error: unknown, io: CliIo): number {
+	if (error instanceof TrackerError) {
+		io.stderr(`tracker: ${error.message}\n`);
+		if (error.argv !== undefined) io.stderr(`gh ${error.argv.join(" ")}\n`);
+		if (error.stderr !== undefined) io.stderr(error.stderr);
+		return error.exitCode;
+	}
+	io.stderr(`tracker: ${describe(error)}\n`);
+	return 1;
+}
+
+function describe(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The backend for the resolved config. The stem is null for the commands
+ * that need none: `init`, or `frontier` with no plan named.
+ */
+function buildTracker(
+	config: TrackerConfig,
+	repo: string,
+	stem: string | null,
+	plan: ParsedPlan | undefined,
+): Tracker {
+	if (config.kind === "github") {
+		if (config.repo === null)
+			throw new Error("tracker kind is github but the config carries no repo");
+		const created = { issues: 0 };
+		const backend = createGithubBackend({
+			repo: config.repo,
+			labels: config.labels,
+			plan,
+			runGh: countingGh(created),
+		});
+		return {
+			backend,
+			async publishSpec(spec) {
+				const before = created.issues;
+				const ref = await backend.publishSpec(spec);
+				return { ref, created: created.issues > before };
+			},
+		};
+	}
+	const backend = createLocalBackend({ cwd: repo, stem, labels: config.labels });
+	return {
+		backend,
+		async publishSpec(spec) {
+			const file =
+				stem === null ? null : path.join(repo, PROJECT_DIR_NAME, "issues", stem, "spec.md");
+			const existed = file !== null && existsSync(file);
+			const ref = await backend.publishSpec(spec);
+			return { ref, created: !existed };
+		},
+	};
+}
+
+/**
+ * The GitHub backend's default runner (`spawnSync("gh", args)`), wrapped to
+ * count `issue create` calls. The backend takes an injected runner but does
+ * not export its default, so the CLI supplies the same spawn to observe it.
+ */
+function countingGh(created: { issues: number }): RunGh {
+	return (args) => {
+		if (args[0] === "issue" && args[1] === "create") created.issues += 1;
+		const result = spawnSync("gh", args, { encoding: "utf8" });
+		return {
+			status: result.status,
+			stdout: result.stdout,
+			stderr: result.stderr,
+			error: result.error,
+		};
+	};
+}
+
+async function init({ config, io, open }: Context): Promise<number> {
+	io.stdout(`kind ${config.kind}\n`);
+	if (config.repo !== null) io.stdout(`repo ${config.repo}\n`);
+	const labels = [config.labels.kind.spec, config.labels.kind.ticket, config.labels.execution.gap];
+	await open().backend.ensureLabels(labels);
+	// ensureLabels ends with every requested label in place; the local backend keeps no labels.
+	io.stdout(`labels ensured ${config.kind === "github" ? labels.length : 0}\n`);
+	return 0;
+}
+
+async function publishSpec({ io, open }: Context, inv: PublishInvocation): Promise<number> {
+	const plan = lintedPlan(inv, io);
+	if (plan === null) return 2;
+	const { ref } = await open(plan).publishSpec(specOf(inv.stem, plan));
+	io.stdout(`publish-spec ${inv.stem} -> #${ref}\n`);
+	return 0;
+}
+
+async function publishTickets({ io, open }: Context, inv: PublishInvocation): Promise<number> {
+	const plan = lintedPlan(inv, io);
+	if (plan === null) return 2;
+	const ids = plan.waves.flatMap((wave) => wave.tasks.map((task) => task.id));
+	const repeated = ids.find((id, index) => ids.indexOf(id) !== index);
+	if (repeated !== undefined) {
+		throw new TrackerError(
+			`task ${repeated} appears more than once in the plan; publish-tickets refuses`,
+			1,
+		);
+	}
+	const tracker = open(plan);
+	const spec = await tracker.publishSpec(specOf(inv.stem, plan));
+	if (spec.created) io.stdout(`publish-spec ${inv.stem} -> #${spec.ref}\n`);
+	const existing = new Map(
+		(await tracker.backend.listTickets()).map((ticket) => [
+			key(ticket.plan, ticket.task),
+			ticket.ref,
+		]),
+	);
+	let previousWave: Ref[] = [];
+	for (const wave of plan.waves) {
+		const waveRefs: Ref[] = [];
+		for (const task of wave.tasks) {
+			const known = existing.get(key(inv.stem, task.id));
+			if (known !== undefined) {
+				waveRefs.push(known);
+				continue;
+			}
+			const ref = await tracker.backend.publishTicket(
+				{
+					plan: inv.stem,
+					task: task.id,
+					wave: wave.id,
+					title: task.title,
+					body: ticketBody(task, inv.stem),
+				},
+				previousWave,
+			);
+			io.stdout(`publish-ticket ${task.id} -> #${ref}\n`);
+			waveRefs.push(ref);
+		}
+		previousWave = waveRefs;
+	}
+	return 0;
+}
+
+async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
+	const plan = parsePlan(readPlanFile(inv, io));
+	const { backend } = open(plan);
+	const tickets = await ticketsOf(backend, inv.stem);
+	const date = today();
+	// Every row is resolved before the first write, so a plan that claims work
+	// on a ticket the tracker never heard of changes nothing.
+	const changes: Array<{ line: string; write: () => Promise<void> }> = [];
+	for (const task of plan.waves.flatMap((wave) => wave.tasks)) {
+		if (task.state === "open") continue;
+		const ticket = ticketOf(tickets, task.id);
+		if (task.state === "done") {
+			if (!ticket.open || ticket.gap) continue;
+			const comment = `Done: task ${task.id} closed ${date}`;
+			changes.push({
+				line: `close ${task.id} -> #${ticket.ref}`,
+				write: () => backend.close(ticket.ref, comment),
+			});
+		} else if (!ticket.gap) {
+			const reason = nonEmpty(task.detail["blocked by"]) ?? NO_REASON;
+			changes.push({
+				line: `block ${task.id} -> #${ticket.ref}`,
+				write: () => backend.block(ticket.ref, reason),
+			});
+		}
+	}
+	if (changes.length === 0) {
+		io.stdout("sync: no changes\n");
+		return 0;
+	}
+	for (const change of changes) {
+		await change.write();
+		io.stdout(`${change.line}\n`);
+	}
+	return 0;
+}
+
+async function frontier({ io, open }: Context, stem: string | null): Promise<number> {
+	const frontier = computeFrontier(await open().backend.listTickets(), stem);
+	if (frontier.length === 0) {
+		io.stdout("frontier: none\n");
+		return 0;
+	}
+	const byPlan = new Map<string, Ticket[]>();
+	for (const ticket of frontier) {
+		const group = byPlan.get(ticket.plan);
+		if (group === undefined) byPlan.set(ticket.plan, [ticket]);
+		else group.push(ticket);
+	}
+	for (const [plan, tickets] of byPlan) {
+		io.stdout(`${plan}:\n`);
+		for (const ticket of tickets) {
+			io.stdout(`#${ticket.ref}\t${ticket.task}\t${ticket.title}\n`);
+		}
+	}
+	return 0;
+}
+
+async function edge({ io, open }: Context, inv: Of<"edge">): Promise<number> {
+	const { backend } = open();
+	const tickets = await ticketsOf(backend, inv.stem);
+	const child = ticketOf(tickets, inv.task);
+	const blocker = ticketOf(tickets, inv.blockedBy);
+	await backend.addEdge(child.ref, blocker.ref);
+	io.stdout(`edge ${child.task} -> #${child.ref}\n`);
+	return 0;
+}
+
+async function close({ io, open }: Context, inv: Of<"close">): Promise<number> {
+	const { backend } = open();
+	const ticket = ticketOf(await ticketsOf(backend, inv.stem), inv.task);
+	const evidence =
+		inv.evidenceFile === undefined
+			? undefined
+			: readEvidence(path.resolve(io.cwd, inv.evidenceFile));
+	await backend.close(ticket.ref, `Done: task ${ticket.task} closed ${today()}`, evidence);
+	io.stdout(`close ${ticket.task} -> #${ticket.ref}\n`);
+	return 0;
+}
+
+async function block({ io, open }: Context, inv: Of<"block">): Promise<number> {
+	const { backend } = open();
+	const ticket = ticketOf(await ticketsOf(backend, inv.stem), inv.task);
+	await backend.block(ticket.ref, nonEmpty(inv.reason) ?? NO_REASON);
+	io.stdout(`block ${ticket.task} -> #${ticket.ref}\n`);
+	return 0;
+}
+
+async function claim({ config, io, open }: Context, inv: Of<"claim">): Promise<number> {
+	const { backend } = open();
+	const ticket = ticketOf(await ticketsOf(backend, inv.stem), inv.task);
+	const who = inv.as ?? (config.kind === "github" ? "@me" : localClaimant(inv.repo));
+	await backend.claim(ticket.ref, who);
+	io.stdout(`claim ${ticket.task} -> #${ticket.ref}\n`);
+	return 0;
+}
+
+/** The plan's tickets as the tracker lists them: every ticket carries its plan stem, so the stem is the filter. */
+async function ticketsOf(backend: TrackerBackend, stem: string): Promise<Ticket[]> {
+	return (await backend.listTickets()).filter((ticket) => ticket.plan === stem);
+}
+
+function ticketOf(tickets: Ticket[], id: string): Ticket {
+	const ticket = tickets.find((candidate) => candidate.task === id);
+	if (ticket === undefined)
+		throw new TrackerError(`task ${id} is not published; run publish-tickets`, 1);
+	return ticket;
+}
+
+function key(plan: string, task: string): string {
+	return `${plan}\u0000${task}`;
+}
+
+function specOf(stem: string, plan: ParsedPlan): SpecInput {
+	return { plan: stem, title: plan.title, body: specBody(plan, stem) };
+}
+
+function readPlanFile(inv: PlanInvocation, io: CliIo): string {
+	try {
+		return readFileSync(path.resolve(io.cwd, inv.planFile), "utf8");
+	} catch (error) {
+		throw new TrackerError(`plan file ${inv.planFile} could not be read: ${describe(error)}`, 1);
+	}
+}
+
+/**
+ * The parsed plan once it passes the lint. Null after the violations reached
+ * stderr, one `<plan>:<line>: <message>` line each: the caller returns 2 and
+ * nothing is written.
+ */
+function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedPlan | null {
+	const source = readPlanFile(inv, io);
+	const violations = lintPlan(source);
+	for (const violation of violations) {
+		io.stderr(`${inv.planFile}:${violation.line}: ${violation.message}\n`);
+	}
+	return violations.length === 0 ? parsePlan(source) : null;
+}
+
+function readEvidence(file: string): string {
+	try {
+		return readFileSync(file, "utf8");
+	} catch (error) {
+		throw new TrackerError(`evidence file ${file} could not be read: ${describe(error)}`, 1);
+	}
+}
+
+/** Who claims on the local backend: the repository's `git config user.name`, else `$USER`, else `unknown`. */
+function localClaimant(cwd: string): string {
+	const env: NodeJS.ProcessEnv = { ...process.env };
+	for (const name of GIT_REDIRECTS) delete env[name];
+	const result = spawnSync("git", ["config", "user.name"], { cwd, env, encoding: "utf8" });
+	const configured = result.status === 0 ? result.stdout.trim() : "";
+	for (const name of [configured, process.env["USER"]]) {
+		if (name !== undefined && name !== "") return name;
+	}
+	return "unknown";
+}
+
+function nonEmpty(text: string | undefined): string | undefined {
+	return text === undefined || text === "" ? undefined : text;
+}
+
+/** Today's local date as `yyyy-mm-dd`, the way the local backend dates its comments. */
+function today(): string {
+	const now = new Date();
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
