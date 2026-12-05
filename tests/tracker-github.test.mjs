@@ -1,0 +1,984 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+
+// Sandbox first, before any import (the tests/tracker.test.mjs convention):
+// TORUS_HOME derives every state path, and ambient TORUS_* exports from the
+// running session must not leak in. No test here reaches a process: every
+// backend is built through backend(), which injects a recording runner.
+const HOME = mkdtempSync(path.join(tmpdir(), "torus-tracker-test-"));
+delete process.env.TORUS_STATE_DIR;
+delete process.env.TORUS_SCRATCH_DIR;
+delete process.env.TORUS_TRACKER;
+process.env.TORUS_HOME = HOME;
+
+const { TrackerError } = await import("../extensions/tracker/errors.ts");
+const { LABEL_VOCABULARY } = await import("../extensions/tracker/labels.ts");
+const { parsePlan } = await import("../extensions/plangrammar.ts");
+const { specBody, ticketBody } = await import("../extensions/tracker/core.ts");
+const { GH_FLOOR, assertPublishLimits, createGithubBackend, spacingFor } = await import(
+	"../extensions/tracker/github.ts"
+);
+
+const REPO = "acme/widgets";
+const STEM = "tracker-plan";
+const DEFAULT_LABELS = {
+	kind: { spec: "torus:spec", ticket: "torus:ticket" },
+	execution: { gap: "torus:gap" },
+};
+const PARSED = parsePlan(
+	readFileSync(new URL("fixtures/tracker-plan.md", import.meta.url), "utf8"),
+);
+const TASK_2 = PARSED.waves[0].tasks[1];
+const RESUME_MESSAGE =
+	"rate limited by GitHub: rerun the same command to resume; already-published tickets are skipped";
+const UPGRADE_MESSAGE = `upgrade gh: the sub-issue and dependency flags and the blockedBy read were verified on ${GH_FLOOR}`;
+
+const LABEL_LIST = ["label", "list", "--repo", REPO, "--json", "name", "--limit", "200"];
+const SPEC_LIST = [
+	"issue",
+	"list",
+	"--repo",
+	REPO,
+	"--label",
+	"torus:spec",
+	"--state",
+	"all",
+	"--limit",
+	"500",
+	"--json",
+	"number,body,labels",
+];
+const TICKET_LIST = [
+	"issue",
+	"list",
+	"--repo",
+	REPO,
+	"--label",
+	"torus:ticket",
+	"--state",
+	"all",
+	"--limit",
+	"500",
+	"--json",
+	"number,title,state,body,assignees,labels,blockedBy",
+];
+
+after(() => {
+	rmSync(HOME, { recursive: true, force: true });
+});
+
+/**
+ * A recording runner answering from `script`: `version` (the `gh --version`
+ * stdout), `authStatus`, `createUrls` (a queue for `issue create`, then 8, 9,
+ * ... after the default 7), `labelList`, `issueList`, and `overrides(args)`,
+ * consulted first, for failure cases. Every argv is recorded in order with
+ * its call time; a `--body-file` is read at call time and recorded alongside.
+ */
+function recorder(script) {
+	const calls = [];
+	let last = 6;
+	const runGh = (args) => {
+		const call = { args, at: performance.now() };
+		const bodyFileAt = args.indexOf("--body-file");
+		if (bodyFileAt !== -1) call.body = readFileSync(args[bodyFileAt + 1], "utf8");
+		call.result = answer(args);
+		calls.push(call);
+		return call.result;
+	};
+	function answer(args) {
+		const override = script.overrides?.(args);
+		if (override !== undefined) return override;
+		if (args[0] === "--version") {
+			return {
+				status: 0,
+				stdout: script.version ?? "gh version 2.104.0 (2026-11-16)\n",
+				stderr: "",
+			};
+		}
+		if (args[0] === "auth") {
+			return { status: script.authStatus ?? 0, stdout: "", stderr: script.authStderr ?? "" };
+		}
+		if (args[0] === "label" && args[1] === "list") {
+			return { status: 0, stdout: JSON.stringify(script.labelList ?? []), stderr: "" };
+		}
+		if (args[0] === "issue" && args[1] === "list") {
+			return { status: 0, stdout: JSON.stringify(script.issueList ?? []), stderr: "" };
+		}
+		if (args[0] === "issue" && args[1] === "create") {
+			const queue = script.createUrls ?? [];
+			const url =
+				queue.length > 0 ? queue.shift() : `https://github.com/${REPO}/issues/${last + 1}`;
+			last = Number(/\/issues\/(\d+)/.exec(url)?.[1] ?? last);
+			return { status: 0, stdout: `${url}\n`, stderr: "" };
+		}
+		return { status: 0, stdout: "", stderr: "" };
+	}
+	return { runGh, calls, argv: () => calls.map((call) => call.args) };
+}
+
+/** A backend over a recording runner, always: `extra` cannot replace the runner. */
+function backend(script = {}, extra = {}) {
+	const rec = recorder(script);
+	const tracker = createGithubBackend({
+		repo: REPO,
+		labels: DEFAULT_LABELS,
+		spacingMs: 0,
+		...extra,
+		runGh: rec.runGh,
+	});
+	return { tracker, rec, argv: rec.argv };
+}
+
+/** The recorded argv with every `--body-file` path replaced by a placeholder. */
+function shape(args) {
+	const out = [...args];
+	const at = out.indexOf("--body-file");
+	if (at !== -1) out[at + 1] = "<body-file>";
+	return out;
+}
+
+const shapes = (rec) => rec.calls.map((call) => shape(call.args));
+
+const specInput = (stem = STEM) => ({
+	plan: stem,
+	title: PARSED.title,
+	body: specBody(PARSED, stem),
+});
+
+const ticketInput = (task = TASK_2, stem = STEM) => ({
+	plan: stem,
+	task: task.id,
+	wave: task.wave,
+	title: task.title,
+	body: ticketBody(task, stem),
+});
+
+/** A wave of `count` bare tasks: only the count and the id matter to the limits. */
+function wave(id, count) {
+	return {
+		id,
+		tasks: Array.from({ length: count }, (_, index) => ({
+			id: String(index + 1),
+			line: index + 1,
+			wave: id,
+			title: `Task ${index + 1}`,
+			state: "open",
+			detail: {},
+		})),
+	};
+}
+
+function spawnError(code, message) {
+	const error = new Error(message);
+	error.code = code;
+	return error;
+}
+
+function isTrackerError(error, exitCode) {
+	return error instanceof TrackerError && error.exitCode === exitCode;
+}
+
+// ---- once per run ----
+
+test("github: the version and auth checks run once, in that order, before the first command of any operation", async () => {
+	const { tracker, rec } = backend();
+	await tracker.ensureLabels(["torus:gap"]);
+	await tracker.claim(9, "@me");
+	await tracker.listTickets();
+	assert.deepEqual(
+		rec.calls.slice(0, 2).map((call) => call.args),
+		[["--version"], ["auth", "status"]],
+	);
+	assert.equal(
+		rec.calls.filter((call) => call.args[0] === "--version" || call.args[0] === "auth").length,
+		2,
+	);
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		LABEL_LIST,
+		[
+			"label",
+			"create",
+			"torus:gap",
+			"--repo",
+			REPO,
+			"--color",
+			"E99695",
+			"--description",
+			LABEL_VOCABULARY[2].description,
+		],
+		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
+		TICKET_LIST,
+	]);
+});
+
+test("github: a failed check runs again on the next operation instead of passing silently", async () => {
+	const script = { authStatus: 1 };
+	const { tracker, rec } = backend(script);
+	await assert.rejects(
+		() => tracker.claim(9, "@me"),
+		(error) => isTrackerError(error, 3),
+	);
+	script.authStatus = 0;
+	await tracker.claim(9, "@me");
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		["--version"],
+		["auth", "status"],
+		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
+	]);
+});
+
+// ---- labels ----
+
+test("github: ensureLabels lists the labels, then creates each missing one with its vocabulary color and description", async () => {
+	const { tracker, rec } = backend();
+	await tracker.ensureLabels(["torus:spec", "torus:ticket", "torus:gap"]);
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		LABEL_LIST,
+		[
+			"label",
+			"create",
+			"torus:spec",
+			"--repo",
+			REPO,
+			"--color",
+			"5319E7",
+			"--description",
+			"A torus plan published as the parent issue",
+		],
+		[
+			"label",
+			"create",
+			"torus:ticket",
+			"--repo",
+			REPO,
+			"--color",
+			"0075CA",
+			"--description",
+			"One wave task of a published plan",
+		],
+		[
+			"label",
+			"create",
+			"torus:gap",
+			"--repo",
+			REPO,
+			"--color",
+			"E99695",
+			"--description",
+			"Closed with a gap: a human decides; never on the frontier; does not block dependents",
+		],
+	]);
+});
+
+test("github: ensureLabels creates nothing for a label the repository already has, and each requested name once", async () => {
+	const { tracker, rec } = backend({ labelList: [{ name: "bug" }, { name: "torus:ticket" }] });
+	await tracker.ensureLabels(["torus:spec", "torus:ticket", "torus:gap", "torus:spec"]);
+	assert.deepEqual(
+		shapes(rec)
+			.filter((args) => args[0] === "label" && args[1] === "create")
+			.map((args) => args[2]),
+		["torus:spec", "torus:gap"],
+	);
+});
+
+test("github: ensureLabels colors a renamed role from its vocabulary entry and any other label generically", async () => {
+	const labels = { kind: { spec: "plan", ticket: "task" }, execution: { gap: "gap-label" } };
+	const { tracker, rec } = backend({}, { labels });
+	await tracker.ensureLabels(["plan", "task", "gap-label", "torus:spec"]);
+	assert.deepEqual(
+		shapes(rec).filter((args) => args[1] === "create"),
+		[
+			[
+				"label",
+				"create",
+				"plan",
+				"--repo",
+				REPO,
+				"--color",
+				"5319E7",
+				"--description",
+				"A torus plan published as the parent issue",
+			],
+			[
+				"label",
+				"create",
+				"task",
+				"--repo",
+				REPO,
+				"--color",
+				"0075CA",
+				"--description",
+				"One wave task of a published plan",
+			],
+			[
+				"label",
+				"create",
+				"gap-label",
+				"--repo",
+				REPO,
+				"--color",
+				"E99695",
+				"--description",
+				"Closed with a gap: a human decides; never on the frontier; does not block dependents",
+			],
+			["label", "create", "torus:spec", "--repo", REPO, "--color", "CCCCCC"],
+		],
+	);
+});
+
+test("github: the backend spells no label in its source; every label in argv comes from the resolved names", () => {
+	const source = readFileSync(new URL("../extensions/tracker/github.ts", import.meta.url), "utf8");
+	assert.equal(/torus:(spec|ticket|gap)/.test(source), false);
+	const labels = { kind: { spec: "plan", ticket: "task" }, execution: { gap: "blocked" } };
+	const { tracker, rec } = backend({}, { labels });
+	return tracker
+		.publishSpec(specInput())
+		.then((ref) => {
+			assert.equal(ref, 7);
+			return tracker.publishTicket(ticketInput(), [7]);
+		})
+		.then(() => tracker.block(9, "fixture gap"))
+		.then(() => {
+			assert.equal(
+				rec
+					.argv()
+					.some(
+						(args) =>
+							args.includes("torus:spec") ||
+							args.includes("torus:ticket") ||
+							args.includes("torus:gap"),
+					),
+				false,
+			);
+			assert.deepEqual(shapes(rec).slice(2), [
+				[
+					"issue",
+					"list",
+					"--repo",
+					REPO,
+					"--label",
+					"plan",
+					"--state",
+					"all",
+					"--limit",
+					"500",
+					"--json",
+					"number,body,labels",
+				],
+				[
+					"issue",
+					"create",
+					"--repo",
+					REPO,
+					"--title",
+					"Tracker fixture",
+					"--label",
+					"plan",
+					"--body-file",
+					"<body-file>",
+				],
+				[
+					"issue",
+					"create",
+					"--repo",
+					REPO,
+					"--title",
+					"2. Parse the plan once",
+					"--label",
+					"task",
+					"--body-file",
+					"<body-file>",
+					"--parent",
+					"7",
+					"--blocked-by",
+					"7",
+				],
+				["issue", "edit", "9", "--repo", REPO, "--add-label", "blocked"],
+				["issue", "comment", "9", "--repo", REPO, "--body-file", "<body-file>"],
+			]);
+		});
+});
+
+// ---- publish ----
+
+test("github: publishSpec reads the spec issues by label, creates the spec when no Plan line matches, and parses the issue number from the URL", async () => {
+	const { tracker, rec } = backend({
+		issueList: [{ number: 3, body: "Plan: other-plan\n", labels: [{ name: "torus:spec" }] }],
+	});
+	assert.equal(await tracker.publishSpec(specInput()), 7);
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		SPEC_LIST,
+		[
+			"issue",
+			"create",
+			"--repo",
+			REPO,
+			"--title",
+			"Tracker fixture",
+			"--label",
+			"torus:spec",
+			"--body-file",
+			"<body-file>",
+		],
+	]);
+	const create = rec.calls[3];
+	assert.ok(create.body.includes("Plan: tracker-plan\n"), create.body);
+	assert.equal(create.body, specBody(PARSED, STEM));
+	assert.match(path.basename(path.dirname(create.args[9])), /^torus-tracker-/);
+});
+
+test("github: a second publishSpec for the same stem reuses the issue whose body carries its Plan line and creates nothing", async () => {
+	const script = {};
+	const { tracker, rec } = backend(script);
+	assert.equal(await tracker.publishSpec(specInput()), 7);
+	script.issueList = [
+		{ number: 3, body: "Plan: other-plan\n", labels: [] },
+		{
+			number: 7,
+			body: `Plan: ${STEM}\r\n\r\n## Destination\r\n`,
+			labels: [{ name: "torus:spec" }],
+		},
+	];
+	assert.equal(await tracker.publishSpec(specInput()), 7);
+	assert.equal(rec.argv().filter((args) => args[1] === "create").length, 1);
+	assert.deepEqual(shapes(rec).slice(4), [SPEC_LIST]);
+});
+
+test("github: a Plan line is matched whole, so a stem that only prefixes another plan's stem is not reused", async () => {
+	const { tracker, rec } = backend({
+		issueList: [{ number: 3, body: `Plan: ${STEM}-2\n`, labels: [] }],
+	});
+	assert.equal(await tracker.publishSpec(specInput()), 7);
+	assert.equal(rec.argv().filter((args) => args[1] === "create").length, 1);
+});
+
+test("github: publishTicket creates a sub-issue of the spec, blocked by the deduplicated ascending blockers, or without --blocked-by when there are none", async () => {
+	const { tracker, rec } = backend();
+	await tracker.publishSpec(specInput());
+	assert.equal(await tracker.publishTicket(ticketInput(), [7, 7, 6]), 8);
+	const create = rec.calls.at(-1);
+	assert.deepEqual(shape(create.args), [
+		"issue",
+		"create",
+		"--repo",
+		REPO,
+		"--title",
+		"2. Parse the plan once",
+		"--label",
+		"torus:ticket",
+		"--body-file",
+		"<body-file>",
+		"--parent",
+		"7",
+		"--blocked-by",
+		"6,7",
+	]);
+	assert.ok(create.body.includes("Plan: tracker-plan\n"), create.body);
+	assert.ok(create.body.includes("Task: 2\n"), create.body);
+	assert.ok(create.body.includes("Wave: 1\n"), create.body);
+	assert.equal(create.body, ticketBody(TASK_2, STEM));
+	assert.equal(await tracker.publishTicket(ticketInput(), []), 9);
+	assert.deepEqual(shape(rec.calls.at(-1).args).slice(-2), ["--parent", "7"]);
+	assert.equal(rec.calls.at(-1).args.includes("--blocked-by"), false);
+});
+
+test("github: a ticket from a task without an id is titled by its title alone", async () => {
+	const { tracker, rec } = backend();
+	await tracker.publishSpec(specInput());
+	const task = { ...TASK_2, id: "" };
+	await tracker.publishTicket(ticketInput(task), []);
+	assert.equal(rec.calls.at(-1).args[5], "Parse the plan once");
+});
+
+test("github: publishTicket before publishSpec for the stem throws exit code 1 naming the stem and records nothing", async () => {
+	const { tracker, rec } = backend();
+	await assert.rejects(
+		() => tracker.publishTicket(ticketInput(), [1]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message.includes(STEM) &&
+			error.message.includes("publishSpec must run first"),
+	);
+	assert.equal(rec.calls.length, 0);
+});
+
+test("github: a spec published for one stem does not parent the tickets of another", async () => {
+	const { tracker, rec } = backend();
+	await tracker.publishSpec(specInput("other-plan"));
+	await assert.rejects(
+		() => tracker.publishTicket(ticketInput(TASK_2, STEM), []),
+		(error) => isTrackerError(error, 1) && error.message.includes(STEM),
+	);
+	assert.equal(rec.calls.length, 4);
+});
+
+test("github: addEdge records exactly one call: issue edit <child> --repo <repo> --add-blocked-by <blocker>", async () => {
+	const { tracker, rec } = backend();
+	await tracker.addEdge(9, 8);
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		["issue", "edit", "9", "--repo", REPO, "--add-blocked-by", "8"],
+	]);
+});
+
+// ---- read ----
+
+test("github: listTickets asks for the field list ending in blockedBy and derives every ticket field from the issues", async () => {
+	const script = {
+		issueList: [
+			{
+				number: 9,
+				title: "1. Write the shared fixture",
+				state: "OPEN",
+				body: "Plan: tracker-plan\nTask: 1\nWave: 1\nDelivers: Write the shared fixture\n",
+				assignees: [{ login: "ada" }, { login: "grace" }],
+				labels: [{ name: "torus:ticket" }],
+				blockedBy: [{ number: 7 }, { number: 8 }],
+			},
+			{
+				number: 12,
+				title: "4. Sync checkbox state",
+				state: "CLOSED",
+				body: "Plan: tracker-plan\r\nTask: 4\r\nWave: 2\r\n",
+				assignees: [],
+				labels: [{ name: "torus:ticket" }, { name: "torus:gap" }],
+				blockedBy: [],
+			},
+			{
+				number: 15,
+				title: "F1. Plan-compliance review",
+				state: "OPEN",
+				body: "Plan: other-plan\nTask: F1\nWave:\nDelivers: Plan-compliance review\n",
+				assignees: [{ login: "bo" }],
+				labels: [],
+				blockedBy: [{ number: 3 }, { number: 4 }],
+			},
+			{
+				number: 20,
+				title: "not a ticket",
+				state: "OPEN",
+				body: "no headers here\n",
+				assignees: [],
+				labels: [],
+				blockedBy: [],
+			},
+			{
+				number: 5,
+				title: "2. Parse the plan once",
+				state: "OPEN",
+				body: "Plan: tracker-plan\nTask: 2\nWave: 1\n",
+				assignees: [],
+				labels: [],
+				blockedBy: [],
+			},
+		],
+	};
+	const { tracker, rec } = backend(script);
+	assert.deepEqual(await tracker.listTickets(), [
+		{
+			ref: 15,
+			plan: "other-plan",
+			task: "F1",
+			wave: null,
+			title: "Plan-compliance review",
+			open: true,
+			gap: false,
+			blockers: [3, 4],
+			assignee: "bo",
+		},
+		{
+			ref: 5,
+			plan: STEM,
+			task: "2",
+			wave: 1,
+			title: "2. Parse the plan once",
+			open: true,
+			gap: false,
+			blockers: [],
+			assignee: null,
+		},
+		{
+			ref: 9,
+			plan: STEM,
+			task: "1",
+			wave: 1,
+			title: "Write the shared fixture",
+			open: true,
+			gap: false,
+			blockers: [7, 8],
+			assignee: "ada",
+		},
+		{
+			ref: 12,
+			plan: STEM,
+			task: "4",
+			wave: 2,
+			title: "4. Sync checkbox state",
+			open: false,
+			gap: true,
+			blockers: [],
+			assignee: null,
+		},
+	]);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], TICKET_LIST]);
+});
+
+test("github: listTickets reads the gap label from the resolved name and a Wave that is not an integer as null", async () => {
+	const labels = { kind: { spec: "plan", ticket: "task" }, execution: { gap: "blocked" } };
+	const script = {
+		issueList: [
+			{
+				number: 1,
+				title: "a",
+				state: "OPEN",
+				body: "Task: 1\nWave: two\n",
+				assignees: [],
+				labels: [{ name: "blocked" }],
+				blockedBy: [],
+			},
+			{
+				number: 2,
+				title: "b",
+				state: "OPEN",
+				body: "Task: 2\nWave: 3\n",
+				assignees: [],
+				labels: [{ name: "torus:gap" }],
+				blockedBy: [],
+			},
+		],
+	};
+	const { tracker } = backend(script, { labels });
+	assert.deepEqual(await tracker.listTickets(), [
+		{
+			ref: 1,
+			plan: "",
+			task: "1",
+			wave: null,
+			title: "a",
+			open: true,
+			gap: true,
+			blockers: [],
+			assignee: null,
+		},
+		{
+			ref: 2,
+			plan: "",
+			task: "2",
+			wave: 3,
+			title: "b",
+			open: true,
+			gap: false,
+			blockers: [],
+			assignee: null,
+		},
+	]);
+});
+
+test("github: listTickets on stdout that is not a JSON list throws exit code 1 naming the command and the stdout", async () => {
+	const { tracker, rec } = backend({
+		overrides: (args) =>
+			args[1] === "list" ? { status: 0, stdout: "no json here", stderr: "" } : undefined,
+	});
+	await assert.rejects(
+		() => tracker.listTickets(),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message.includes("issue list --repo acme/widgets") &&
+			error.message.includes("no json here") &&
+			error.argv.at(-1) === "number,title,state,body,assignees,labels,blockedBy",
+	);
+	assert.equal(rec.calls.length, 3);
+});
+
+// ---- lifecycle ----
+
+test("github: close comments the evidence first, then closes with the comment inline; without evidence only the close", async () => {
+	const { tracker, rec } = backend();
+	await tracker.close(9, "Done: task 2 closed 2026-12-03", "evidence text");
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "comment", "9", "--repo", REPO, "--body-file", "<body-file>"],
+		["issue", "close", "9", "--repo", REPO, "--comment", "Done: task 2 closed 2026-12-03"],
+	]);
+	assert.equal(rec.calls[2].body, "evidence text");
+	rec.calls.length = 0;
+	await tracker.close(10, "Done: task 3 closed 2026-12-03");
+	await tracker.close(11, "Done: task 4 closed 2026-12-03", "");
+	assert.deepEqual(shapes(rec), [
+		["issue", "close", "10", "--repo", REPO, "--comment", "Done: task 3 closed 2026-12-03"],
+		["issue", "close", "11", "--repo", REPO, "--comment", "Done: task 4 closed 2026-12-03"],
+	]);
+});
+
+test("github: block adds the gap label and comments the reason, and nothing else: no issue view, no body edit", async () => {
+	const { tracker, rec } = backend();
+	await tracker.block(9, "fixture gap");
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "edit", "9", "--repo", REPO, "--add-label", "torus:gap"],
+		["issue", "comment", "9", "--repo", REPO, "--body-file", "<body-file>"],
+	]);
+	assert.equal(rec.calls[3].body, "Gap: fixture gap");
+});
+
+test("github: claim records issue edit <ref> --repo <repo> --add-assignee <who>", async () => {
+	const { tracker, rec } = backend();
+	await tracker.claim(9, "@me");
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
+	]);
+});
+
+test("github: dispose removes the body-file directory and is safe to call again", async () => {
+	const { tracker, rec } = backend();
+	await tracker.block(9, "fixture gap");
+	const file = rec.calls[3].args[6];
+	const dir = path.dirname(file);
+	assert.ok(existsSync(file), file);
+	tracker.dispose();
+	assert.equal(existsSync(dir), false);
+	tracker.dispose();
+	assert.equal(existsSync(dir), false);
+	const bare = backend({}).tracker;
+	bare.dispose();
+	bare.dispose();
+});
+
+// ---- spacing ----
+
+test("github: spacingFor is 1000 up to 50 wave tasks and 2000 above", () => {
+	assert.equal(spacingFor(0), 1000);
+	assert.equal(spacingFor(1), 1000);
+	assert.equal(spacingFor(50), 1000);
+	assert.equal(spacingFor(51), 2000);
+	assert.equal(spacingFor(500), 2000);
+});
+
+test("github: a write after the first waits the spacing; reads never do", async () => {
+	const { tracker, rec } = backend({}, { spacingMs: 20 });
+	await tracker.ensureLabels(["torus:spec", "torus:ticket"]);
+	const [version, auth, list, first, second] = rec.calls;
+	assert.ok(auth.at - version.at < 15, "the check does not wait");
+	assert.ok(list.at - auth.at < 15, "a read after a read does not wait");
+	assert.ok(first.at - list.at < 15, "the first write does not wait");
+	assert.ok(
+		second.at - first.at >= 15,
+		`second write came ${second.at - first.at} ms after the first`,
+	);
+});
+
+// ---- limits ----
+
+test("github: assertPublishLimits refuses more than 100 wave tasks and a wave of more than 50, and passes a plan at both limits", () => {
+	assert.throws(
+		() => assertPublishLimits([wave(1, 34), wave(2, 34), wave(3, 33)]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: 101 wave tasks, the limit is 100",
+	);
+	assert.throws(
+		() => assertPublishLimits([wave(1, 51)]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: wave 1 has 51 tasks, the limit is 50",
+	);
+	assert.throws(
+		() => assertPublishLimits([wave(1, 10), wave(2, 10), wave(3, 52)]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: wave 3 has 52 tasks, the limit is 50",
+	);
+	assert.doesNotThrow(() => assertPublishLimits([wave(1, 50), wave(2, 50)]));
+	assert.doesNotThrow(() => assertPublishLimits([]));
+});
+
+test("github: a backend with a plan refuses publishSpec and publishTicket over the limits before any gh call; without a plan nothing is checked", async () => {
+	const over = { waves: [wave(1, 51)] };
+	const { tracker, rec } = backend({}, { plan: over });
+	await assert.rejects(
+		() => tracker.publishSpec(specInput()),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: wave 1 has 51 tasks, the limit is 50",
+	);
+	await assert.rejects(
+		() => tracker.publishTicket(ticketInput(), []),
+		(error) => isTrackerError(error, 1) && error.message.includes("the limit is 50"),
+	);
+	assert.equal(rec.calls.length, 0);
+
+	const total = { waves: [wave(1, 34), wave(2, 34), wave(3, 34)] };
+	const big = backend({}, { plan: total });
+	await assert.rejects(
+		() => big.tracker.publishSpec(specInput()),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: 102 wave tasks, the limit is 100",
+	);
+	assert.equal(big.rec.calls.length, 0);
+
+	const unchecked = backend({}, { plan: { waves: [wave(1, 50), wave(2, 50)] } });
+	assert.equal(await unchecked.tracker.publishSpec(specInput()), 7);
+	assert.equal(await unchecked.tracker.publishTicket(ticketInput(), []), 8);
+});
+
+// ---- failures ----
+
+test("github: failures: gh not installed (ENOENT, no exit status) throws exit code 3 with the install message", async () => {
+	const { tracker, rec } = backend({
+		overrides: (args) =>
+			args[0] === "--version"
+				? {
+						status: null,
+						stdout: "",
+						stderr: "",
+						error: spawnError("ENOENT", "spawn gh ENOENT"),
+					}
+				: undefined,
+	});
+	await assert.rejects(
+		() => tracker.claim(9, "@me"),
+		(error) =>
+			isTrackerError(error, 3) && error.message === `gh not found: install gh ${GH_FLOOR} or newer`,
+	);
+	assert.deepEqual(shapes(rec), [["--version"]]);
+});
+
+test("github: failures: a check command that could not run for another reason throws exit code 3 naming the error", async () => {
+	const { tracker } = backend({
+		overrides: (args) =>
+			args[0] === "auth"
+				? { status: null, stdout: "", stderr: "", error: spawnError("EACCES", "permission denied") }
+				: undefined,
+	});
+	await assert.rejects(
+		() => tracker.claim(9, "@me"),
+		(error) =>
+			isTrackerError(error, 3) &&
+			error.message === "gh could not run: permission denied" &&
+			error.argv?.[0] === "auth",
+	);
+});
+
+test("github: failures: a gh older than the floor throws exit code 3 with the upgrade message and no auth status", async () => {
+	const { tracker, rec } = backend({ version: "gh version 2.100.0 (2026-01-20)\n" });
+	await assert.rejects(
+		() => tracker.claim(9, "@me"),
+		(error) => isTrackerError(error, 3) && error.message === UPGRADE_MESSAGE,
+	);
+	assert.deepEqual(shapes(rec), [["--version"]]);
+});
+
+test("github: failures: an unauthenticated gh throws exit code 3 with run gh auth login", async () => {
+	const { tracker, rec } = backend({ authStatus: 1, authStderr: "not logged in" });
+	await assert.rejects(
+		() => tracker.claim(9, "@me"),
+		(error) =>
+			isTrackerError(error, 3) &&
+			error.message === "run gh auth login" &&
+			error.stderr === "not logged in",
+	);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"]]);
+});
+
+test("github: failures: a rejected flag throws exit code 1 carrying the stderr and the argv, and nothing runs after it", async () => {
+	const { tracker, rec } = backend({
+		overrides: (args) =>
+			args.includes("--parent")
+				? { status: 1, stdout: "", stderr: "unknown flag: --parent" }
+				: undefined,
+	});
+	await tracker.publishSpec(specInput());
+	const before = rec.calls.length;
+	await assert.rejects(
+		() => tracker.publishTicket(ticketInput(), [7]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message.includes("unknown flag: --parent") &&
+			error.message.includes("issue create --repo acme/widgets --title 2. Parse the plan once") &&
+			error.stderr === "unknown flag: --parent" &&
+			error.argv?.join(" ") === rec.calls.at(-1).args.join(" "),
+	);
+	assert.equal(rec.calls.length, before + 1);
+	assert.equal(rec.calls.at(-1).args[1], "create");
+});
+
+test("github: failures: a rate-limit stderr throws exit code 1 with exactly the resume message", async () => {
+	const stderr =
+		"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.";
+	const { tracker, rec } = backend({
+		overrides: (args) => (args[1] === "close" ? { status: 1, stdout: "", stderr } : undefined),
+	});
+	await assert.rejects(
+		() => tracker.close(9, "Done: task 2 closed 2026-12-03"),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === RESUME_MESSAGE &&
+			error.stderr === stderr &&
+			error.argv?.join(" ") === rec.calls.at(-1).args.join(" "),
+	);
+	const other = backend({
+		overrides: (args) =>
+			args[1] === "create"
+				? { status: 403, stdout: "", stderr: "API rate limit exceeded" }
+				: undefined,
+	});
+	await assert.rejects(
+		() => other.tracker.publishSpec(specInput()),
+		(error) => isTrackerError(error, 1) && error.message === RESUME_MESSAGE,
+	);
+	const abuse = backend({
+		overrides: (args) =>
+			args[1] === "create"
+				? { status: 1, stdout: "", stderr: "abuse detection mechanism triggered" }
+				: undefined,
+	});
+	await assert.rejects(
+		() => abuse.tracker.publishSpec(specInput()),
+		(error) => isTrackerError(error, 1) && error.message === RESUME_MESSAGE,
+	);
+});
+
+test("github: failures: a create whose stdout holds no issue URL throws exit code 1 naming the command and the stdout", async () => {
+	const { tracker } = backend({
+		overrides: (args) => (args[1] === "create" ? { status: 0, stdout: "", stderr: "" } : undefined),
+	});
+	await assert.rejects(
+		() => tracker.publishSpec(specInput()),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message.includes("issue create --repo acme/widgets") &&
+			error.message.includes("no issue URL"),
+	);
+	const pull = backend({ createUrls: ["https://github.com/acme/widgets/pull/7"] });
+	await assert.rejects(
+		() => pull.tracker.publishSpec(specInput()),
+		(error) => isTrackerError(error, 1) && error.message.includes("pull/7"),
+	);
+});
+
+test("github: failures: a write killed without an exit status throws exit code 1 naming the command", async () => {
+	const { tracker } = backend({
+		overrides: (args) =>
+			args[1] === "edit"
+				? { status: null, stdout: "", stderr: "", error: spawnError("ETIMEDOUT", "timed out") }
+				: undefined,
+	});
+	await assert.rejects(
+		() => tracker.claim(9, "@me"),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message ===
+				"gh issue edit 9 --repo acme/widgets --add-assignee @me could not run (timed out)",
+	);
+});

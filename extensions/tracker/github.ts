@@ -1,0 +1,536 @@
+/**
+ * torus tracker — the GitHub backend, every operation one `gh` command.
+ *
+ * The argv of each operation is built here and run through an injected
+ * runner (`runGh`, by default `spawnSync("gh", args)`), so nothing in this
+ * module reaches the network on its own and a test records commands without a
+ * real `gh`. The hierarchy and the edges are GitHub's own features, read and
+ * written through the native `gh` flags (verified on gh 2.104.0):
+ *
+ * | Fact | Command | Limit |
+ * |---|---|---|
+ * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Plan:` line, so a resumed publish creates nothing |
+ * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting |
+ * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
+ * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
+ * | Blockers read back | `gh issue list --json ...,blockedBy` (`blockedBy[].number`) | the connection has no `states` filter; the frontier filters client-side |
+ * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
+ * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
+ * | Claim | `gh issue edit <n> --add-assignee <who>` | `@me` self-assigns |
+ * | Labels | `gh label list --json name`, `gh label create <name> --color <hex> --description <text>` | the color is six hex digits without `#` |
+ *
+ * GitHub hosts the features from GHES 3.16 (sub-issues) and 3.19
+ * (dependencies); there is no probe and no fallback, so a host that rejects
+ * one of these flags fails the command (exit code 1 carrying the argv and the
+ * stderr) rather than switching to another encoding of the same fact.
+ *
+ * Rate limits (GraphQL and REST share them): 5,000 points per hour per user
+ * token (1,000 for `GITHUB_TOKEN` in Actions), 2,000 secondary points per
+ * minute, and content creation capped at 80 requests per minute and 500 per
+ * hour across web, REST, and GraphQL. So writes run one at a time, a
+ * `spacingMs` wait before every write but the first (1,000 ms up to 50 wave
+ * tasks, 2,000 above), a rate-limit stderr ends the run with the command to
+ * rerun, and `assertPublishLimits` keeps a plan inside the 100 sub-issues and
+ * the 50 blockers a ticket can carry.
+ *
+ * Bodies travel through files in a per-instance temporary directory, removed
+ * by `dispose()`. Nothing here exits the process or touches the stdio
+ * streams: every failure is a TrackerError with the argv and the stderr of the
+ * command that caused it, and exit code 3 is reserved for the once-per-run
+ * check (`gh --version` at or above GH_FLOOR, then `gh auth status`).
+ */
+
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ParsedPlan, PlanWave } from "../plangrammar.ts";
+import type { Ref, Ticket, TrackerBackend } from "./core.ts";
+import { TrackerError } from "./errors.ts";
+import type { LabelEntry, ResolvedLabels } from "./labels.ts";
+import { LABEL_VOCABULARY } from "./labels.ts";
+
+export interface RunGhResult {
+	/** Exit status; null when gh could not run or died to a signal. Zero is success. */
+	status: number | null;
+	stdout: string;
+	stderr: string;
+	/** The spawn error when there was one (`code` is `ENOENT` when gh is not installed). */
+	error?: Error;
+}
+
+export type RunGh = (args: string[]) => RunGhResult;
+
+export interface GithubBackendInput {
+	/** `owner/repo`; every argv carries it as `--repo`. */
+	repo: string;
+	labels: ResolvedLabels;
+	/** The plan being published, when the run publishes one: enables the publish limits and sets the default spacing. */
+	plan?: ParsedPlan;
+	/** Injected runner; defaults to `spawnSync("gh", args, { encoding: "utf8" })`. */
+	runGh?: RunGh;
+	/** Wait between two writes; defaults to spacingFor(wave task count) with a plan, else 1000. */
+	spacingMs?: number;
+}
+
+/** The oldest `gh` whose `--parent`, `--blocked-by`, `--add-blocked-by`, and `blockedBy` this backend relies on. */
+export const GH_FLOOR = "2.104.0";
+
+/** Sub-issues per parent issue: every wave task of a plan hangs off its spec issue. */
+const MAX_WAVE_TASKS = 100;
+/** Issues per relationship type: a ticket is created blocked by the tickets of the wave before it, at most this many. */
+const MAX_TASKS_PER_WAVE = 50;
+
+const RATE_LIMIT_RE = /rate limit|secondary rate limit|abuse detection/i;
+const RATE_LIMITED_MESSAGE =
+	"rate limited by GitHub: rerun the same command to resume; already-published tickets are skipped";
+const UPGRADE_MESSAGE = `upgrade gh: the sub-issue and dependency flags and the blockedBy read were verified on ${GH_FLOOR}`;
+/** The issue number in the URL `gh issue create` prints (`https://github.com/<owner>/<repo>/issues/<n>`, no trailing slash). */
+const ISSUE_URL_RE = /\/issues\/(\d+)/;
+/** `gh version X.Y.Z`, the first line of `gh --version`. */
+const VERSION_RE = /^gh version (\d+)\.(\d+)\.(\d+)/m;
+const FLOOR = GH_FLOOR.split(".").map(Number);
+/** Color of a requested label that is none of the three roles. */
+const GENERIC_COLOR = "CCCCCC";
+
+/** Wait between two writes: 1,000 ms up to 50 wave tasks, 2,000 ms above. */
+export function spacingFor(waveTaskCount: number): number {
+	return waveTaskCount <= MAX_TASKS_PER_WAVE ? 1000 : 2000;
+}
+
+function waveTaskCount(waves: readonly PlanWave[]): number {
+	return waves.reduce((total, wave) => total + wave.tasks.length, 0);
+}
+
+/**
+ * Refuse a plan GitHub cannot hold as one spec issue with its tickets as
+ * sub-issues: more than 100 wave tasks (sub-issues per parent), or a wave of
+ * more than 50 tasks (issues per blocked-by relationship, since a ticket is
+ * created blocked by every ticket of the wave before it). Runs before any
+ * `gh` call, so a refused plan costs nothing.
+ */
+export function assertPublishLimits(waves: readonly PlanWave[]): void {
+	const total = waveTaskCount(waves);
+	if (total > MAX_WAVE_TASKS) {
+		throw new TrackerError(
+			`refusing to publish: ${total} wave tasks, the limit is ${MAX_WAVE_TASKS}`,
+			1,
+		);
+	}
+	for (const wave of waves) {
+		if (wave.tasks.length > MAX_TASKS_PER_WAVE) {
+			throw new TrackerError(
+				`refusing to publish: wave ${wave.id} has ${wave.tasks.length} tasks, the limit is ${MAX_TASKS_PER_WAVE}`,
+				1,
+			);
+		}
+	}
+}
+
+const defaultRunGh: RunGh = (args) => {
+	const result = spawnSync("gh", args, { encoding: "utf8" });
+	return {
+		status: result.status,
+		stdout: result.stdout,
+		stderr: result.stderr,
+		error: result.error,
+	};
+};
+
+export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
+	const { repo, labels, plan } = input;
+	const runGh = input.runGh ?? defaultRunGh;
+	const spacingMs =
+		input.spacingMs ?? (plan === undefined ? 1000 : spacingFor(waveTaskCount(plan.waves)));
+
+	/** The spec issue this backend published or reused for each plan stem; a ticket's `--parent`. */
+	const specRefByPlan = new Map<string, Ref>();
+	/** The vocabulary entry behind each resolved role name, for the color and description of a label this backend creates. */
+	const entryByName = new Map<string, LabelEntry>([
+		[labels.kind.spec, entryFor("spec")],
+		[labels.kind.ticket, entryFor("ticket")],
+		[labels.execution.gap, entryFor("gap")],
+	]);
+	let ready = false;
+	let writes = 0;
+	let tempDir: string | null = null;
+	let bodies = 0;
+
+	/** The once-per-run check before the first command: gh is installed, old enough, and authenticated. */
+	function check(): void {
+		if (ready) return;
+		const version = runGh(["--version"]);
+		if (version.status === null) throw spawnFailure(version, ["--version"]);
+		if (belowFloor(version.stdout)) {
+			throw new TrackerError(UPGRADE_MESSAGE, 3, ["--version"], version.stderr);
+		}
+		const auth = runGh(["auth", "status"]);
+		if (auth.status === null) throw spawnFailure(auth, ["auth", "status"]);
+		if (auth.status !== 0)
+			throw new TrackerError("run gh auth login", 3, ["auth", "status"], auth.stderr);
+		ready = true;
+	}
+
+	/** Run one command after the once-per-run check; its stdout and stderr come back, and a non-zero status throws instead. */
+	function run(args: string[]): RunGhResult {
+		check();
+		const result = runGh(args);
+		if (result.status === 0) return result;
+		if (RATE_LIMIT_RE.test(result.stderr)) {
+			throw new TrackerError(RATE_LIMITED_MESSAGE, 1, args, result.stderr);
+		}
+		throw new TrackerError(failureMessage(args, result), 1, args, result.stderr);
+	}
+
+	/** Run one write, after the spacing wait once a write has gone before. */
+	async function write(args: string[]): Promise<RunGhResult> {
+		if (writes > 0) await sleep(spacingMs);
+		writes += 1;
+		return run(args);
+	}
+
+	/** A file under the temporary directory holding `text`, for the next `--body-file`. */
+	function bodyFile(text: string): string {
+		if (tempDir === null) tempDir = mkdtempSync(path.join(tmpdir(), "torus-tracker-"));
+		bodies += 1;
+		const file = path.join(tempDir, `${bodies}.md`);
+		writeFileSync(file, text);
+		return file;
+	}
+
+	return {
+		async ensureLabels(requested) {
+			const list = ["label", "list", "--repo", repo, "--json", "name", "--limit", "200"];
+			const existing = new Set<string>();
+			for (const entry of readArray(run(list), list)) {
+				if (isRecord(entry) && typeof entry["name"] === "string") existing.add(entry["name"]);
+			}
+			for (const name of new Set(requested)) {
+				if (existing.has(name)) continue;
+				const entry = entryByName.get(name);
+				const create = [
+					"label",
+					"create",
+					name,
+					"--repo",
+					repo,
+					"--color",
+					entry?.color ?? GENERIC_COLOR,
+				];
+				if (entry !== undefined) create.push("--description", entry.description);
+				await write(create);
+			}
+		},
+
+		async publishSpec(spec) {
+			if (plan !== undefined) assertPublishLimits(plan.waves);
+			const list = [
+				"issue",
+				"list",
+				"--repo",
+				repo,
+				"--label",
+				labels.kind.spec,
+				"--state",
+				"all",
+				"--limit",
+				"500",
+				"--json",
+				"number,body,labels",
+			];
+			const reused = specRef(run(list), list, spec.plan);
+			if (reused !== null) {
+				specRefByPlan.set(spec.plan, reused);
+				return reused;
+			}
+			const create = [
+				"issue",
+				"create",
+				"--repo",
+				repo,
+				"--title",
+				spec.title,
+				"--label",
+				labels.kind.spec,
+				"--body-file",
+				bodyFile(spec.body),
+			];
+			const ref = createdRef(await write(create), create);
+			specRefByPlan.set(spec.plan, ref);
+			return ref;
+		},
+
+		async publishTicket(ticket, blockers) {
+			if (plan !== undefined) assertPublishLimits(plan.waves);
+			const parent = specRefByPlan.get(ticket.plan);
+			if (parent === undefined) {
+				throw new TrackerError(
+					`publishTicket for plan ${JSON.stringify(ticket.plan)} has no spec issue: publishSpec must run first`,
+					1,
+				);
+			}
+			const create = [
+				"issue",
+				"create",
+				"--repo",
+				repo,
+				"--title",
+				ticket.task === "" ? ticket.title : `${ticket.task}. ${ticket.title}`,
+				"--label",
+				labels.kind.ticket,
+				"--body-file",
+				bodyFile(ticket.body),
+				"--parent",
+				String(parent),
+			];
+			const blockedBy = [...new Set(blockers)].sort((a, b) => a - b);
+			if (blockedBy.length > 0) create.push("--blocked-by", blockedBy.join(","));
+			return createdRef(await write(create), create);
+		},
+
+		async addEdge(child, blocker) {
+			await write([
+				"issue",
+				"edit",
+				String(child),
+				"--repo",
+				repo,
+				"--add-blocked-by",
+				String(blocker),
+			]);
+		},
+
+		async close(ref, comment, evidence) {
+			if (evidence !== undefined && evidence !== "") {
+				await write([
+					"issue",
+					"comment",
+					String(ref),
+					"--repo",
+					repo,
+					"--body-file",
+					bodyFile(evidence),
+				]);
+			}
+			await write(["issue", "close", String(ref), "--repo", repo, "--comment", comment]);
+		},
+
+		async block(ref, reason) {
+			await write([
+				"issue",
+				"edit",
+				String(ref),
+				"--repo",
+				repo,
+				"--add-label",
+				labels.execution.gap,
+			]);
+			await write([
+				"issue",
+				"comment",
+				String(ref),
+				"--repo",
+				repo,
+				"--body-file",
+				bodyFile(`Gap: ${reason}`),
+			]);
+		},
+
+		async listTickets() {
+			const list = [
+				"issue",
+				"list",
+				"--repo",
+				repo,
+				"--label",
+				labels.kind.ticket,
+				"--state",
+				"all",
+				"--limit",
+				"500",
+				"--json",
+				"number,title,state,body,assignees,labels,blockedBy",
+			];
+			const tickets: Ticket[] = [];
+			for (const issue of readArray(run(list), list)) {
+				if (!isRecord(issue)) continue;
+				const ticket = ticketOf(issue, labels.execution.gap);
+				if (ticket !== null) tickets.push(ticket);
+			}
+			tickets.sort((a, b) => byString(a.plan, b.plan) || a.ref - b.ref);
+			return tickets;
+		},
+
+		async claim(ref, who) {
+			await write(["issue", "edit", String(ref), "--repo", repo, "--add-assignee", who]);
+		},
+
+		dispose() {
+			if (tempDir === null) return;
+			rmSync(tempDir, { recursive: true, force: true });
+			tempDir = null;
+		},
+	};
+}
+
+/** The vocabulary entry of a role; the vocabulary is fixed, so a missing role is a programming error, not a tracker failure. */
+function entryFor(role: LabelEntry["role"]): LabelEntry {
+	const entry = LABEL_VOCABULARY.find((candidate) => candidate.role === role);
+	if (entry === undefined) throw new Error(`tracker label vocabulary lacks the "${role}" role`);
+	return entry;
+}
+
+/** Exit code 3 for a check command that produced no exit status: gh is not installed, or something else kept it from running. */
+function spawnFailure(result: RunGhResult, args: string[]): TrackerError {
+	const error = result.error;
+	if (error !== undefined && "code" in error && error.code === "ENOENT") {
+		return new TrackerError(
+			`gh not found: install gh ${GH_FLOOR} or newer`,
+			3,
+			args,
+			result.stderr,
+		);
+	}
+	return new TrackerError(
+		`gh could not run: ${error?.message ?? "no exit status"}`,
+		3,
+		args,
+		result.stderr,
+	);
+}
+
+/** True when `gh --version` names a version below GH_FLOOR, or none at all: the floor is a requirement, so an unreadable version does not pass. */
+function belowFloor(stdout: string): boolean {
+	const match = VERSION_RE.exec(stdout);
+	if (match === null) return true;
+	for (let i = 0; i < 3; i += 1) {
+		const part = Number(match[i + 1]);
+		const floor = FLOOR[i];
+		if (Number.isNaN(part) || floor === undefined) return true;
+		if (part !== floor) return part < floor;
+	}
+	return false;
+}
+
+/** The command as typed, its outcome, and its stderr: what a person needs to see what failed and rerun it. */
+function failureMessage(args: string[], result: RunGhResult): string {
+	const outcome =
+		result.status === null
+			? `could not run (${result.error?.message ?? "no exit status"})`
+			: `exited with status ${result.status}`;
+	const stderr = result.stderr.trim();
+	return `gh ${args.join(" ")} ${outcome}${stderr === "" ? "" : `: ${stderr}`}`;
+}
+
+/** The stdout as a JSON list; anything else is a failure naming the command and what it printed. */
+function readArray(result: RunGhResult, args: string[]): unknown[] {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(result.stdout);
+	} catch {
+		parsed = undefined;
+	}
+	if (!Array.isArray(parsed)) {
+		throw new TrackerError(
+			`gh ${args.join(" ")} printed a JSON list this backend could not read: ${result.stdout.trim()}`,
+			1,
+			args,
+			result.stderr,
+		);
+	}
+	return parsed;
+}
+
+/** The number of the spec issue whose body carries `Plan: <stem>`, or null when the list holds none. */
+function specRef(result: RunGhResult, args: string[], stem: string): Ref | null {
+	for (const issue of readArray(result, args)) {
+		if (
+			!isRecord(issue) ||
+			typeof issue["number"] !== "number" ||
+			typeof issue["body"] !== "string"
+		) {
+			continue;
+		}
+		if (lineValue(issue["body"], "Plan") === stem) return issue["number"];
+	}
+	return null;
+}
+
+/** The issue number in the URL `gh issue create` printed; stdout without one is a failure. */
+function createdRef(result: RunGhResult, args: string[]): Ref {
+	const number = ISSUE_URL_RE.exec(result.stdout)?.[1];
+	if (number === undefined) {
+		throw new TrackerError(
+			`gh ${args.join(" ")} printed no issue URL: ${result.stdout.trim()}`,
+			1,
+			args,
+			result.stderr,
+		);
+	}
+	return Number(number);
+}
+
+function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | null {
+	const ref = issue["number"];
+	if (typeof ref !== "number") return null;
+	const body = typeof issue["body"] === "string" ? issue["body"] : "";
+	const task = lineValue(body, "Task");
+	if (task === undefined) return null;
+	const title = typeof issue["title"] === "string" ? issue["title"] : "";
+	return {
+		ref,
+		plan: lineValue(body, "Plan") ?? "",
+		task,
+		wave: parseWave(lineValue(body, "Wave")),
+		title: lineValue(body, "Delivers") || title,
+		open: issue["state"] === "OPEN",
+		assignee: firstLogin(issue["assignees"]),
+		gap: names(issue["labels"]).includes(gapLabel),
+		blockers: numbers(issue["blockedBy"]),
+	};
+}
+
+/** The trimmed value after `Key:` on the first line of `body` that starts with it, or undefined when there is none. */
+function lineValue(body: string, key: string): string | undefined {
+	for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+		if (line.startsWith(`${key}:`)) return line.slice(key.length + 1).trim();
+	}
+	return undefined;
+}
+
+/** `Wave:` as a number, or null when empty or not an integer. */
+function parseWave(value: string | undefined): number | null {
+	return value !== undefined && /^-?\d+$/.test(value) ? Number(value) : null;
+}
+
+function firstLogin(value: unknown): string | null {
+	if (!Array.isArray(value)) return null;
+	for (const entry of value) {
+		if (isRecord(entry) && typeof entry["login"] === "string") return entry["login"];
+	}
+	return null;
+}
+
+function names(value: unknown): string[] {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap((entry) =>
+		isRecord(entry) && typeof entry["name"] === "string" ? [entry["name"]] : [],
+	);
+}
+
+function numbers(value: unknown): number[] {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap((entry) =>
+		isRecord(entry) && typeof entry["number"] === "number" ? [entry["number"]] : [],
+	);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Plain string comparison (`<`/`>`), never locale order. */
+function byString(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
