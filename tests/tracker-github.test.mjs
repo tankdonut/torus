@@ -455,6 +455,29 @@ test("github: a second publishSpec for the same stem reuses the issue whose body
 	assert.deepEqual(shapes(rec).slice(4), [SPEC_LIST]);
 });
 
+test("github: a reused spec issue becomes the --parent of the tickets published after it, as a created one does", async () => {
+	const { tracker, rec } = backend({
+		issueList: [{ number: 42, body: `Plan: ${STEM}\n`, labels: [{ name: "torus:spec" }] }],
+	});
+	assert.equal(await tracker.publishSpec(specInput()), 42);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], SPEC_LIST]);
+	assert.equal(await tracker.publishTicket(ticketInput(), []), 7);
+	assert.deepEqual(shape(rec.calls.at(-1).args), [
+		"issue",
+		"create",
+		"--repo",
+		REPO,
+		"--title",
+		"2. Parse the plan once",
+		"--label",
+		"torus:ticket",
+		"--body-file",
+		"<body-file>",
+		"--parent",
+		"42",
+	]);
+});
+
 test("github: a Plan line is matched whole, so a stem that only prefixes another plan's stem is not reused", async () => {
 	const { tracker, rec } = backend({
 		issueList: [{ number: 3, body: `Plan: ${STEM}-2\n`, labels: [] }],
@@ -832,6 +855,18 @@ test("github: a backend with a plan refuses publishSpec and publishTicket over t
 	assert.equal(await unchecked.tracker.publishTicket(ticketInput(), []), 8);
 });
 
+test("github: the wave-task total is checked before any single wave, so a plan over both limits is refused for its total", async () => {
+	const refusedForTotal = (error) =>
+		isTrackerError(error, 1) &&
+		error.message.includes("111 wave tasks, the limit is 100") &&
+		!error.message.includes("wave 1 has 51");
+	const waves = [wave(1, 51), wave(2, 60)];
+	assert.throws(() => assertPublishLimits(waves), refusedForTotal);
+	const { tracker, rec } = backend({}, { plan: { waves } });
+	await assert.rejects(() => tracker.publishSpec(specInput()), refusedForTotal);
+	assert.equal(rec.calls.length, 0);
+});
+
 // ---- failures ----
 
 test("github: failures: gh not installed (ENOENT, no exit status) throws exit code 3 with the install message", async () => {
@@ -877,6 +912,25 @@ test("github: failures: a gh older than the floor throws exit code 3 with the up
 		(error) => isTrackerError(error, 3) && error.message === UPGRADE_MESSAGE,
 	);
 	assert.deepEqual(shapes(rec), [["--version"]]);
+});
+
+test("github: failures: the version floor compares numbers, not strings: 2.99.0 and 2.9.0 are below it, 2.105.0-pre.1 is not", async () => {
+	for (const version of ["gh version 2.99.0 (2026-01-01)\n", "gh version 2.9.0 (2026-01-01)\n"]) {
+		const { tracker, rec } = backend({ version });
+		await assert.rejects(
+			() => tracker.claim(9, "@me"),
+			(error) => isTrackerError(error, 3) && error.message === UPGRADE_MESSAGE,
+			version,
+		);
+		assert.deepEqual(shapes(rec), [["--version"]], version);
+	}
+	const { tracker, rec } = backend({ version: "gh version 2.105.0-pre.1 (2026-01-01)\n" });
+	await tracker.claim(9, "@me");
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
+	]);
 });
 
 test("github: failures: an unauthenticated gh throws exit code 3 with run gh auth login", async () => {
