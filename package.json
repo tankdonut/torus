@@ -104,6 +104,10 @@
 		"re2js": "2.10.0",
 		"@anthropic-ai/sandbox-runtime": {
 			"zod": "^4.6.6"
+		},
+		"@earendil-works/pi-coding-agent": {
+			"cross-spawn": "7.1.2",
+			"minimatch": "11.0.10"
 		}
 	}
 }
