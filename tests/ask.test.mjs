@@ -153,6 +153,55 @@ test("torus_ask: plain select records the chosen label", async () => {
 	assert.deepEqual(ctx.calls.select[0].labels, ["postgres", "sqlite", CUSTOM_LABEL, CHAT_LABEL]);
 });
 
+test("torus_ask: control characters in question strings are flattened, previews keep line breaks", async () => {
+	const { tool } = captureTool();
+	const ctx = fakeCtx({ selectScript: ["adopt all"] });
+	const dirty = {
+		questions: [
+			{
+				question: "Adopt\r the\r defaults\r now?",
+				header: "Adopted\r defaults",
+				options: [
+					{ label: "adopt\r all", description: "keep\r every\r default" },
+					{ label: "flag\r some", description: "name\r the\r revisions" },
+				],
+			},
+		],
+	};
+	const result = await run(tool, dirty, ctx);
+	assert.equal(result.details.mode, "interactive");
+	assert.equal(result.content[0].text, "Adopted defaults: adopt all");
+	const call = ctx.calls.select[0];
+	assert.equal(call.title, "Adopted defaults — Adopt the defaults now?");
+	assert.deepEqual(call.labels, ["adopt all", "flag some", CUSTOM_LABEL, CHAT_LABEL]);
+
+	let preview;
+	const tuiCtx2 = tuiCtx((dialog) => {
+		preview = dialog.states[0].question.options[0].preview;
+		dialog.handleInput("1");
+	});
+	const previewResult = await run(
+		tool,
+		{
+			questions: [
+				{
+					question: "Pick one?",
+					header: "pick",
+					options: [
+						{ label: "a", preview: "line one\r\nline two\ttab\there\u0007bell" },
+						{ label: "b" },
+					],
+				},
+			],
+		},
+		tuiCtx2,
+	);
+	assert.equal(previewResult.details.mode, "interactive");
+	assert.ok(!preview.includes("\r"), "preview must not carry CR");
+	assert.ok(!preview.includes("\u0007"), "preview must not carry control chars");
+	assert.equal(preview, "line one\nline two\ttab\therebell");
+});
+
 test("torus_ask: custom answer is always available without any flag", async () => {
 	const { tool } = captureTool();
 	const ctx = fakeCtx({

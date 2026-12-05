@@ -11,7 +11,9 @@
  * non-TUI contexts fall back to plain select/input dialogs with the same
  * appended rows (multi questions degrade to the decide-yourself fallback) and
  * headless contexts get a decide-yourself fallback. Never offer your own "Other"/
- * "custom"/"discuss" options — the dialog appends them.
+ * "custom"/"discuss" options — the dialog appends them. Model-supplied strings
+ * are sanitized on entry: single-line fields flatten control characters and
+ * whitespace runs to one space; previews keep line breaks and tabs.
  */
 
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -78,19 +80,20 @@ const askTool = defineTool({
 		),
 	}),
 	async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+		const questions = sanitizeQuestions(params.questions);
 		const outcomes: QuestionOutcome[] = [];
 
 		if (ctx.mode === "tui") {
 			const result = await ctx.ui.custom<AskDialogResult>((tui, theme, _keybindings, done) => {
 				// mode switches hand extensions a fresh TUI; dialogs re-patch it
 				installCursorBlink(tui);
-				return new AskDialog(tui, theme, done, { questions: params.questions });
+				return new AskDialog(tui, theme, done, { questions });
 			});
-			outcomes.push(...outcomesFromDialog(params.questions, result));
+			outcomes.push(...outcomesFromDialog(questions, result));
 			return finish(outcomes);
 		}
 
-		for (const item of params.questions) {
+		for (const item of questions) {
 			// ctx.ui.select picks one; multi questions have no non-TUI picker, so they
 			// degrade to the decide-yourself fallback instead of a lossy single pick.
 			if (item.multi || !ctx.hasUI) {
@@ -192,6 +195,39 @@ function outcomesFromDialog(items: AskQuestion[], result: AskDialogResult): Ques
 		}
 		return { unanswered: unanswered(item) };
 	});
+}
+
+/**
+ * Single-line dialog fields (header, label, description, question) render on one
+ * row, so control characters and whitespace runs a model may emit (stray \r
+ * between words is the observed failure) are flattened to single spaces.
+ */
+function sanitizeSingleLine(value: string): string {
+	return value
+		.replace(/[\p{C}\p{Z}]/gu, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/** Previews are multi-line monospace panes: keep line breaks, drop other controls. */
+function sanitizePreview(value: string): string {
+	return value.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
+}
+
+function sanitizeQuestions(questions: AskQuestion[]): AskQuestion[] {
+	return questions.map((item) => ({
+		...item,
+		question: sanitizeSingleLine(item.question),
+		header: sanitizeSingleLine(item.header),
+		options: item.options.map((option) => ({
+			...option,
+			label: sanitizeSingleLine(option.label),
+			...(option.description === undefined
+				? {}
+				: { description: sanitizeSingleLine(option.description) }),
+			...(option.preview === undefined ? {} : { preview: sanitizePreview(option.preview) }),
+		})),
+	}));
 }
 
 function unansweredText(item: AskQuestion, labels: string[]): string {
