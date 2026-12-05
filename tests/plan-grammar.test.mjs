@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 // Sandbox first (the tests/auto.test.mjs convention): extensions/work/index.ts
 // imports extensions/fsutil.ts, which derives TORUS_STATE_DIR and
@@ -17,6 +17,8 @@ process.env["TORUS_HOME"] = HOME;
 const { parsePlan, lintPlan } = await import("../extensions/plangrammar.ts");
 const { parsePlanTasks } = await import("../extensions/work/index.ts");
 
+after(() => rmSync(HOME, { recursive: true, force: true }));
+
 // The shared fixture every tracker test reads. Line numbers are pinned twice
 // on purpose: computed from the file (so the assertions name what they mean)
 // and hardcoded (so a fixture edit that moves rows fails loudly here first).
@@ -29,17 +31,37 @@ function lineOf(text) {
 	return index + 1;
 }
 
-const WAVE_TASK_KEYS = ["Files", "Change", "Acceptance", "QA", "Executor", "Closes"];
+const WAVE_TASK_KEYS = ["Files", "Change", "References", "Acceptance", "QA", "Executor", "Closes"];
+/** Task 3 writes every detail line but Change and Acceptance as a nested bullet, so its keys carry the marker. */
+const BULLETED_TASK_KEYS = [
+	"Change",
+	"Acceptance",
+	"- Files",
+	"- References",
+	"- QA",
+	"- Executor",
+	"- Closes",
+];
 const PROSE = "Reads the fixture, never a live plan.";
 
 test("the fixture parses into its title, sections, two waves, a final wave, and per-task detail", () => {
 	const plan = parsePlan(FIXTURE);
 
 	assert.equal(plan.title, "Tracker fixture");
-	assert.deepEqual([...plan.sections.keys()], ["Destination", "Constraints", "Stopping condition"]);
+	assert.deepEqual(
+		[...plan.sections.keys()],
+		["Destination", "Affected user & ideal state", "Constraints", "Stopping condition", "Waves"],
+	);
 	assert.match(plan.sections.get("Destination") ?? "", /\S/);
+	assert.match(
+		plan.sections.get("Affected user & ideal state") ?? "",
+		/^\| User \| Today \| After \|\n\| --- \| --- \| --- \|\n\| /,
+	);
 	assert.match(plan.sections.get("Constraints") ?? "", /(^|\n)- /);
 	assert.match(plan.sections.get("Stopping condition") ?? "", /eight tasks/);
+	const waves = plan.sections.get("Waves") ?? "";
+	assert.match(waves, /^[^\n]+\n\n### Wave 1 — /);
+	assert.match(waves, /\n### Wave 2 — /);
 
 	assert.deepEqual(
 		plan.waves.map((w) => w.id),
@@ -63,7 +85,7 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 	);
 
 	const finalWaveLine = lineOf("### Final verification wave");
-	assert.equal(finalWaveLine, 65);
+	assert.equal(finalWaveLine, 82);
 	assert.equal(plan.finalWaveLine, finalWaveLine);
 	assert.deepEqual(plan.finalTasks, plan.tasks.slice(5));
 	for (const task of plan.finalTasks) {
@@ -76,7 +98,7 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 	assert.equal(wave2?.id, 2);
 	const task4 = wave2?.tasks[0];
 	const task4Line = lineOf("- [x] 4. Sync checkbox state");
-	assert.equal(task4Line, 47);
+	assert.equal(task4Line, 62);
 	assert.equal(task4?.id, "4");
 	assert.equal(task4?.line, task4Line);
 	assert.equal(task4?.wave, 2);
@@ -102,6 +124,13 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 	assert.deepEqual(Object.keys(task1?.detail ?? {}), WAVE_TASK_KEYS);
 	assert.equal(task1?.detail["Files"], "tests/fixtures/tracker-plan.md");
 	assert.equal(task1?.detail["Executor"], "builder");
+	assert.ok(
+		task1?.detail["Change"]?.endsWith("extensions/plangrammar.ts:103-149."),
+		`task 1 Change: ${task1?.detail["Change"]}`,
+	);
+	assert.deepEqual(Object.keys(task2?.detail ?? {}), WAVE_TASK_KEYS);
+	assert.deepEqual(Object.keys(task3?.detail ?? {}), BULLETED_TASK_KEYS);
+	assert.deepEqual(Object.keys(task4?.detail ?? {}), WAVE_TASK_KEYS);
 	assert.deepEqual(Object.keys(task5?.detail ?? {}), ["blocked by", ...WAVE_TASK_KEYS]);
 
 	// The prose line under each task is detail-block content but never a key.
@@ -119,7 +148,10 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 		task2?.detail["Change"]?.includes("extensions/work/index.ts:28"),
 		`task 2 Change: ${task2?.detail["Change"]}`,
 	);
-	assert.ok(task3?.detail["QA"]?.includes("localhost:3000"), `task 3 QA: ${task3?.detail["QA"]}`);
+	assert.ok(
+		task3?.detail["- QA"]?.includes("localhost:3000"),
+		`task 3 QA: ${task3?.detail["- QA"]}`,
+	);
 
 	assert.deepEqual(lintPlan(FIXTURE), []);
 });
@@ -225,14 +257,14 @@ test("parsePlanTasks keeps its shape over the parser: titles as row text, done c
 	assert.deepEqual(
 		tasks.map((t) => [t.line, t.checked, t.blocked, t.title]),
 		[
-			[20, false, false, "1. Write the shared fixture"],
-			[28, false, false, "2. Parse the plan once"],
-			[36, false, false, "3. Render the tracker"],
-			[47, true, false, "4. Sync checkbox state"],
-			[55, false, true, "5. Surface gap reasons"],
-			[67, false, false, "F1. Plan-compliance review"],
-			[68, false, false, "F2. Stopping-condition QA"],
-			[69, false, false, "F3. Ideal-state fidelity"],
+			[32, false, false, "1. Write the shared fixture"],
+			[41, false, false, "2. Parse the plan once"],
+			[50, false, false, "3. Render the tracker"],
+			[62, true, false, "4. Sync checkbox state"],
+			[71, false, true, "5. Surface gap reasons"],
+			[84, false, false, "F1. Plan-compliance review"],
+			[85, false, false, "F2. Stopping-condition QA"],
+			[86, false, false, "F3. Ideal-state fidelity"],
 		],
 	);
 });
@@ -240,14 +272,14 @@ test("parsePlanTasks keeps its shape over the parser: titles as row text, done c
 test("lint line numbers are exact: a task without Acceptance at its row, a final wave without an F row at its heading", () => {
 	const noAcceptance = FIXTURE.replace("  Acceptance: npm run typecheck exits 0\n", "");
 	const rowLine = noAcceptance.split("\n").indexOf("- [ ] 2. Parse the plan once") + 1;
-	assert.equal(rowLine, 28);
+	assert.equal(rowLine, 41);
 	assert.deepEqual(lintPlan(noAcceptance), [
 		{ line: rowLine, message: "task row has no Acceptance: detail line" },
 	]);
 
 	const noFTasks = FIXTURE_LINES.filter((line) => !/^- \[ \] F\d\. /.test(line)).join("\n");
 	const headingLine = noFTasks.split("\n").indexOf("### Final verification wave") + 1;
-	assert.equal(headingLine, 65);
+	assert.equal(headingLine, 82);
 	assert.deepEqual(lintPlan(noFTasks), [
 		{ line: headingLine, message: "final verification wave has no F-task row" },
 	]);

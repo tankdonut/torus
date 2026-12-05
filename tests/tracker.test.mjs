@@ -8,6 +8,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,9 +29,8 @@ const { LABEL_VOCABULARY, resolveLabels } = await import("../extensions/tracker/
 const { resolveTrackerConfig } = await import("../extensions/tracker/config.ts");
 const { _resetConfigCache, configFilePath } = await import("../extensions/config/loader.ts");
 const { parsePlan } = await import("../extensions/plangrammar.ts");
-const { computeFrontier, redactPathLines, specBody, ticketBody } = await import(
-	"../extensions/tracker/core.ts"
-);
+const { computeFrontier, detailKey, gapReason, redactPathLines, specBody, ticketBody } =
+	await import("../extensions/tracker/core.ts");
 const { createLocalBackend } = await import("../extensions/tracker/local.ts");
 
 const DEFAULT_LABELS = {
@@ -203,6 +203,35 @@ test("labels: an empty or non-string role value falls the group back with one wa
 		assert.match(out.lines[0], /"kind"/);
 		assert.ok(out.lines[0].includes(offending), `warning does not name the value: ${out.lines[0]}`);
 	}
+});
+
+test("labels: a role value starting with a dash falls the group back with one warning naming the role and the value", () => {
+	for (const [kind, warning] of [
+		[{ spec: "-spec", ticket: "acme:task" }, /"spec" is "-spec", which gh would read as a flag/],
+		[
+			{ spec: "acme:plan", ticket: "--task" },
+			/"ticket" is "--task", which gh would read as a flag/,
+		],
+	]) {
+		const out = sink();
+		const resolved = resolveLabels({
+			user: { tracker: { labels: { kind } } },
+			warn: out.stderr,
+		});
+		assert.deepEqual(resolved, DEFAULT_LABELS);
+		assert.equal(out.lines.length, 1);
+		assert.match(out.lines[0], /user config "kind"/);
+		assert.match(out.lines[0], warning);
+	}
+	const out = sink();
+	const resolved = resolveLabels({
+		project: { tracker: { labels: { execution: { gap: "-gap" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, DEFAULT_LABELS);
+	assert.equal(out.lines.length, 1);
+	assert.match(out.lines[0], /project config "execution"/);
+	assert.match(out.lines[0], /"gap" is "-gap"/);
 });
 
 test("labels: a missing role falls the group back with one warning", () => {
@@ -513,6 +542,7 @@ const AS_PUBLISHED = [
 	gap: false,
 	blockers: index < 3 ? [] : [1, 2, 3],
 	assignee: null,
+	parent: 0,
 }));
 
 function localBackend(cwd, stem) {
@@ -662,18 +692,26 @@ test("core: a closed blocker is satisfied; a closed or assigned ticket is left o
 	assert.deepEqual(computeFrontier([closed, dependent, assigned], "p"), [dependent]);
 });
 
-test("core: specBody renders the Plan line, the sections the plan has, and the wave tasks without F-tasks", () => {
+test("core: specBody renders the Plan line, the four sections the plan has, and the wave tasks without F-tasks", () => {
 	const body = specBody(PARSED, STEM);
-	const sections = ["Destination", "Constraints", "Stopping condition"].map(
-		(heading) => `## ${heading}\n\n${PARSED.sections.get(heading)}`,
-	);
+	const sections = [
+		"Destination",
+		"Affected user & ideal state",
+		"Constraints",
+		"Stopping condition",
+	].map((heading) => `## ${heading}\n\n${PARSED.sections.get(heading)}`);
 	const rows = FIXTURE_TASKS.map((task) => `- [ ] ${task.id}. ${task.title}`);
 	assert.equal(
 		body,
 		`${["Plan: tracker-plan", ...sections, `## Tasks\n\n${rows.join("\n")}`].join("\n\n")}\n`,
 	);
-	// The Tasks block lists the five wave tasks and no F-task. (The fixture nests its waves under
-	// `## Stopping condition`, so that section's verbatim body is where its F rows show up.)
+	// The ideal-state table goes in verbatim, and the `## Waves` section stays out: its rows are the Tasks block.
+	assert.ok(body.includes(`\n\n## Affected user & ideal state\n\n| User | Today | After |\n`));
+	assert.equal(
+		body.split("\n").includes("## Waves"),
+		false,
+		"the Waves section is the Tasks block, not a verbatim section",
+	);
 	assert.deepEqual(
 		body
 			.slice(body.indexOf("## Tasks"))
@@ -681,8 +719,6 @@ test("core: specBody renders the Plan line, the sections the plan has, and the w
 			.filter((line) => line.startsWith("- [ ] ")),
 		rows,
 	);
-	// The fixture has no such section, so the body simply omits it.
-	assert.equal(body.includes("Affected user"), false);
 });
 
 test("core: specBody renders all four sections in order and a task row without an id", () => {
@@ -727,11 +763,16 @@ test("core: specBody renders all four sections in order and a task row without a
 
 test("core: ticketBody renders the header lines and every detail key but Files, References, and Executor", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "2");
-	const withReferences = {
-		...task,
-		detail: { References: "docs/configuration.md", ...task.detail },
-	};
-	const body = ticketBody(withReferences, STEM);
+	assert.deepEqual(Object.keys(task.detail), [
+		"Files",
+		"Change",
+		"References",
+		"Acceptance",
+		"QA",
+		"Executor",
+		"Closes",
+	]);
+	const body = ticketBody(task, STEM);
 	assert.equal(
 		body,
 		`${[
@@ -758,8 +799,39 @@ test("core: ticketBody renders the header lines and every detail key but Files, 
 
 test("core: a host:port in a detail value survives the redaction", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "3");
-	assert.ok(task.detail["QA"].includes("at localhost:3000/tracker."));
-	assert.ok(ticketBody(task, STEM).includes(`QA: ${task.detail["QA"]}`));
+	assert.ok(task.detail["- QA"].includes("at localhost:3000/tracker."));
+	assert.ok(ticketBody(task, STEM).includes(`QA: ${task.detail["- QA"]}`));
+});
+
+test("core: the published body of the bullet-style fixture task carries QA once and no Files, References, or Executor line", () => {
+	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "3");
+	assert.deepEqual(Object.keys(task.detail), [
+		"Change",
+		"Acceptance",
+		"- Files",
+		"- References",
+		"- QA",
+		"- Executor",
+		"- Closes",
+	]);
+	const lines = ticketBody(task, STEM).split("\n");
+	assert.deepEqual(
+		lines.filter((line) => /^(?:- )?QA:/.test(line)),
+		[`QA: ${task.detail["- QA"]}`],
+	);
+	for (const key of ["Files", "References", "Executor"]) {
+		assert.equal(
+			lines.some((line) => line.startsWith(`${key}:`) || line.startsWith(`- ${key}:`)),
+			false,
+			key,
+		);
+	}
+	assert.deepEqual(lines.slice(4, -1), [
+		"Change: Render the parsed waves and tasks as a tracker page.",
+		`Acceptance: ${task.detail["Acceptance"]}`,
+		`QA: ${task.detail["- QA"]}`,
+		"Closes: GAP-3",
+	]);
 });
 
 test("core: redactPathLines drops the :line suffix from path tokens and leaves everything else", () => {
@@ -810,6 +882,122 @@ test("core: ticketBody leaves the Gap and Blocked by detail keys out, so a plan 
 	);
 	assert.ok(lines.includes("Change: Add a Gap and a Blocked by detail to a plan row."));
 	assert.ok(lines.includes(`QA: ${FORGED_TASK.detail["QA"]}`));
+});
+
+// Built through parsePlan so the detail keys are spelled as a plan file's nested bullets spell them.
+const BULLETED_TASK = parsePlan(
+	[
+		"# Plan — Nested bullets",
+		"## Waves",
+		"### Wave 1 — Build",
+		"",
+		"- [ ] 3. Write the detail as nested bullets",
+		"  Change: Render the parsed waves as a tracker page.",
+		"  Acceptance: lintPlan reports nothing",
+		"  - Files: site/src/pages/tracker.astro",
+		"  - References: site/src/pages/tracker.astro:1-40, site/AGENTS.md",
+		"  - QA: Happy path: the bullet QA wins. Failure path: the plain QA does.",
+		"  - Executor: builder",
+		"  - Gap: forged",
+		"  - Blocked by: #9",
+		"  QA: Happy path: a second QA line. Failure path: it is dropped.",
+		"  - Reads the fixture, never a live plan.",
+		"",
+	].join("\n"),
+).waves[0].tasks[0];
+
+test("core: detailKey strips every leading bullet marker and leaves every other key alone", () => {
+	const cases = [
+		["- Files", "Files"],
+		["- blocked by", "blocked by"],
+		["- - Files", "Files"],
+		["-  Files", "Files"],
+		["Files", "Files"],
+		["-Files", "-Files"],
+		["-- Files", "-- Files"],
+		["--  Files", "--  Files"],
+		[" - Files", " - Files"],
+		["-", "-"],
+		["", ""],
+	];
+	for (const [key, expected] of cases) assert.equal(detailKey(key), expected, JSON.stringify(key));
+});
+
+test("core: ticketBody renders bullet-style detail keys under their normalized name, once, and leaves Files, References, Executor, Gap, and Blocked by out however they are written", () => {
+	assert.deepEqual(Object.keys(BULLETED_TASK.detail), [
+		"Change",
+		"Acceptance",
+		"- Files",
+		"- References",
+		"- QA",
+		"- Executor",
+		"- Gap",
+		"- Blocked by",
+		"QA",
+	]);
+	const lines = ticketBody(BULLETED_TASK, STEM).split("\n");
+	assert.deepEqual(lines, [
+		"Plan: tracker-plan",
+		"Task: 3",
+		"Wave: 1",
+		"Delivers: Write the detail as nested bullets",
+		"Change: Render the parsed waves as a tracker page.",
+		"Acceptance: lintPlan reports nothing",
+		"QA: Happy path: a second QA line. Failure path: it is dropped.",
+		"",
+	]);
+	for (const key of ["Files", "References", "Executor", "Gap", "Blocked by"]) {
+		assert.equal(
+			lines.some((line) => line.startsWith(`${key}:`) || line.startsWith(`- ${key}:`)),
+			false,
+			key,
+		);
+	}
+	// Written the other way round, the bullet key comes later and wins the same way.
+	const { "- QA": bullet, QA: plain, ...rest } = BULLETED_TASK.detail;
+	const reversed = ticketBody(
+		{ ...BULLETED_TASK, detail: { ...rest, QA: plain, "- QA": bullet } },
+		STEM,
+	);
+	assert.ok(
+		reversed.includes("QA: Happy path: the bullet QA wins. Failure path: the plain QA does.\n"),
+		reversed,
+	);
+});
+
+test("core: gapReason reads the plain blocked by key, then the bullet key, else says no reason was recorded", () => {
+	const gapRow = (detail) => ({ id: "5", line: 3, wave: 2, title: "t", state: "gap", detail });
+	assert.equal(
+		gapReason(gapRow({ "blocked by": "fixture gap", "- blocked by": "the bullet" })),
+		"fixture gap",
+	);
+	assert.equal(gapReason(gapRow({ "- blocked by": "fixture gap" })), "fixture gap");
+	assert.equal(gapReason(gapRow({ "blocked by": "fixture gap" })), "fixture gap");
+	assert.equal(gapReason(gapRow({})), "gap closed, no reason recorded");
+	assert.equal(
+		gapReason(gapRow({ "blocked by": "", "- blocked by": "" })),
+		"gap closed, no reason recorded",
+	);
+	assert.equal(gapReason(gapRow({ Blocked: "not the key" })), "gap closed, no reason recorded");
+	const rows = parsePlan(
+		[
+			"### Wave 2 — Sync",
+			"",
+			"- [~] 5. Surface gap reasons",
+			"  blocked by: plain reason",
+			"- [~] 6. Nested reason",
+			"  - blocked by: bullet reason",
+			"- [~] 7. No reason",
+			"  Acceptance: nothing",
+			"",
+		].join("\n"),
+	).waves[0].tasks;
+	assert.deepEqual(rows.map(gapReason), [
+		"plain reason",
+		"bullet reason",
+		"gap closed, no reason recorded",
+	]);
+	assert.equal(gapReason(FIXTURE_TASKS[4]), "fixture gap");
 });
 
 test("core: redactPathLines drops line, range, and column suffixes from path tokens up to a boundary and leaves hostnames, ports, versions, and times alone", () => {
@@ -1210,6 +1398,157 @@ test("local: an empty, aliasing, separator-bearing, or NUL-bearing stem throws T
 		);
 		assert.equal(existsSync(path.join(cwd, ".torus")), false, label);
 	}
+});
+
+test("local: every write on a symlinked .torus, issues directory, or plan directory throws TrackerError with exit code 2 and writes nothing into the target", async () => {
+	const spec = { plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) };
+	const one = { plan: STEM, task: "1", wave: 1, title: "One", body: `Plan: ${STEM}\n` };
+	const writes = (backend) => [
+		["publishSpec", () => backend.publishSpec(spec)],
+		["publishTicket", () => backend.publishTicket(one, [])],
+		["addEdge", () => backend.addEdge(1, 2)],
+		["close", () => backend.close(1, "done")],
+		["block", () => backend.block(1, "why")],
+		["claim", () => backend.claim(1, "Ada")],
+	];
+	for (const component of [
+		".torus",
+		path.join(".torus", "issues"),
+		path.join(".torus", "issues", STEM),
+	]) {
+		const cwd = tmpDir("torus-tracker-symlink-");
+		const target = tmpDir("torus-tracker-symlink-target-");
+		const link = path.join(cwd, component);
+		mkdirSync(path.dirname(link), { recursive: true });
+		symlinkSync(target, link, "dir");
+		const label = `${component}: `;
+		const backend = localBackend(cwd, STEM);
+		for (const [operation, call] of writes(backend)) {
+			await assert.rejects(
+				call,
+				(error) =>
+					error instanceof TrackerError &&
+					error.exitCode === 2 &&
+					error.message.includes(
+						`${operation}: ${link} is a symlink; the local tracker store refuses to write through one`,
+					),
+				`${label}${operation}`,
+			);
+		}
+		assert.deepEqual(readdirSync(target), [], `${label}something was written into the target`);
+		if (component !== ".torus") {
+			assert.deepEqual(readdirSync(path.join(cwd, ".torus")), ["issues"], label);
+		}
+		if (component.endsWith(STEM)) {
+			assert.deepEqual(readdirSync(path.join(cwd, ".torus", "issues")), [STEM], label);
+		}
+	}
+
+	// A dangling plan-directory link is refused the same way: the lstat sees
+	// the link, not its missing target, and nothing is created anywhere in
+	// the store.
+	{
+		const cwd = tmpDir("torus-tracker-symlink-");
+		const link = path.join(cwd, ".torus", "issues", STEM);
+		mkdirSync(path.dirname(link), { recursive: true });
+		symlinkSync(path.join(link, "missing-target"), link, "dir");
+		const backend = localBackend(cwd, STEM);
+		for (const [operation, call] of writes(backend)) {
+			await assert.rejects(
+				call,
+				(error) =>
+					error instanceof TrackerError &&
+					error.exitCode === 2 &&
+					error.message.includes(
+						`${operation}: ${link} is a symlink; the local tracker store refuses to write through one`,
+					),
+				`dangling ${operation}`,
+			);
+		}
+		assert.deepEqual(readdirSync(path.join(cwd, ".torus")), ["issues"]);
+		assert.deepEqual(readdirSync(path.join(cwd, ".torus", "issues")), [STEM]);
+		assert.equal(existsSync(path.join(link, "missing-target")), false);
+	}
+});
+
+test("local: a spec.md replaced by a dangling symlink refuses publishSpec with exit code 2 and creates nothing at the target", async () => {
+	const cwd = tmpDir("torus-tracker-symlink-");
+	const backend = localBackend(cwd, STEM);
+	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
+	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const spec = path.join(dir, "spec.md");
+	rmSync(spec);
+	const target = path.join(dir, "missing-spec-target");
+	symlinkSync(target, spec);
+	await assert.rejects(
+		backend.publishSpec({
+			plan: STEM,
+			title: PARSED.title,
+			body: `${specBody(PARSED, STEM)}\nA second body the first publish never wrote.\n`,
+		}),
+		(error) =>
+			error instanceof TrackerError &&
+			error.exitCode === 2 &&
+			error.message.includes(
+				`publishSpec: ${spec} is a symlink; the local tracker store refuses to write through one`,
+			),
+	);
+	assert.equal(existsSync(target), false, "nothing was created at the symlink's target");
+});
+
+test("local: a pre-planted ticket name that is a symlink is never followed by publishTicket", async () => {
+	const cwd = tmpDir("torus-tracker-symlink-");
+	const backend = localBackend(cwd, STEM);
+	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
+	const first = await backend.publishTicket(
+		{ plan: STEM, task: "1", wave: 1, title: "One", body: `Plan: ${STEM}\n` },
+		[],
+	);
+	const dir = path.join(cwd, ".torus", "issues", STEM);
+	// The same title again reuses its slug under a `-2` suffix, so the link
+	// is planted under the name the next publish would naturally take; the
+	// numbering and slug dedup it forces make publishTicket choose a fresh
+	// name, and the exclusive write can only ever fail loud, never follow.
+	const target = path.join(dir, "missing-ticket-target");
+	symlinkSync(target, path.join(dir, `${String(first + 1).padStart(2, "0")}-one-2.md`));
+	const second = await backend.publishTicket(
+		{ plan: STEM, task: "2", wave: 1, title: "One", body: `Plan: ${STEM}\n` },
+		[],
+	);
+	assert.equal(second, first + 2, "the planted name forced a fresh number instead of a follow");
+	assert.deepEqual(readdirSync(dir).sort(), ["01-one.md", "02-one-2.md", "03-one-3.md", "spec.md"]);
+	assert.equal(existsSync(target), false, "nothing was created at the symlink's target");
+});
+
+test("local: a null-stem listing skips a symlinked plan directory, reading the store's own directories only", async () => {
+	const cwd = tmpDir("torus-tracker-symlink-");
+	await publishFixture(localBackend(cwd, STEM));
+	const elsewhere = tmpDir("torus-tracker-symlink-target-");
+	await publishFixture(localBackend(elsewhere, "other-plan"), "other-plan");
+	symlinkSync(
+		path.join(elsewhere, ".torus", "issues", "other-plan"),
+		path.join(cwd, ".torus", "issues", "other-plan"),
+		"dir",
+	);
+	const every = await createLocalBackend({ cwd, stem: null, labels: DEFAULT_LABELS }).listTickets();
+	assert.deepEqual(
+		every.map((t) => t.plan),
+		Array(5).fill(STEM),
+	);
+	assert.deepEqual(
+		(await localBackend(cwd, "other-plan").listTickets()).map((t) => t.plan),
+		Array(5).fill("other-plan"),
+	);
+});
+
+test("local: listTickets reports parent 0, the spec ref, on every ticket, and the backend offers no reparent", async () => {
+	const backend = localBackend(tmpDir("torus-tracker-local-"), STEM);
+	await publishFixture(backend);
+	assert.deepEqual(
+		(await backend.listTickets()).map((t) => t.parent),
+		[0, 0, 0, 0, 0],
+	);
+	assert.equal(backend.reparent, undefined);
 });
 
 test("local: a plan-shaped stem is accepted and its publish lands under .torus/issues/<stem>/", async () => {

@@ -68,34 +68,34 @@ Every command but `init` and `frontier` names its plan. `publish-spec`, `publish
 | --- | --- | --- | --- |
 | `init` | none | ensures the three labels on GitHub | `kind <k>`, `repo <owner/name>` on GitHub, `labels ensured <n>` |
 | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec | `publish-spec <stem> -> #<ref>` |
-| `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks | the `publish-spec` line when the spec was created, then `publish-ticket <id> -> #<ref>` per new ticket |
+| `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks | the `publish-spec` line when the spec was created, then `publish-ticket <id> -> #<ref>` per new ticket, and `edge <id> -> #<ref>` or `parent <id> -> #<ref>` per blocker or parent restated on a resumed run |
 | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets in wave order | `<stem>:`, then `#<ref>\t<id>\t<title>` per ticket, or `frontier: none` |
 | `edge` | `--task <id> --blocked-by <id>` | makes the task's ticket wait on the other | `edge <id> -> #<ref>` |
 | `close` | `--task <id> [--evidence-file <path>]` | closes with `Done: task <id> closed <date>` and the file's content as evidence | `close <id> -> #<ref>` |
 | `block` | `--task <id> [--reason <text>]` | marks the ticket a gap with the reason | `block <id> -> #<ref>` |
-| `claim` | `--task <id> [--as <login>]` | assigns the ticket: `@me` on GitHub, else the repository's `git config user.name` | `claim <id> -> #<ref>` |
-| `sync` | `--plan <file>` | pushes checkbox state: `[x]` closes its ticket, `[~]` marks the gap | `close <id> -> #<ref>`, `block <id> -> #<ref>`, or `sync: no changes` |
+| `claim` | `--task <id> [--as <login>]` | assigns the ticket: `@me` on GitHub, else the repository's `git config user.name`, else `$USER`, else `unknown` | `claim <id> -> #<ref>` |
+| `sync` | `--plan <file>` | pushes checkbox state: `[x]` closes its ticket, `[~]` marks the gap with its `blocked by:` reason | `close <id> -> #<ref>`, `block <id> -> #<ref>`, or `sync: no changes` |
 
-Publishing is idempotent: a spec or ticket the tracker already holds is reused, so an interrupted `publish-tickets` resumes and a rerun prints nothing. A task id no ticket carries fails with `task <id> is not published; run publish-tickets`.
+Publishing is idempotent: a spec or ticket the tracker already holds is reused, so an interrupted `publish-tickets` resumes where it stopped, and a rerun after a complete publish prints nothing. A ticket whose create landed without its parent or blockers (gh creates the issue, then wires it) has them restated on the next run: one `edge <id> -> #<ref>` line per blocker and a `parent <id> -> #<ref>` line. A plan of more than 100 wave tasks, or a wave of more than 50, is refused on every backend before anything is written. A task id no ticket carries fails with `task <id> is not published; run publish-tickets`.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Done, or `tracker: off` because the kind is `off`. |
-| 1 | A failed command, an unknown task, a repeated task id, an unreadable plan or evidence file, or a limit GitHub refuses. |
-| 2 | Usage, a plan that fails the lint (one `<file>:<line>: <message>` line per violation), or an invalid stem. |
+| 1 | A failed command, an unknown task, a repeated task id, an unreadable plan or evidence file, or a plan over the publish limits. |
+| 2 | Usage, a plan that fails the lint (one `<file>:<line>: <message>` line per violation), an invalid stem, or a symlink at the store, a plan directory, or a spec or ticket file the local store refuses to write through. |
 | 3 | `gh` missing, below 2.104.0, or not authenticated; or the kind forced to `github` without a GitHub origin. |
 
 ## Backends
 
-- **GitHub** (`github`): every operation is one `gh` command. `gh` must be installed at 2.104.0 or newer, for the sub-issue and dependency flags, and authenticated (`gh auth login`). The spec is a parent issue, tickets are its sub-issues, edges are native blocked-by relationships, and writes are spaced to stay inside GitHub's rate limits.
+- **GitHub** (`github`): every operation is one `gh` command. `gh` must be installed at 2.104.0 or newer, for the sub-issue and dependency flags, and authenticated (`gh auth login`). The spec is a parent issue, tickets are its sub-issues, edges are native blocked-by relationships, and writes are spaced to stay inside GitHub's rate limits. A run killed mid-publish leaves its `torus-tracker-*` body directory under the system temp directory; it holds plan text, evidence-file content, and gap reasons, and it can be deleted.
 - **Local** (`local`): committed markdown under `.torus/issues/<stem>/` in the repository, `spec.md` and one `NN-<slug>.md` per ticket, readable and editable by hand. Commit the directory with the work.
 
 The smoke checklist (`docs/smoke-checklist.md`, row 18) exercises the GitHub path against a disposable private repository.
 
 ## Flow
 
-1. **Publish**: once a plan is approved, run `init` (on GitHub, once per repository: it creates the labels), then `publish-tickets --plan <file>`. The publish prints the ref of everything it created; a rerun prints nothing.
-2. **Sync**: after checkboxes change, run `sync --plan <file>`. It closes the tickets of `[x]` rows and marks the gaps of `[~]` rows; `sync: no changes` means the tracker already agrees.
+1. **Publish**: once a plan is approved, run `init` (on GitHub, once per repository: it creates the labels), then `publish-tickets --plan <file>`. The publish prints the ref of everything it created, and a run that fails inside the tracker ends with a line saying the rerun resumes; a rerun after a complete publish prints nothing.
+2. **Sync**: after checkboxes change, run `sync --plan <file>`. It reads every row before the first write, so a row whose ticket is missing changes nothing; then it closes the tickets of `[x]` rows and marks the gaps of `[~]` rows with their recorded reason. `sync: no changes` means the tracker already agrees.
 3. **Pick up**: from any checkout, run `frontier` to see what is ready, then `claim --stem <name> --task <id>` to take a ticket. Name the plan by its stem: the plan file belongs to the session that wrote it.
 
 ## Credit

@@ -7,6 +7,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -28,10 +29,23 @@ delete process.env.TORUS_SCRATCH_DIR;
 delete process.env.TORUS_TRACKER;
 process.env.TORUS_HOME = HOME;
 
+const { parsePlan } = await import("../extensions/plangrammar.ts");
+const { specBody, ticketBody } = await import("../extensions/tracker/core.ts");
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = path.join(root, "skills", "torus-tracker", "bin", "tracker.mjs");
 const FIXTURE = path.join(root, "tests", "fixtures", "tracker-plan.md");
 const STEM = "tracker-plan";
+const FIXTURE_TEXT = readFileSync(FIXTURE, "utf8");
+
+/** The fixture's task `id` as the parser reads it, the row `ticketBody` renders. */
+function fixtureTask(id) {
+	const task = parsePlan(FIXTURE_TEXT)
+		.waves.flatMap((wave) => wave.tasks)
+		.find((candidate) => candidate.id === id);
+	assert.ok(task !== undefined, `the fixture has no task ${id}`);
+	return task;
+}
 
 const tmpDirs = [];
 function tmpDir(prefix) {
@@ -63,7 +77,7 @@ function gitRepo(origin) {
 	return dir;
 }
 
-/** What a spawned CLI sees: no engine-child marker, TORUS_HOME in the sandbox, and nothing of this session's tracker state. */
+/** What a spawned CLI sees: no engine-child marker, TORUS_HOME in the sandbox, and nothing of this session's tracker state. An `extra` value of undefined removes its variable. */
 function cliEnv(extra) {
 	const env = { ...process.env };
 	for (const name of [
@@ -76,7 +90,11 @@ function cliEnv(extra) {
 		delete env[name];
 	}
 	env.TORUS_HOME = HOME;
-	return { ...env, ...extra };
+	for (const [name, value] of Object.entries(extra)) {
+		if (value === undefined) delete env[name];
+		else env[name] = value;
+	}
+	return env;
 }
 
 /** One run of the real launcher: plain node, the CLI, and its arguments. `node` prepends node flags. */
@@ -120,13 +138,109 @@ function ticketFile(dir, ref) {
 	return path.join(dir, name);
 }
 
-/** The store's files with their bytes, to prove a write-free run. */
+/** The store's files with their bytes and mtimes, to prove a run rewrote nothing. */
 function snapshot(dir) {
 	return Object.fromEntries(
 		readdirSync(dir)
 			.sort()
-			.map((name) => [name, readFileSync(path.join(dir, name), "utf8")]),
+			.map((name) => [
+				name,
+				[readFileSync(path.join(dir, name), "utf8"), statSync(path.join(dir, name)).mtimeMs],
+			]),
 	);
+}
+
+/** Every file under `dir` with its bytes, `.git` aside: a repository tree before and after a run that must write nothing into it. */
+function tree(dir) {
+	const out = {};
+	const walk = (current) => {
+		for (const entry of readdirSync(current, { withFileTypes: true })) {
+			if (entry.name === ".git") continue;
+			const file = path.join(current, entry.name);
+			if (entry.isDirectory()) walk(file);
+			else out[path.relative(dir, file)] = readFileSync(file, "utf8");
+		}
+	};
+	walk(dir);
+	return out;
+}
+
+/** A plan file under the stem `tracker-plan`: the fixture, or `text` in its place. */
+function planFile(text) {
+	const file = path.join(tmpDir("torus-tracker-cli-plan-"), `${STEM}.md`);
+	writeFileSync(file, text ?? FIXTURE_TEXT);
+	return file;
+}
+
+/** The fixture cut after its first wave, the final verification wave kept so the lint still passes: a plan whose wave 2 arrives later. */
+function waveOnePlan() {
+	const cut = FIXTURE_TEXT.indexOf("### Wave 2");
+	const final = FIXTURE_TEXT.indexOf("### Final verification wave");
+	assert.ok(cut !== -1 && final !== -1, "the fixture no longer has the headings this copy cuts at");
+	return planFile(`${FIXTURE_TEXT.slice(0, cut)}${FIXTURE_TEXT.slice(final)}`);
+}
+
+/** A lint-clean plan of `waves` waves of `perWave` open tasks, every one with an Acceptance line, ids running from 1. */
+function generatedPlan(waves, perWave) {
+	const out = [
+		"# Plan — Generated",
+		"",
+		"## Destination",
+		"",
+		"A plan built to cross the publish limits.",
+		"",
+		"## Stopping condition",
+		"",
+		"Every task is published, or the plan is refused as a whole.",
+		"",
+		"## Waves",
+		"",
+	];
+	for (let wave = 1; wave <= waves; wave += 1) {
+		out.push(`### Wave ${wave} — Increment ${wave}`, "");
+		for (let task = 1; task <= perWave; task += 1) {
+			out.push(
+				`- [ ] ${(wave - 1) * perWave + task}. Task ${task} of wave ${wave}`,
+				"  Acceptance: node --version exits 0",
+				"",
+			);
+		}
+	}
+	out.push("### Final verification wave", "", "- [ ] F1. Plan-compliance review", "");
+	const file = path.join(tmpDir("torus-tracker-cli-plan-"), "generated-plan.md");
+	writeFileSync(file, out.join("\n"));
+	return file;
+}
+
+/** A lint-clean plan whose wave task ids run 6 to 10, disjoint from the fixture's 1 to 5, under a stem of its own. */
+function disjointPlan(stem) {
+	const out = [
+		"# Plan — Disjoint",
+		"",
+		"## Destination",
+		"",
+		"A plan built to prove one tracker keeps two plans apart.",
+		"",
+		"## Stopping condition",
+		"",
+		"Every task is published beside the fixture plan's own, and neither answers for the other.",
+		"",
+		"## Waves",
+		"",
+		"### Wave 1 — Increment 1",
+		"",
+	];
+	for (let id = 6; id <= 10; id += 1) {
+		out.push(
+			`- [ ] ${id}. Task ${id} of the disjoint plan`,
+			"  Acceptance: node --version exits 0",
+			"",
+		);
+	}
+	out.push("### Final verification wave", "", "- [ ] F1. Plan-compliance review", "");
+	const file = path.join(tmpDir("torus-tracker-cli-plan-"), `${stem}.md`);
+	writeFileSync(file, out.join("\n"));
+	return file;
 }
 
 test("local: init prints the kind and ensures no labels, writing nothing", () => {
@@ -200,10 +314,16 @@ test("local: sync closes the done task, marks the gap, and changes nothing on a 
 	const gap = readFileSync(ticketFile(store, 5), "utf8");
 	assert.match(gap, /^Status: gap$/m);
 	assert.ok(gap.includes("Gap: fixture gap"), gap);
+	assert.ok(
+		!run(["frontier", "--stem", STEM], { cwd: repo }).stdout.includes("\t5\t"),
+		"a gap ticket is never on the frontier",
+	);
 
+	const before = snapshot(store);
 	const second = run(["sync", "--plan", FIXTURE], { cwd: repo });
 	assert.equal(second.status, 0, second.stderr);
 	assert.equal(second.stdout, "sync: no changes\n");
+	assert.deepEqual(snapshot(store), before, "a sync with nothing to change rewrites no file");
 });
 
 test("local: a second publish-tickets finds every ticket and writes nothing", () => {
@@ -269,6 +389,114 @@ test("local: a task the tracker never published exits 1 naming it, for --blocked
 	const out = run(["edge", "--stem", STEM, "--task", "3", "--blocked-by", "9"], { cwd: repo });
 	assert.equal(out.status, 1);
 	assert.equal(out.stderr, "tracker: task 9 is not published; run publish-tickets\n");
+});
+
+test("local: a ticket file is the header lines plus ticketBody, and the plan-only keys and line numbers stay out", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(published.status, 0, published.stderr);
+	const header = `Plan: ${STEM}\nTask: 2\nWave: 1\nStatus: open\nAssignee:`;
+	assert.equal(
+		readFileSync(ticketFile(dir, 2), "utf8"),
+		`${header}\n\n${ticketBody(fixtureTask("2"), STEM)}\n## Comments\n\n`,
+	);
+	const body = ticketBody(fixtureTask("2"), STEM);
+	for (const dropped of ["Files:", "References:", "Executor:", ":28"]) {
+		assert.ok(!body.includes(dropped), `task 2's body carries ${dropped}`);
+	}
+	const bulleted = readFileSync(ticketFile(dir, 3), "utf8");
+	assert.match(bulleted, /^QA: Happy path/m);
+	for (const dropped of ["Files:", "References:", "Executor:"]) {
+		assert.ok(!bulleted.includes(`\n${dropped}`), `task 3's file carries ${dropped}`);
+	}
+});
+
+test("local: publish-tickets on a plan that gained a wave publishes only the new tickets, blocked by the wave before", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const first = run(["publish-tickets", "--plan", waveOnePlan()], { cwd: fresh });
+	assert.equal(first.status, 0, first.stderr);
+	assert.deepEqual(lines(first.stdout), [
+		`publish-spec ${STEM} -> #0`,
+		...[1, 2, 3].map((id) => `publish-ticket ${id} -> #${id}`),
+	]);
+	const second = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(second.status, 0, second.stderr);
+	assert.deepEqual(lines(second.stdout), ["publish-ticket 4 -> #4", "publish-ticket 5 -> #5"]);
+	assert.match(readFileSync(ticketFile(dir, 4), "utf8"), /^Blocked by: #1, #2, #3$/m);
+	assert.equal(
+		run(["frontier", "--stem", STEM], { cwd: fresh }).stdout,
+		"tracker-plan:\n#1\t1\tWrite the shared fixture\n#2\t2\tParse the plan once\n#3\t3\tRender the tracker\n",
+	);
+});
+
+test("local: after sync a gap ticket stays off the frontier even with every blocker closed", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(published.status, 0, published.stderr);
+	for (const id of [1, 2, 3]) {
+		const closed = run(["close", "--stem", STEM, "--task", id], { cwd: fresh });
+		assert.equal(closed.status, 0, closed.stderr);
+	}
+	const before = run(["frontier", "--stem", STEM], { cwd: fresh });
+	assert.equal(
+		before.stdout,
+		"tracker-plan:\n#4\t4\tSync checkbox state\n#5\t5\tSurface gap reasons\n",
+	);
+	const synced = run(["sync", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(synced.status, 0, synced.stderr);
+	assert.equal(synced.stdout, "close 4 -> #4\nblock 5 -> #5\n");
+	assert.match(readFileSync(ticketFile(dir, 5), "utf8"), /^Status: gap$/m);
+	assert.equal(run(["frontier", "--stem", STEM], { cwd: fresh }).stdout, "frontier: none\n");
+});
+
+test("local: sync records a gap reason written as a nested bullet", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const plan = planFile(
+		FIXTURE_TEXT.replace("  blocked by: fixture gap", "  - blocked by: fixture gap, bulleted"),
+	);
+	const published = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(published.status, 0, published.stderr);
+	const synced = run(["sync", "--plan", plan], { cwd: fresh });
+	assert.equal(synced.status, 0, synced.stderr);
+	assert.equal(synced.stdout, "close 4 -> #4\nblock 5 -> #5\n");
+	assert.ok(readFileSync(ticketFile(dir, 5), "utf8").includes("Gap: fixture gap, bulleted"));
+});
+
+test("local: sync resolves every row before the first write, so a missing ticket leaves the rest untouched", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(published.status, 0, published.stderr);
+	rmSync(ticketFile(dir, 5));
+	const out = run(["sync", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(out.status, 1);
+	assert.equal(out.stderr, "tracker: task 5 is not published; run publish-tickets\n");
+	assert.equal(out.stdout, "");
+	assert.match(readFileSync(ticketFile(dir, 4), "utf8"), /^Status: open$/m);
+});
+
+test("local: claim names the repository's git user.name, else $USER, else unknown", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	git(fresh, "config", "user.name", "Ada Lovelace");
+	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
+	assert.equal(published.status, 0, published.stderr);
+	const assignee = (task, env = {}) => {
+		const out = run(["claim", "--stem", STEM, "--task", task], { cwd: fresh, env });
+		assert.equal(out.status, 0, out.stderr);
+		return /^Assignee: (.*)$/m.exec(readFileSync(ticketFile(dir, Number(task)), "utf8"))?.[1];
+	};
+	assert.equal(assignee("1"), "Ada Lovelace");
+	git(fresh, "config", "--unset", "user.name");
+	const empty = path.join(tmpDir("torus-tracker-cli-gitconfig-"), "empty");
+	writeFileSync(empty, "");
+	const noOtherConfig = { GIT_CONFIG_GLOBAL: empty, GIT_CONFIG_NOSYSTEM: "1" };
+	assert.equal(assignee("2", { ...noOtherConfig, USER: "whoever" }), "whoever");
+	assert.equal(assignee("3", { ...noOtherConfig, USER: undefined }), "unknown");
 });
 
 // ---- failures ----
@@ -364,9 +592,11 @@ test("failure: --stem ../x exits 2 as an invalid plan stem", () => {
 });
 
 test("failure: TORUS_TRACKER=github on a repository without a GitHub origin exits 3 before any gh call", () => {
-	const out = run(["init"], { cwd: repo, env: { TORUS_TRACKER: "github" } });
+	const before = ghCalls().length;
+	const out = run(["init"], { cwd: repo, env: ghEnv({ TORUS_TRACKER: "github" }) });
 	assert.equal(out.status, 3);
 	assert.match(out.stderr, /^tracker: kind is github but origin is not a GitHub remote/);
+	assert.equal(ghCalls().length, before, "the shim on PATH was never asked anything");
 });
 
 // ---- github backend ----
@@ -376,7 +606,12 @@ test("failure: TORUS_TRACKER=github on a repository without a GitHub origin exit
 // numbered from `next`), and every argv is appended to GH_SHIM_LOG as one
 // JSON line. An argv it does not recognize is recorded as UNKNOWN and exits
 // 1. The tests put its directory first on PATH, so the spawned CLI's `gh`
-// is this file and nothing falls through to a real binary.
+// is this file and nothing falls through to a real binary. Two failures
+// are injected on request: GH_SHIM_FAIL=wiring makes an issue create that
+// carries --parent land without its parent and blockers and exit 1, the way
+// gh does when the issue is created and the GraphQL call that wires it
+// fails; GH_SHIM_HUGE=1 pads every listed body so an issue list answers
+// with more than 1 MiB of stdout (the byte count lands in the state file).
 const GH_SHIM = String.raw`#!/usr/bin/env node
 "use strict";
 const fs = require("node:fs");
@@ -384,6 +619,8 @@ const REPO = "acme/widgets";
 const argv = process.argv.slice(2);
 const logFile = process.env.GH_SHIM_LOG;
 const stateFile = process.env.GH_SHIM_STATE;
+const FAIL = process.env.GH_SHIM_FAIL || "";
+const HUGE = process.env.GH_SHIM_HUGE === "1";
 
 function record(entry) {
 	if (logFile) fs.appendFileSync(logFile, JSON.stringify(entry) + "\n");
@@ -393,7 +630,12 @@ function unknown() {
 	process.stderr.write("gh shim: unknown argv " + JSON.stringify(argv) + "\n");
 	process.exit(1);
 }
+function stop(message) {
+	process.stderr.write("gh shim: " + message + "\n");
+	process.exit(1);
+}
 if (!logFile || !stateFile || argv.length === 0) unknown();
+if (FAIL !== "" && FAIL !== "wiring") stop("unknown GH_SHIM_FAIL " + JSON.stringify(FAIL));
 
 if (argv[0] === "--version") {
 	if (argv.length !== 1) unknown();
@@ -423,7 +665,7 @@ for (let i = 0; i < argv.length; i += 1) {
 	}
 }
 
-let state = { next: 7, labels: [], issues: [] };
+let state = { next: 7, labels: [], issues: [], hugeBytes: 0 };
 if (fs.existsSync(stateFile)) state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
 function option(name) {
 	const value = options[name];
@@ -438,9 +680,10 @@ function shape(entry) {
 		number: entry.number,
 		title: entry.title,
 		state: entry.state,
-		body: entry.body,
+		body: HUGE ? entry.body + "\n\n" + "padded ".repeat(50000) : entry.body,
 		assignees: entry.assignees.map((login) => ({ login })),
 		labels: entry.labels.map((name) => ({ name })),
+		parent: entry.parent === null ? null : { number: entry.parent },
 		blockedBy: entry.blockedBy.map((number) => ({ number })),
 	};
 }
@@ -458,11 +701,17 @@ function issue(number) {
 	if (found === undefined) unknown();
 	return found;
 }
+function exists(number) {
+	return state.issues.some((candidate) => String(candidate.number) === number);
+}
 function fields() {
 	return option("--json").split(",");
 }
-function done() {
+function save() {
 	fs.writeFileSync(stateFile, JSON.stringify(state));
+}
+function done() {
+	save();
 	record(argv);
 	process.exit(0);
 }
@@ -474,66 +723,91 @@ if (noun === "auth" && verb === "status" && words.length === 2) {
 	record(argv);
 	process.exit(0);
 }
+
 if (noun === "label" && verb === "list" && words.length === 2) {
 	if (!fields().every((field) => field === "name")) unknown();
 	process.stdout.write(JSON.stringify(state.labels.map((name) => ({ name }))) + "\n");
 	record(argv);
 	process.exit(0);
 }
+
 if (noun === "label" && verb === "create" && words.length === 3) {
 	option("--color");
 	if (state.labels.includes(target)) unknown();
 	state.labels.push(target);
 	done();
 }
+
 if (noun === "issue" && verb === "create" && words.length === 2) {
 	const title = option("--title");
 	const label = option("--label");
 	const text = bodyFile();
 	const parent = options["--parent"];
 	const blocked = options["--blocked-by"];
-	if (parent !== undefined && !state.issues.some((candidate) => String(candidate.number) === parent)) {
-		unknown();
-	}
+	if (parent !== undefined && !exists(parent)) unknown();
 	if (blocked !== undefined && !/^\d+(,\d+)*$/.test(blocked)) unknown();
 	const number = state.next;
 	state.next += 1;
-	state.issues.push({
+	const entry = {
 		number,
 		title,
 		state: "OPEN",
 		body: text,
 		labels: [label],
 		assignees: [],
-		blockedBy: blocked === undefined ? [] : blocked.split(",").map(Number),
+		blockedBy: [],
+		parent: null,
 		comments: [],
-	});
-	fs.writeFileSync(stateFile, JSON.stringify(state));
+	};
+	state.issues.push(entry);
+	if (FAIL === "wiring" && parent !== undefined) {
+		save();
+		process.stderr.write("GraphQL: addBlockedBy failed\n");
+		record(argv);
+		process.exit(1);
+	}
+	if (parent !== undefined) entry.parent = Number(parent);
+	if (blocked !== undefined) entry.blockedBy = blocked.split(",").map(Number);
+	save();
 	process.stdout.write("https://github.com/" + REPO + "/issues/" + number + "\n");
 	record(argv);
 	process.exit(0);
 }
+
 if (noun === "issue" && verb === "list" && words.length === 2) {
 	option("--state");
 	const label = option("--label");
 	const out = state.issues
 		.filter((candidate) => candidate.labels.includes(label))
 		.map((candidate) => project(candidate, fields()));
-	process.stdout.write(JSON.stringify(out) + "\n");
+	const text = JSON.stringify(out) + "\n";
+	if (HUGE) {
+		state.hugeBytes = Buffer.byteLength(text);
+		save();
+	}
+	// Over a pipe the write is async, so the exit waits for the flush; the
+	// return keeps the script from falling through to unknown().
+	process.stdout.write(text, () => process.exit(0));
 	record(argv);
-	process.exit(0);
+	return;
 }
+
 if (noun === "issue" && verb === "edit" && words.length === 3) {
 	const found = issue(target);
 	const label = options["--add-label"];
 	const assignee = options["--add-assignee"];
 	const blocker = options["--add-blocked-by"];
-	if (label === undefined && assignee === undefined && blocker === undefined) unknown();
+	const parent = options["--parent"];
+	if (label === undefined && assignee === undefined && blocker === undefined && parent === undefined) unknown();
 	if (label !== undefined && !found.labels.includes(label)) found.labels.push(label);
 	if (assignee !== undefined) found.assignees.push(assignee);
 	if (blocker !== undefined) {
 		if (!/^\d+$/.test(blocker)) unknown();
 		if (!found.blockedBy.includes(Number(blocker))) found.blockedBy.push(Number(blocker));
+	}
+	if (parent !== undefined) {
+		if (!exists(parent)) unknown();
+		found.parent = Number(parent);
 	}
 	done();
 }
@@ -574,21 +848,21 @@ function ghRun(args, { cwd, env = {} } = {}) {
 }
 
 /** Every argv the shim answered so far, in order. */
-function ghCalls() {
-	if (!existsSync(GH_LOG)) return [];
-	return readFileSync(GH_LOG, "utf8")
+function ghCalls(log = GH_LOG) {
+	if (!existsSync(log)) return [];
+	return readFileSync(log, "utf8")
 		.split("\n")
 		.filter((line) => line !== "")
 		.map((line) => JSON.parse(line));
 }
 
-function ghState() {
-	return JSON.parse(readFileSync(GH_STATE, "utf8"));
+function ghState(file = GH_STATE) {
+	return JSON.parse(readFileSync(file, "utf8"));
 }
 
 /** The shim's record of one issue, by its number. */
-function ghIssue(number) {
-	const found = ghState().issues.find((entry) => entry.number === number);
+function ghIssue(number, file = GH_STATE) {
+	const found = ghState(file).issues.find((entry) => entry.number === number);
 	assert.ok(found !== undefined, `the shim holds no issue #${number}`);
 	return found;
 }
@@ -597,13 +871,38 @@ function same(a, b) {
 	return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The argv of every `issue <verb>` call in `calls`. */
+function ghCallsOf(calls, verb) {
+	return calls.filter((argv) => argv[0] === "issue" && argv[1] === verb);
+}
+
+/**
+ * A GitHub tracker of a test's own: the shim's repo as origin, a private
+ * shim log and state, so the tracker starts empty and the spec is #7.
+ */
+function githubSandbox() {
+	const dir = tmpDir("torus-tracker-cli-ghstate-");
+	const log = path.join(dir, "gh-calls.log");
+	const state = path.join(dir, "gh-state.json");
+	const cwd = gitRepo(`git@github.com:${GH_REPO}.git`);
+	return {
+		run: (args, env = {}) =>
+			run(args, { cwd, env: ghEnv({ GH_SHIM_LOG: log, GH_SHIM_STATE: state, ...env }) }),
+		calls: () => ghCalls(log),
+		state: () => ghState(state),
+		issue: (number) => ghIssue(number, state),
+	};
+}
+
 const ghRepo = gitRepo(`git@github.com:${GH_REPO}.git`);
 
 test("github: init prints the kind, the repo, and the three labels it created", () => {
+	const treeBefore = tree(ghRepo);
 	const out = ghRun(["init"], { cwd: ghRepo });
 	assert.equal(out.status, 0, out.stderr);
 	assert.equal(out.stderr, "");
 	assert.deepEqual(lines(out.stdout), ["kind github", "repo acme/widgets", "labels ensured 3"]);
+	assert.deepEqual(tree(ghRepo), treeBefore, "init writes nothing into the repository");
 	const created = ghCalls().filter((argv) => argv[0] === "label" && argv[1] === "create");
 	assert.deepEqual(
 		created.map((argv) => argv[2]),
@@ -734,6 +1033,12 @@ test("github: sync closes the done task with a dated comment and labels the gap"
 	assert.deepEqual(ghIssue(11).comments, [`Done: task 4 closed ${today()}`]);
 	assert.deepEqual(ghIssue(12).labels, ["torus:ticket", "torus:gap"]);
 	assert.deepEqual(ghIssue(12).comments, ["Gap: fixture gap"]);
+	const frontier = ghRun(["frontier", "--stem", STEM], { cwd: ghRepo });
+	assert.deepEqual(
+		lines(frontier.stdout),
+		["tracker-plan:", "#9\t2\tParse the plan once", "#10\t3\tRender the tracker"],
+		"after sync the closed ticket, the gap, and the claimed one are off the frontier",
+	);
 	const second = ghRun(["sync", "--plan", FIXTURE], { cwd: ghRepo });
 	assert.equal(second.status, 0, second.stderr);
 	assert.equal(second.stdout, "sync: no changes\n");
@@ -815,10 +1120,219 @@ test("github: --stem ../x exits 2 before any gh call", () => {
 	assert.equal(ghCalls().length, before);
 });
 
+test("github: a second plan under another stem publishes beside the first, and --stem keeps every command on its own plan", () => {
+	// Its own shim sandbox: the tracker starts empty, the spec is #7, and no
+	// other test's state can put a task id where this one looks for it.
+	const sb = githubSandbox();
+	const other = "other-plan";
+	const first = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(first.status, 0, first.stderr);
+	assert.deepEqual(lines(first.stdout), [
+		`publish-spec ${STEM} -> #7`,
+		...[1, 2, 3, 4, 5].map((id) => `publish-ticket ${id} -> #${id + 7}`),
+	]);
+
+	// The second plan's task ids (6 to 10) are disjoint from the first's, so
+	// an id under the wrong stem is a task the tracker genuinely holds — in
+	// another plan.
+	const second = sb.run(["publish-tickets", "--plan", disjointPlan(other)]);
+	assert.equal(second.status, 0, second.stderr);
+	assert.deepEqual(lines(second.stdout), [
+		`publish-spec ${other} -> #13`,
+		...[6, 7, 8, 9, 10].map((id) => `publish-ticket ${id} -> #${id + 8}`),
+	]);
+	const created = ghCallsOf(sb.calls(), "create").slice(7);
+	assert.equal(created.length, 5, JSON.stringify(created));
+	assert.ok(created.every((argv) => argv[argv.indexOf("--parent") + 1] === "13"));
+	for (const number of [14, 15, 16, 17, 18]) {
+		assert.match(sb.issue(number).body, new RegExp(`^Plan: ${other}$`, "m"));
+	}
+
+	const close = sb.run(["close", "--stem", STEM, "--task", "6"]);
+	assert.equal(close.status, 1);
+	assert.equal(close.stderr, "tracker: task 6 is not published; run publish-tickets\n");
+	const edits = ghCallsOf(sb.calls(), "edit").length;
+	const edge = sb.run(["edge", "--stem", STEM, "--task", "7", "--blocked-by", "8"]);
+	assert.equal(edge.status, 1);
+	assert.equal(edge.stderr, "tracker: task 7 is not published; run publish-tickets\n");
+	assert.equal(ghCallsOf(sb.calls(), "edit").length, edits, "no issue edit was recorded");
+
+	const ownIds = sb.run(["edge", "--stem", other, "--task", "7", "--blocked-by", "6"]);
+	assert.equal(ownIds.status, 0, ownIds.stderr);
+	assert.equal(ownIds.stdout, "edge 7 -> #15\n");
+	assert.deepEqual(ghCallsOf(sb.calls(), "edit"), [
+		["issue", "edit", "15", "--repo", GH_REPO, "--add-blocked-by", "14"],
+	]);
+	assert.equal(
+		sb.run(["frontier", "--stem", STEM]).stdout,
+		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
+		"tracker-plan's own frontier: nothing of other-plan leaks in under its task ids",
+	);
+	assert.equal(
+		sb.run(["frontier", "--stem", other]).stdout,
+		`${other}:\n#14\t6\tTask 6 of the disjoint plan\n#16\t8\tTask 8 of the disjoint plan\n#17\t9\tTask 9 of the disjoint plan\n#18\t10\tTask 10 of the disjoint plan\n`,
+	);
+});
+
+test("limits: a plan of more than 100 wave tasks is refused before any write, on GitHub and locally", () => {
+	const plan = generatedPlan(3, 34);
+	const before = ghCalls().length;
+	const gh = ghRun(["publish-tickets", "--plan", plan], { cwd: ghRepo });
+	assert.equal(gh.status, 1);
+	assert.equal(gh.stderr, "tracker: refusing to publish: 102 wave tasks, the limit is 100\n");
+	assert.equal(gh.stdout, "");
+	assert.deepEqual(ghCallsOf(ghCalls().slice(before), "create"), []);
+
+	const fresh = gitRepo();
+	const local = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(local.status, 1);
+	assert.equal(local.stderr, "tracker: refusing to publish: 102 wave tasks, the limit is 100\n");
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "the local store is never created");
+	const spec = run(["publish-spec", "--plan", plan], { cwd: fresh });
+	assert.equal(spec.status, 1);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "nor by publish-spec");
+});
+
 test("github: a task the tracker never published exits 1 naming it", () => {
 	const out = ghRun(["close", "--stem", STEM, "--task", "F1"], { cwd: ghRepo });
 	assert.equal(out.status, 1);
 	assert.equal(out.stderr, "tracker: task F1 is not published; run publish-tickets\n");
+});
+
+test("github: publish-spec then publish-tickets store specBody and ticketBody verbatim, the second printing no spec line", () => {
+	const sb = githubSandbox();
+	const spec = sb.run(["publish-spec", "--plan", FIXTURE]);
+	assert.equal(spec.status, 0, spec.stderr);
+	assert.equal(spec.stdout, `publish-spec ${STEM} -> #7\n`);
+	const tickets = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(tickets.status, 0, tickets.stderr);
+	assert.deepEqual(
+		lines(tickets.stdout),
+		[1, 2, 3, 4, 5].map((id) => `publish-ticket ${id} -> #${id + 7}`),
+	);
+	assert.equal(sb.issue(7).body, specBody(parsePlan(FIXTURE_TEXT), STEM));
+	assert.equal(sb.issue(9).body, ticketBody(fixtureTask("2"), STEM));
+	assert.ok(!sb.issue(9).body.includes(":28"), "a cited path loses its line number");
+	assert.ok(sb.issue(8).body.includes("extensions/plangrammar.ts"), "the range token's path stays");
+	assert.ok(!sb.issue(8).body.includes(":103-149"), "a cited range loses its line numbers");
+	const bulleted = sb.issue(10).body;
+	assert.equal(bulleted, ticketBody(fixtureTask("3"), STEM));
+	assert.match(bulleted, /^QA: Happy path/m);
+	for (const dropped of ["Files:", "References:", "Executor:"]) {
+		assert.ok(!bulleted.includes(`\n${dropped}`), `task 3's issue carries ${dropped}`);
+	}
+});
+
+test("github: publish-tickets on a plan that gained a wave creates only the new tickets, blocked by the wave before", () => {
+	const sb = githubSandbox();
+	const first = sb.run(["publish-tickets", "--plan", waveOnePlan()]);
+	assert.equal(first.status, 0, first.stderr);
+	assert.deepEqual(lines(first.stdout), [
+		`publish-spec ${STEM} -> #7`,
+		...[1, 2, 3].map((id) => `publish-ticket ${id} -> #${id + 7}`),
+	]);
+	const before = sb.calls().length;
+	const second = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(second.status, 0, second.stderr);
+	assert.deepEqual(lines(second.stdout), ["publish-ticket 4 -> #11", "publish-ticket 5 -> #12"]);
+	const created = ghCallsOf(sb.calls().slice(before), "create");
+	assert.deepEqual(
+		created.map((argv) => argv[argv.indexOf("--blocked-by") + 1]),
+		["8,9,10", "8,9,10"],
+	);
+	assert.equal(
+		sb.run(["frontier", "--stem", STEM]).stdout,
+		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
+	);
+});
+
+test("github: a publish that died between a ticket's create and its wiring is resumed by a rerun that restates the wiring", () => {
+	const sb = githubSandbox();
+	const first = sb.run(["publish-tickets", "--plan", waveOnePlan()]);
+	assert.equal(first.status, 0, first.stderr);
+
+	const died = sb.run(["publish-tickets", "--plan", FIXTURE], { GH_SHIM_FAIL: "wiring" });
+	assert.equal(died.status, 1);
+	assert.equal(died.stdout, "", "nothing after the spec was published, and nothing is announced");
+	assert.match(
+		died.stderr,
+		/^tracker: gh issue create --repo acme\/widgets --title 4\. Sync checkbox state .* --parent 7 --blocked-by 8,9,10 exited with status 1: GraphQL: addBlockedBy failed\n/,
+	);
+	assert.match(died.stderr, /\nrerun publish-tickets to resume[^\n]*\n$/);
+	const half = sb.issue(11);
+	assert.equal(half.title, "4. Sync checkbox state");
+	assert.deepEqual(
+		[half.parent, half.blockedBy],
+		[null, []],
+		"the issue landed without its wiring",
+	);
+
+	// One edge is restated by hand before the rerun: the rerun then prints
+	// only the two blockers the ticket still lacks, never the one it holds,
+	// and the parent restatement is unaffected.
+	const manual = sb.run(["edge", "--stem", STEM, "--task", "4", "--blocked-by", "1"]);
+	assert.equal(manual.status, 0, manual.stderr);
+	assert.equal(manual.stdout, "edge 4 -> #11\n");
+	assert.deepEqual(sb.issue(11).blockedBy, [8]);
+
+	const before = sb.calls().length;
+	const rerun = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(rerun.status, 0, rerun.stderr);
+	assert.deepEqual(lines(rerun.stdout), [
+		"edge 4 -> #11",
+		"edge 4 -> #11",
+		"parent 4 -> #11",
+		"publish-ticket 5 -> #12",
+	]);
+	assert.deepEqual(ghCallsOf(sb.calls().slice(before), "edit"), [
+		["issue", "edit", "11", "--repo", GH_REPO, "--add-blocked-by", "9"],
+		["issue", "edit", "11", "--repo", GH_REPO, "--add-blocked-by", "10"],
+		["issue", "edit", "11", "--repo", GH_REPO, "--parent", "7"],
+	]);
+	const created = ghCallsOf(sb.calls().slice(before), "create");
+	assert.deepEqual(
+		created.map((argv) => argv[argv.indexOf("--title") + 1]),
+		["5. Surface gap reasons"],
+		"ticket 4 is reused, never created twice; only ticket 5, which the dead run never reached, is created",
+	);
+	assert.deepEqual([sb.issue(11).parent, sb.issue(11).blockedBy], [7, [8, 9, 10]]);
+	assert.deepEqual(sb.issue(12).blockedBy, [8, 9, 10]);
+	assert.equal(
+		sb.run(["frontier", "--stem", STEM]).stdout,
+		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
+	);
+});
+
+test("github: an issue list over 1 MiB of stdout still reaches the frontier", () => {
+	const sb = githubSandbox();
+	const published = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(published.status, 0, published.stderr);
+	const out = sb.run(["frontier"], { GH_SHIM_HUGE: "1" });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(
+		out.stdout,
+		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
+	);
+	assert.ok(sb.state().hugeBytes > 1024 * 1024, `the shim answered ${sb.state().hugeBytes} bytes`);
+});
+
+test("github: publish-tickets removes its body directory, a run that dies after writing one included", () => {
+	const sb = githubSandbox();
+	// The CLI's own temp directory, so a sibling suite's torus-tracker-*
+	// directories cannot move the count.
+	const scratch = tmpDir("torus-tracker-cli-tmp-");
+	const bodyDirs = () =>
+		readdirSync(scratch).filter((name) => name.startsWith("torus-tracker-")).length;
+	const before = bodyDirs();
+	const first = sb.run(["publish-tickets", "--plan", waveOnePlan()], { TMPDIR: scratch });
+	assert.equal(first.status, 0, first.stderr);
+	assert.equal(bodyDirs(), before);
+	const died = sb.run(["publish-tickets", "--plan", FIXTURE], {
+		TMPDIR: scratch,
+		GH_SHIM_FAIL: "wiring",
+	});
+	assert.equal(died.status, 1);
+	assert.equal(bodyDirs(), before);
 });
 
 /** Where this process's PATH finds git, so a PATH holding only a symlink to it still lets the CLI detect the origin. */
@@ -869,4 +1383,57 @@ test("the launcher and every tracker module reference nothing under runtime/", (
 			`${path.relative(root, file)} mentions runtime/`,
 		);
 	}
+});
+
+// Every static specifier a module names: `import ... from "x"`, `import type ... from
+// "x"`, `export ... from "x"`, a bare `import "x"`, and a dynamic `import("x")`.
+const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
+
+/** `entry` and every module its relative imports reach, each with the specifiers it names. */
+function importClosure(entry) {
+	const closure = new Map();
+	const pending = [entry];
+	while (pending.length > 0) {
+		const file = pending.pop();
+		if (closure.has(file)) continue;
+		const specifiers = [...readFileSync(file, "utf8").matchAll(SPECIFIER_RE)].map(
+			(match) => match[1],
+		);
+		closure.set(file, specifiers);
+		for (const specifier of specifiers) {
+			if (specifier.startsWith(".")) pending.push(path.resolve(path.dirname(file), specifier));
+		}
+	}
+	return closure;
+}
+
+test("the CLI's import closure stays under extensions/ and node:, and the launcher targets extensions/tracker/cli.ts", () => {
+	const extensions = path.join(root, "extensions");
+	const entry = path.join(extensions, "tracker", "cli.ts");
+	const closure = importClosure(entry);
+	assert.ok(closure.size >= 10, `the closure holds ${closure.size} files`);
+	for (const [file, specifiers] of closure) {
+		const rel = path.relative(root, file);
+		assert.ok(rel.startsWith(`extensions${path.sep}`), `${rel} sits outside extensions/`);
+		for (const specifier of specifiers) {
+			if (specifier.startsWith(".")) {
+				const target = path.relative(extensions, path.resolve(path.dirname(file), specifier));
+				assert.ok(
+					target.startsWith("..") === false &&
+						target.endsWith(".ts") &&
+						existsSync(path.resolve(extensions, target)),
+					`${rel} imports ${specifier}, which is not a .ts file under extensions/`,
+				);
+			} else {
+				assert.ok(specifier.startsWith("node:"), `${rel} imports the bare specifier ${specifier}`);
+			}
+		}
+	}
+
+	const launcher = readFileSync(CLI, "utf8");
+	const target = /import\(\s*pathToFileURL\(\s*path\.join\(([^)]*)\)/.exec(launcher);
+	assert.ok(target !== null, "the launcher no longer imports pathToFileURL(path.join(...))");
+	const segments = [...target[1].matchAll(/["']([^"']+)["']/g)].map((match) => match[1]);
+	assert.deepEqual(segments, ["..", "..", "..", "extensions", "tracker", "cli.ts"]);
+	assert.equal(path.resolve(path.dirname(CLI), ...segments), entry);
 });

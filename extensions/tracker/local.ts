@@ -16,11 +16,23 @@
  *
  * The stem scopes every write to its directory and `listTickets` to that
  * plan; a null stem reads every plan directory and makes every write throw.
+ * A write never goes through a symbolic link: a symlinked `.torus`, store,
+ * or plan directory refuses it (exit code 2) before anything is created, a
+ * symlinked spec or ticket file the store would create refuses it the same
+ * way, and the null-stem listing skips a symlinked plan directory (lstat,
+ * not stat).
  * Sync `fs` only, nothing exits the process or touches the stdio streams,
  * and every failure is a TrackerError.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
 import type { Ref, Ticket, TrackerBackend } from "./core.ts";
@@ -66,7 +78,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 	const store = path.join(input.cwd, PROJECT_DIR_NAME, "issues");
 	const stem = input.stem === null ? null : validateStem(input.stem);
 
-	/** The plan directory a write lands in; a backend without a stem only reads. */
+	/** The plan directory a write lands in; a backend without a stem only reads, and no write goes through a symbolic link. */
 	function writableDir(operation: string): string {
 		if (stem === null) {
 			throw new TrackerError(
@@ -74,7 +86,16 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 				1,
 			);
 		}
-		return path.join(store, stem);
+		const dir = path.join(store, stem);
+		for (const component of [path.join(input.cwd, PROJECT_DIR_NAME), store, dir]) {
+			if (lstatKind(component) === "symlink") {
+				throw new TrackerError(
+					`${operation}: ${component} is a symlink; the local tracker store refuses to write through one`,
+					2,
+				);
+			}
+		}
+		return dir;
 	}
 
 	/** The plan directory and the `Plan:` header must agree: an input naming another plan is refused before anything is written. */
@@ -86,13 +107,13 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		);
 	}
 
-	/** The plan directories `listTickets` reads: the stem's, or every directory under the store. */
+	/** The plan directories `listTickets` reads: the stem's, or every directory under the store that is one of its own (a symlink to one is skipped). */
 	function planDirs(): string[] {
 		if (stem !== null) return [path.join(store, stem)];
 		if (!existsSync(store)) return [];
-		return readdirSync(store, { withFileTypes: true })
-			.filter((entry) => entry.isDirectory())
-			.map((entry) => path.join(store, entry.name));
+		return readdirSync(store)
+			.map((name) => path.join(store, name))
+			.filter((dir) => lstatKind(dir) === "directory");
 	}
 
 	/** The file of ticket `ref`; when several names map to it (`1-x.md` beside `01-a.md`), the lexicographically smallest, so every write lands in the same file. */
@@ -137,6 +158,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 				gap: doc.body.some((line) => line.startsWith(GAP)),
 				blockers: blockersOf(doc.body),
 				assignee: nonEmpty(headerValue(doc.header, "Assignee")),
+				parent: 0,
 			});
 		}
 	}
@@ -180,13 +202,23 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 					1,
 				);
 			}
+			// The store refuses to follow a symlink at a file it creates: a dangling
+			// spec.md passes the existsSync reuse check, so it is lstat'd here.
+			if (lstatKind(file) === "symlink") {
+				throw new TrackerError(
+					`publishSpec: ${file} is a symlink; the local tracker store refuses to write through one`,
+					2,
+				);
+			}
 			mkdirSync(dir, { recursive: true });
 			const header = [
 				headerLine("Plan", spec.plan),
 				headerLine("Labels", input.labels.kind.spec),
 				headerLine("Status", "open"),
 			];
-			writeFileSync(file, `${header.join("\n")}\n\n${spec.body}`);
+			// Exclusive write: the directory was just made, and a file a race
+			// planted under this name is a loud EEXIST, never a follow.
+			writeFileSync(file, `${header.join("\n")}\n\n${spec.body}`, { flag: "wx" });
 			return 0;
 		},
 
@@ -208,7 +240,18 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 				comments: [],
 			};
 			if (blockers.length > 0) setBlockedBy(doc, blockers);
-			writeFileSync(path.join(dir, name), renderDoc(doc));
+			const file = path.join(dir, name);
+			// The store refuses to follow a symlink at a file it creates: the name
+			// was just chosen from nextNumber, so a symlink planted under it is a
+			// refusal, and the exclusive write makes any other pre-planted file a
+			// loud failure, never a follow.
+			if (lstatKind(file) === "symlink") {
+				throw new TrackerError(
+					`publishTicket: ${file} is a symlink; the local tracker store refuses to write through one`,
+					2,
+				);
+			}
+			writeFileSync(file, renderDoc(doc), { flag: "wx" });
 			return ref;
 		},
 
@@ -255,6 +298,29 @@ export function validateStem(stem: string): string {
 		);
 	}
 	return stem;
+}
+
+/**
+ * What `lstatSync` says about a store component: a symbolic link, a
+ * directory of its own, or neither (a file, or nothing: a missing component
+ * and one whose parent is not a directory both read as absent). Any other
+ * failure is that failure.
+ */
+function lstatKind(component: string): "symlink" | "directory" | "other" {
+	try {
+		const stats = lstatSync(component);
+		if (stats.isSymbolicLink()) return "symlink";
+		return stats.isDirectory() ? "directory" : "other";
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			"code" in error &&
+			(error.code === "ENOENT" || error.code === "ENOTDIR")
+		) {
+			return "other";
+		}
+		throw error;
+	}
 }
 
 /** A leading BOM and CRLF/CR endings go before the split, as parsePlan does for plans; every write renders LF. */

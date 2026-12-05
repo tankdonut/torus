@@ -13,7 +13,8 @@
  * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting |
  * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
- * | Blockers read back | `gh issue list --json ...,blockedBy` (`blockedBy[].number`) | the connection has no `states` filter; the frontier filters client-side |
+ * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`parent.number`, `blockedBy[].number`) | the field list always ends in `blockedBy`; the connection has no `states` filter, the frontier filters client-side |
+ * | Ticket re-parented | `gh issue edit <n> --parent <spec#>` | the same 100 sub-issues per parent |
  * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
  * | Claim | `gh issue edit <n> --add-assignee <who>` | `@me` self-assigns |
@@ -68,7 +69,7 @@ export interface GithubBackendInput {
 	labels: ResolvedLabels;
 	/** The plan being published, when the run publishes one: enables the publish limits and sets the default spacing. */
 	plan?: ParsedPlan;
-	/** Injected runner; defaults to `spawnSync("gh", args, { encoding: "utf8" })`. */
+	/** Injected runner; defaults to `spawnSync("gh", args, { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES })`. */
 	runGh?: RunGh;
 	/** Wait between two writes; defaults to spacingFor(wave task count) with a plan, else 1000. */
 	spacingMs?: number;
@@ -93,6 +94,8 @@ const VERSION_RE = /^gh version (\d+)\.(\d+)\.(\d+)/m;
 const FLOOR = GH_FLOOR.split(".").map(Number);
 /** Color of a requested label that is none of the three roles. */
 const GENERIC_COLOR = "CCCCCC";
+/** Most stdout one `gh` command may produce: the 1 MiB default of `spawnSync` killed `issue list` at about 230 tickets carrying their bodies. */
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 /** Wait between two writes: 1,000 ms up to 50 wave tasks, 2,000 ms above. */
 export function spacingFor(waveTaskCount: number): number {
@@ -129,7 +132,7 @@ export function assertPublishLimits(waves: readonly PlanWave[]): void {
 }
 
 const defaultRunGh: RunGh = (args) => {
-	const result = spawnSync("gh", args, { encoding: "utf8" });
+	const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES });
 	return {
 		status: result.status,
 		stdout: result.stdout,
@@ -301,6 +304,10 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			]);
 		},
 
+		async reparent(child, parent) {
+			await write(["issue", "edit", String(child), "--repo", repo, "--parent", String(parent)]);
+		},
+
 		async close(ref, comment, evidence) {
 			if (evidence !== undefined && evidence !== "") {
 				await write([
@@ -350,7 +357,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				"--limit",
 				"500",
 				"--json",
-				"number,title,state,body,assignees,labels,blockedBy",
+				"number,title,state,body,assignees,labels,parent,blockedBy",
 			];
 			const tickets: Ticket[] = [];
 			for (const issue of readArray(run(list), list)) {
@@ -488,7 +495,13 @@ function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | nu
 		assignee: firstLogin(issue["assignees"]),
 		gap: names(issue["labels"]).includes(gapLabel),
 		blockers: numbers(issue["blockedBy"]),
+		parent: parentRef(issue["parent"]),
 	};
+}
+
+/** The parent issue's number, or null when the issue has none: the field is null or absent, or carries no number. */
+function parentRef(value: unknown): Ref | null {
+	return isRecord(value) && typeof value["number"] === "number" ? value["number"] : null;
 }
 
 /** The trimmed value after `Key:` on the first line of `body` that starts with it, or undefined when there is none. */

@@ -34,6 +34,8 @@ export interface Ticket {
 	blockers: Ref[];
 	/** Who claimed the ticket, or null. */
 	assignee: string | null;
+	/** The parent issue's number as GitHub lists it, null when it has none; the local backend reports `0`, its spec ref. */
+	parent?: Ref | null;
 }
 
 export interface SpecInput {
@@ -58,13 +60,16 @@ export interface TicketInput {
  * What a tracker backend does for a published plan. `publishSpec` and
  * `publishTicket` return the ref the store assigned, so a resumed publish
  * can restate the edges with `addEdge`; `listTickets` returns every ticket
- * the backend can see, which is all `computeFrontier` needs.
+ * the backend can see, which is all `computeFrontier` needs. A store with
+ * one level of nesting never re-parents, so `reparent` is optional.
  */
 export interface TrackerBackend {
 	ensureLabels(labels: string[]): Promise<void>;
 	publishSpec(spec: SpecInput): Promise<Ref>;
 	publishTicket(t: TicketInput, blockers: Ref[]): Promise<Ref>;
 	addEdge(child: Ref, blocker: Ref): Promise<void>;
+	/** Move a ticket under another parent issue. */
+	reparent?(child: Ref, parent: Ref): Promise<void>;
 	close(ref: Ref, comment: string, evidence?: string): Promise<void>;
 	block(ref: Ref, reason: string): Promise<void>;
 	listTickets(): Promise<Ticket[]>;
@@ -168,12 +173,34 @@ function taskRow(task: PlanTask): string {
 const UNPUBLISHED_KEYS = new Set(["Files", "References", "Executor", "Gap", "Blocked by"]);
 
 /**
+ * A detail key as `parsePlan` wrote it, with every leading bullet marker
+ * taken off: the loop strips a dash and the whitespace run after it until
+ * the key no longer starts with one, so a nested-bullet detail line
+ * (`  - Files: x`) keys as `- Files`, and this is `Files`, and a doubly
+ * nested one (`- - Files`) or one written with a wider gap (`-  Files`)
+ * keys as `Files` too. A dash with no whitespace run after it is never a
+ * marker, so `-`, `-- Files`, `-Files`, and ` - Files` stay as written.
+ */
+export function detailKey(key: string): string {
+	let current = key;
+	while (current.startsWith("-")) {
+		const next = current.replace(/^-[\t ]+/, "");
+		if (next === current) break;
+		current = next;
+	}
+	return current;
+}
+
+/**
  * A ticket's markdown body: `Plan:`, `Task:`, `Wave:` (empty for the final
  * verification wave), `Delivers: <title>`, then one `<Key>: <value>` line per
- * detail key of the plan row in written order, minus Files, References,
- * Executor, Gap, and Blocked by (`UNPUBLISHED_KEYS`). Values are verbatim
- * except that path tokens lose their `:line` suffixes (`redactPathLines`),
- * the title included. Ends with a single newline.
+ * detail key of the plan row in written order, each key normalized through
+ * `detailKey` (a nested-bullet `- QA` publishes as `QA`; a key written both
+ * ways renders once, where it first appeared, with the later value, as a
+ * duplicate key does in `parsePlan`), minus Files, References, Executor, Gap,
+ * and Blocked by (`UNPUBLISHED_KEYS`, matched after the normalization). Values
+ * are verbatim except that path tokens lose their `:line` suffixes
+ * (`redactPathLines`), the title included. Ends with a single newline.
  */
 export function ticketBody(task: PlanTask, stem: string): string {
 	const lines = [
@@ -182,11 +209,27 @@ export function ticketBody(task: PlanTask, stem: string): string {
 		`Wave: ${task.wave ?? ""}`,
 		`Delivers: ${redactPathLines(task.title)}`,
 	];
-	for (const [key, value] of Object.entries(task.detail)) {
+	const published = new Map<string, string>();
+	for (const [raw, value] of Object.entries(task.detail)) {
+		const key = detailKey(raw);
 		if (UNPUBLISHED_KEYS.has(key)) continue;
-		lines.push(`${key}: ${redactPathLines(value)}`);
+		published.set(key, redactPathLines(value));
 	}
+	for (const [key, value] of published) lines.push(`${key}: ${value}`);
 	return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The reason a gap row records: its `blocked by` value, plain or as a
+ * nested bullet wrote it (`- blocked by`), else a line saying none was
+ * recorded, so a gap never reaches the tracker without a reason.
+ */
+export function gapReason(task: PlanTask): string {
+	const plain = task.detail["blocked by"];
+	if (plain) return plain;
+	const bulleted = task.detail["- blocked by"];
+	if (bulleted) return bulleted;
+	return "gap closed, no reason recorded";
 }
 
 /**

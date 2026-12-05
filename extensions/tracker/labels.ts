@@ -118,8 +118,9 @@ function overrideGroups(config: Record<string, unknown> | undefined): Record<str
 
 /**
  * Write one group's override into `names`. Every role of the group must carry
- * a non-empty string, or the group is rejected whole (nothing is written) and
- * the first offending role comes back as text for the warning.
+ * a non-empty string that does not start with `-` (gh would read that as a
+ * flag), or the group is rejected whole (nothing is written) and the first
+ * offending role comes back as text for the warning.
  */
 function applyGroup(
 	names: Record<Role, string>,
@@ -130,6 +131,9 @@ function applyGroup(
 	const values = new Map<Role, string>();
 	for (const role of GROUP_ROLES[group]) {
 		const value = override[role];
+		if (typeof value === "string" && value.startsWith("-")) {
+			return `"${role}" is ${JSON.stringify(value)}, which gh would read as a flag`;
+		}
 		if (typeof value !== "string" || value === "") {
 			return value === undefined ? `"${role}" is missing` : `"${role}" is ${JSON.stringify(value)}`;
 		}
@@ -171,8 +175,9 @@ function list(items: readonly string[]): string {
 /**
  * Resolve the three label names. Each group resolves on its own: a group
  * present in the user's `tracker.labels` wins whole, else the project's, else
- * the defaults. A group whose override lacks a role or carries an empty or
- * non-string name falls back to the defaults with one warning. A name used by
+ * the defaults. A group whose override lacks a role or carries an empty,
+ * non-string, or leading-dash name falls back to the defaults with one
+ * warning. A name used by
  * two roles would make the issues carrying it indistinguishable, so every
  * group still on override names falls back to the defaults, one warning per
  * group, which leaves the final three names distinct.

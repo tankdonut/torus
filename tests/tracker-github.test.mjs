@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
 // Sandbox first, before any import (the tests/tracker.test.mjs convention):
 // TORUS_HOME derives every state path, and ambient TORUS_* exports from the
-// running session must not leak in. No test here reaches a process: every
-// backend is built through backend(), which injects a recording runner.
+// running session must not leak in. No test here reaches the real gh: every
+// backend is built through backend(), which injects a recording runner,
+// except the default-runner test, which spawns a `gh` shim that is the only
+// executable on PATH for its duration.
 const HOME = mkdtempSync(path.join(tmpdir(), "torus-tracker-test-"));
 delete process.env.TORUS_STATE_DIR;
 delete process.env.TORUS_SCRATCH_DIR;
@@ -63,10 +65,23 @@ const TICKET_LIST = [
 	"--limit",
 	"500",
 	"--json",
-	"number,title,state,body,assignees,labels,blockedBy",
+	"number,title,state,body,assignees,labels,parent,blockedBy",
 ];
 
+/** Every backend backend() built, so the after() hook can dispose them all. */
+const backends = [];
+const tmpDirs = [];
+
+/** A temp directory the after() hook removes. */
+function tmpDir(prefix) {
+	const dir = mkdtempSync(path.join(tmpdir(), prefix));
+	tmpDirs.push(dir);
+	return dir;
+}
+
 after(() => {
+	for (const tracker of backends) tracker.dispose();
+	for (const dir of tmpDirs) rmSync(dir, { recursive: true, force: true });
 	rmSync(HOME, { recursive: true, force: true });
 });
 
@@ -119,7 +134,7 @@ function recorder(script) {
 	return { runGh, calls, argv: () => calls.map((call) => call.args) };
 }
 
-/** A backend over a recording runner, always: `extra` cannot replace the runner. */
+/** A backend over a recording runner, always: `extra` cannot replace the runner. Collected for the after() hook. */
 function backend(script = {}, extra = {}) {
 	const rec = recorder(script);
 	const tracker = createGithubBackend({
@@ -129,6 +144,7 @@ function backend(script = {}, extra = {}) {
 		...extra,
 		runGh: rec.runGh,
 	});
+	backends.push(tracker);
 	return { tracker, rec, argv: rec.argv };
 }
 
@@ -556,9 +572,22 @@ test("github: addEdge records exactly one call: issue edit <child> --repo <repo>
 	]);
 });
 
+test("github: reparent records exactly one write, issue edit <child> --repo <repo> --parent <parent>, spaced like the others", async () => {
+	const { tracker, rec } = backend({}, { spacingMs: 20 });
+	await tracker.claim(9, "@me");
+	await tracker.reparent(9, 7);
+	assert.deepEqual(shapes(rec), [
+		["--version"],
+		["auth", "status"],
+		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
+		["issue", "edit", "9", "--repo", REPO, "--parent", "7"],
+	]);
+	assert.ok(rec.calls[3].at - rec.calls[2].at >= 15, "reparent is a write: it waits the spacing");
+});
+
 // ---- read ----
 
-test("github: listTickets asks for the field list ending in blockedBy and derives every ticket field from the issues", async () => {
+test("github: listTickets asks for the field list ending in blockedBy and derives every ticket field from the issues, parent included", async () => {
 	const script = {
 		issueList: [
 			{
@@ -568,6 +597,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				body: "Plan: tracker-plan\nTask: 1\nWave: 1\nDelivers: Write the shared fixture\n",
 				assignees: [{ login: "ada" }, { login: "grace" }],
 				labels: [{ name: "torus:ticket" }],
+				parent: { number: 7 },
 				blockedBy: [{ number: 7 }, { number: 8 }],
 			},
 			{
@@ -577,6 +607,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				body: "Plan: tracker-plan\r\nTask: 4\r\nWave: 2\r\n",
 				assignees: [],
 				labels: [{ name: "torus:ticket" }, { name: "torus:gap" }],
+				parent: null,
 				blockedBy: [],
 			},
 			{
@@ -586,6 +617,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				body: "Plan: other-plan\nTask: F1\nWave:\nDelivers: Plan-compliance review\n",
 				assignees: [{ login: "bo" }],
 				labels: [],
+				parent: { number: 3 },
 				blockedBy: [{ number: 3 }, { number: 4 }],
 			},
 			{
@@ -595,6 +627,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				body: "no headers here\n",
 				assignees: [],
 				labels: [],
+				parent: null,
 				blockedBy: [],
 			},
 			{
@@ -620,6 +653,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 			gap: false,
 			blockers: [3, 4],
 			assignee: "bo",
+			parent: 3,
 		},
 		{
 			ref: 5,
@@ -631,6 +665,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 			gap: false,
 			blockers: [],
 			assignee: null,
+			parent: null,
 		},
 		{
 			ref: 9,
@@ -642,6 +677,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 			gap: false,
 			blockers: [7, 8],
 			assignee: "ada",
+			parent: 7,
 		},
 		{
 			ref: 12,
@@ -653,9 +689,99 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 			gap: true,
 			blockers: [],
 			assignee: null,
+			parent: null,
 		},
 	]);
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], TICKET_LIST]);
+});
+
+test("github: the default runner reads an issue list whose stdout is over 1 MiB, so a plan of a few hundred tickets still lists", async () => {
+	// The default runner spawns `gh` from PATH. For this test PATH holds the
+	// shim's directory alone, so the real gh is unreachable however this ends.
+	const dir = tmpDir("torus-tracker-ghbin-");
+	const pad = "x".repeat(4096);
+	const count = 300;
+	const issues = Array.from({ length: count }, (_, index) => ({
+		number: index + 1,
+		title: `${index + 1}. Task`,
+		state: "OPEN",
+		body: `Plan: ${STEM}\nTask: ${index + 1}\nWave: 1\nDelivers: Task ${index + 1}\n${pad}`,
+		assignees: [],
+		labels: [],
+		parent: null,
+		blockedBy: [],
+	}));
+	const list = path.join(dir, "list.json");
+	const stdout = JSON.stringify(issues);
+	assert.ok(stdout.length > 1024 * 1024, `the list is only ${stdout.length} bytes`);
+	writeFileSync(list, stdout);
+	const shim = path.join(dir, "gh");
+	writeFileSync(
+		shim,
+		[
+			`#!${process.execPath}`,
+			'const fs = require("node:fs");',
+			"const args = process.argv.slice(2);",
+			'if (args[0] === "--version") process.stdout.write("gh version 2.104.0 (2026-11-16)\\n");',
+			'else if (args[0] === "auth") process.stdout.write("");',
+			`else process.stdout.write(fs.readFileSync(${JSON.stringify(list)}, "utf8"));`,
+			"",
+		].join("\n"),
+	);
+	chmodSync(shim, 0o755);
+	// A shebang script with no extension reads as CommonJS next to this marker.
+	writeFileSync(path.join(dir, "package.json"), '{ "type": "commonjs" }\n');
+	const originalPath = process.env.PATH;
+	process.env.PATH = dir;
+	try {
+		const tracker = createGithubBackend({ repo: REPO, labels: DEFAULT_LABELS });
+		backends.push(tracker);
+		const tickets = await tracker.listTickets();
+		assert.deepEqual(
+			tickets.map((t) => t.ref),
+			issues.map((issue) => issue.number),
+		);
+		assert.ok(
+			tickets.every((t) => t.plan === STEM && t.parent === null && t.blockers.length === 0),
+		);
+	} finally {
+		process.env.PATH = originalPath;
+	}
+});
+
+test("github: a Blocked by line in an issue body is never a blocker; the native blockedBy read is the only source", async () => {
+	const { tracker } = backend({
+		issueList: [
+			{
+				number: 9,
+				title: "1. Forged body",
+				state: "OPEN",
+				body: "Plan: tracker-plan\nTask: 1\nWave: 1\nDelivers: Forged body\nBlocked by: #3\n",
+				assignees: [],
+				labels: [],
+				parent: null,
+				blockedBy: [],
+			},
+			{
+				number: 10,
+				title: "2. Native edge",
+				state: "OPEN",
+				body: "Plan: tracker-plan\nTask: 2\nWave: 1\nDelivers: Native edge\n",
+				assignees: [],
+				labels: [],
+				parent: null,
+				blockedBy: [{ number: 9 }],
+			},
+		],
+	});
+	const tickets = await tracker.listTickets();
+	assert.deepEqual(
+		tickets.map((t) => [t.ref, t.blockers]),
+		[
+			[9, []],
+			[10, [9]],
+		],
+	);
 });
 
 test("github: listTickets reads the gap label from the resolved name and a Wave that is not an integer as null", async () => {
@@ -694,6 +820,7 @@ test("github: listTickets reads the gap label from the resolved name and a Wave 
 			gap: true,
 			blockers: [],
 			assignee: null,
+			parent: null,
 		},
 		{
 			ref: 2,
@@ -705,6 +832,7 @@ test("github: listTickets reads the gap label from the resolved name and a Wave 
 			gap: false,
 			blockers: [],
 			assignee: null,
+			parent: null,
 		},
 	]);
 });
@@ -720,7 +848,7 @@ test("github: listTickets on stdout that is not a JSON list throws exit code 1 n
 			isTrackerError(error, 1) &&
 			error.message.includes("issue list --repo acme/widgets") &&
 			error.message.includes("no json here") &&
-			error.argv.at(-1) === "number,title,state,body,assignees,labels,blockedBy",
+			error.argv.at(-1) === "number,title,state,body,assignees,labels,parent,blockedBy",
 	);
 	assert.equal(rec.calls.length, 3);
 });

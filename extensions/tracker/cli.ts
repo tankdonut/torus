@@ -28,8 +28,9 @@
  * nothing here reads the stdio streams or exits. A TrackerError becomes its
  * exitCode with `tracker: <message>`, then the `gh` argv that failed and its
  * captured stderr. A plan that fails the lint prints one
- * `<plan>:<line>: <message>` line per violation and exits 2. Anything else
- * exits 1.
+ * `<plan>:<line>: <message>` line per violation and exits 2. A publish-tickets
+ * that fails once the tracker phase began adds one line saying the rerun
+ * resumes. Anything else exits 1.
  */
 
 import { spawnSync } from "node:child_process";
@@ -42,10 +43,10 @@ import { lintPlan, parsePlan } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
 import { resolveTrackerConfig } from "./config.ts";
 import type { Ref, SpecInput, Ticket, TrackerBackend } from "./core.ts";
-import { computeFrontier, specBody, ticketBody } from "./core.ts";
+import { computeFrontier, gapReason, specBody, ticketBody } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
-import { createGithubBackend } from "./github.ts";
+import { assertPublishLimits, createGithubBackend } from "./github.ts";
 import { createLocalBackend, validateStem } from "./local.ts";
 
 export interface CliIo {
@@ -126,8 +127,25 @@ interface TicketShape<C extends TicketCommand> {
 	task: string;
 }
 
-/** The reason recorded for a gap nobody gave one: a plan row without `blocked by:`, or `block` without `--reason`. */
+/** The reason `block` records when nobody gave one; a plan row's gap has its own reason (`gapReason`). */
 const NO_REASON = "gap closed, no reason recorded";
+
+/**
+ * The last stderr line of a publish-tickets that failed inside the tracker
+ * phase: the command is safe to rerun. The tracker is read before the first
+ * write, so a rerun reuses every ticket it already holds instead of creating
+ * it twice, and restates the parent and blockers of one whose create landed
+ * without them.
+ */
+const RESUME_HINT =
+	"rerun publish-tickets to resume: tickets the tracker already holds are reused, and one missing its parent or blockers has them restated";
+
+/**
+ * Most stdout one `gh` command may produce, the same cap as the backend's
+ * default runner: the 1 MiB default of `spawnSync` cut `issue list` short
+ * at a few hundred tickets carrying their bodies.
+ */
+const GH_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 /** Variables a git hook or a worktree session leaves behind that would redirect a git lookup to another repository. */
 const GIT_REDIRECTS = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"] as const;
@@ -376,12 +394,13 @@ function buildTracker(
 /**
  * The GitHub backend's default runner (`spawnSync("gh", args)`), wrapped to
  * count `issue create` calls. The backend takes an injected runner but does
- * not export its default, so the CLI supplies the same spawn to observe it.
+ * not export its default, so the CLI supplies the same spawn (cap included)
+ * to observe it.
  */
 function countingGh(created: { issues: number }): RunGh {
 	return (args) => {
 		if (args[0] === "issue" && args[1] === "create") created.issues += 1;
-		const result = spawnSync("gh", args, { encoding: "utf8" });
+		const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_OUTPUT_BYTES });
 		return {
 			status: result.status,
 			stdout: result.stdout,
@@ -404,6 +423,7 @@ async function init({ config, io, open }: Context): Promise<number> {
 async function publishSpec({ io, open }: Context, inv: PublishInvocation): Promise<number> {
 	const plan = lintedPlan(inv, io);
 	if (plan === null) return 2;
+	refuseOverLimits(plan);
 	const { ref } = await open(plan).publishSpec(specOf(inv.stem, plan));
 	io.stdout(`publish-spec ${inv.stem} -> #${ref}\n`);
 	return 0;
@@ -420,31 +440,62 @@ async function publishTickets({ io, open }: Context, inv: PublishInvocation): Pr
 			1,
 		);
 	}
+	refuseOverLimits(plan);
 	const tracker = open(plan);
-	const spec = await tracker.publishSpec(specOf(inv.stem, plan));
-	if (spec.created) io.stdout(`publish-spec ${inv.stem} -> #${spec.ref}\n`);
+	try {
+		await publishPlan(plan, tracker, inv.stem, io);
+	} catch (error) {
+		const status = report(error, io);
+		io.stderr(`${RESUME_HINT}\n`);
+		return status;
+	}
+	return 0;
+}
+
+/**
+ * The publish limits before the tracker opens, whatever the backend:
+ * GitHub refuses a plan it cannot hold (sub-issues per parent, blockers per
+ * ticket), so the local store must not come to hold one that cannot move
+ * there. Runs after the lint and before any write.
+ */
+function refuseOverLimits(plan: ParsedPlan): void {
+	assertPublishLimits(plan.waves);
+}
+
+/**
+ * The publish itself: a task the tracker already holds is reused, with its
+ * parent and blockers restated where the tracker lacks them (`rewire`); one
+ * it lacks is created blocked by every ticket of the wave before.
+ */
+async function publishPlan(
+	plan: ParsedPlan,
+	tracker: Tracker,
+	stem: string,
+	io: CliIo,
+): Promise<void> {
+	const { backend } = tracker;
+	const spec = await tracker.publishSpec(specOf(stem, plan));
+	if (spec.created) io.stdout(`publish-spec ${stem} -> #${spec.ref}\n`);
 	const existing = new Map(
-		(await tracker.backend.listTickets()).map((ticket) => [
-			key(ticket.plan, ticket.task),
-			ticket.ref,
-		]),
+		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
 	);
 	let previousWave: Ref[] = [];
 	for (const wave of plan.waves) {
 		const waveRefs: Ref[] = [];
 		for (const task of wave.tasks) {
-			const known = existing.get(key(inv.stem, task.id));
+			const known = existing.get(key(stem, task.id));
 			if (known !== undefined) {
-				waveRefs.push(known);
+				await rewire(backend, known, previousWave, spec.ref, io);
+				waveRefs.push(known.ref);
 				continue;
 			}
-			const ref = await tracker.backend.publishTicket(
+			const ref = await backend.publishTicket(
 				{
-					plan: inv.stem,
+					plan: stem,
 					task: task.id,
 					wave: wave.id,
 					title: task.title,
-					body: ticketBody(task, inv.stem),
+					body: ticketBody(task, stem),
 				},
 				previousWave,
 			);
@@ -453,7 +504,30 @@ async function publishTickets({ io, open }: Context, inv: PublishInvocation): Pr
 		}
 		previousWave = waveRefs;
 	}
-	return 0;
+}
+
+/**
+ * The wiring a reused ticket should carry, restated where the tracker
+ * lacks it: `gh` creates the issue and only then sets its parent and its
+ * blockers, so a publish that died between the two leaves a ticket the list
+ * shows without them. Each restated fact prints one line; a ticket that
+ * lacks nothing prints nothing.
+ */
+async function rewire(
+	backend: TrackerBackend,
+	ticket: Ticket,
+	blockers: Ref[],
+	parent: Ref,
+	io: CliIo,
+): Promise<void> {
+	for (const ref of blockers) {
+		if (ticket.blockers.includes(ref)) continue;
+		await backend.addEdge(ticket.ref, ref);
+		io.stdout(`edge ${ticket.task} -> #${ticket.ref}\n`);
+	}
+	if (backend.reparent === undefined || ticket.parent === parent) return;
+	await backend.reparent(ticket.ref, parent);
+	io.stdout(`parent ${ticket.task} -> #${ticket.ref}\n`);
 }
 
 async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
@@ -475,7 +549,7 @@ async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
 				write: () => backend.close(ticket.ref, comment),
 			});
 		} else if (!ticket.gap) {
-			const reason = nonEmpty(task.detail["blocked by"]) ?? NO_REASON;
+			const reason = gapReason(task);
 			changes.push({
 				line: `block ${task.id} -> #${ticket.ref}`,
 				write: () => backend.block(ticket.ref, reason),
