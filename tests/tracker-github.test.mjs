@@ -93,6 +93,16 @@ const TICKET_LISTS = [TICKET_LIST, ticketList("torus:decision")];
 const DECISION_SPEC_LIST = SPEC_LIST.map((arg, index, argv) =>
 	argv[index - 1] === "--label" ? "torus:decision" : arg,
 );
+/**
+ * `blockedBy` as `gh issue list --json` prints it (gh 2.104.0): a connection,
+ * its nodes the blocking issues and its total their count. gh unwraps the
+ * `labels` and `assignees` connections to their nodes, but prints this one
+ * whole, as it prints `subIssues`.
+ */
+const connection = (...numbers) => ({
+	nodes: numbers.map((number) => ({ number })),
+	totalCount: numbers.length,
+});
 
 /** Every backend backend() built, so the after() hook can dispose them all. */
 const backends = [];
@@ -1020,7 +1030,7 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 		assignees: [],
 		labels: [{ name: "torus:ticket" }],
 		parent: { number: 1 },
-		blockedBy: [],
+		blockedBy: connection(),
 		...extra,
 	});
 	const planTickets = [ticket(8)];
@@ -1107,7 +1117,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				assignees: [{ login: "ada" }, { login: "grace" }],
 				labels: [{ name: "torus:ticket" }],
 				parent: { number: 7 },
-				blockedBy: [{ number: 7 }, { number: 8 }],
+				blockedBy: connection(7, 8),
 			},
 			{
 				number: 12,
@@ -1117,7 +1127,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				assignees: [],
 				labels: [{ name: "torus:ticket" }, { name: "torus:gap" }],
 				parent: null,
-				blockedBy: [],
+				blockedBy: connection(),
 			},
 			{
 				number: 15,
@@ -1127,7 +1137,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				assignees: [{ login: "bo" }],
 				labels: [],
 				parent: { number: 3 },
-				blockedBy: [{ number: 3 }, { number: 4 }],
+				blockedBy: connection(3, 4),
 			},
 			{
 				number: 20,
@@ -1137,7 +1147,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				assignees: [],
 				labels: [],
 				parent: null,
-				blockedBy: [],
+				blockedBy: connection(),
 			},
 			{
 				number: 5,
@@ -1146,7 +1156,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				body: "Plan: tracker-plan\nTask: 2\nWave: 1\n",
 				assignees: [],
 				labels: [],
-				blockedBy: [],
+				blockedBy: connection(),
 			},
 		],
 	};
@@ -1204,6 +1214,118 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
 });
 
+// ---- the blockedBy connection ----
+
+/** One open ticket of the fixture plan as `issue list` prints it, wearing the `blockedBy` the test gives it. */
+const listedTicket = (number, blockedBy) => ({
+	number,
+	title: `${number}. Task`,
+	state: "OPEN",
+	body: `Plan: ${STEM}\nTask: ${number}\nWave: 1\nDelivers: Task ${number}\n`,
+	assignees: [],
+	labels: [],
+	parent: null,
+	blockedBy,
+});
+
+test("github: listTickets reads a ticket's blockers from the connection gh prints for blockedBy, the number of each node", async () => {
+	// gh prints the field whole: `{ nodes, totalCount }`, one node per blocking
+	// issue carrying that issue's own fields. `parent`, beside it, is one
+	// object. A read that took the field for a bare list saw every ticket
+	// unblocked, so the frontier listed blocked tickets and a rerun of a
+	// publish restated every edge for gh to refuse.
+	const { tracker, rec } = backend({
+		issueList: [
+			{
+				number: 6,
+				title: "6. Cut the release",
+				state: "OPEN",
+				body: "Plan: tracker-plan\nTask: 6\nWave: 2\nDelivers: Cut the release\n",
+				assignees: [],
+				labels: [{ name: "torus:ticket" }],
+				parent: {
+					id: "I_kwDOExample1",
+					number: 7,
+					title: "Tracker fixture",
+					url: "https://github.com/acme/widgets/issues/7",
+					state: "OPEN",
+				},
+				blockedBy: {
+					nodes: [
+						{
+							id: "I_kwDOExample2",
+							number: 5,
+							title: "5. Surface gap reasons",
+							url: "https://github.com/acme/widgets/issues/5",
+							state: "OPEN",
+						},
+						{
+							id: "I_kwDOExample3",
+							number: 4,
+							title: "4. Sync checkbox state",
+							url: "https://github.com/acme/widgets/issues/4",
+							state: "CLOSED",
+						},
+					],
+					totalCount: 2,
+				},
+			},
+		],
+	});
+	assert.deepEqual(
+		(await tracker.listTickets()).map((t) => [t.ref, t.blockers, t.parent]),
+		// The refs in the connection's order, as the assignees' logins come in
+		// theirs: nothing here sorts or dedupes them.
+		[[6, [5, 4], 7]],
+	);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
+});
+
+test("github: listTickets reads a blockedBy connection with no nodes as no blocker, and a bare list of issues as its numbers", async () => {
+	// A bare list of issues is read as well: it is the form gh prints for the
+	// connections it unwraps, and nothing is lost by reading both.
+	const { tracker } = backend({
+		issueList: [listedTicket(8, connection()), listedTicket(9, [{ number: 8 }])],
+	});
+	assert.deepEqual(
+		(await tracker.listTickets()).map((t) => [t.ref, t.blockers]),
+		[
+			[8, []],
+			[9, [8]],
+		],
+	);
+});
+
+test("github: listTickets reads a blockedBy of neither shape as no blocker, skips a node that is no issue, and still lists every ticket", async () => {
+	// Absent, null, a string, a connection whose nodes is not a list: each is
+	// no blocker and never a failure of the list, because a ref the tracker
+	// cannot read is unknown, and an unknown ref never blocks. Among real
+	// nodes, one that carries no number is skipped and the rest are kept.
+	const { tracker, rec } = backend({
+		issueList: [
+			listedTicket(8, undefined),
+			listedTicket(9, null),
+			listedTicket(10, "8, 9"),
+			listedTicket(11, { nodes: "8, 9", totalCount: 2 }),
+			listedTicket(12, {
+				nodes: [null, "8", { number: "9" }, { id: "I_kwDOExample4" }, { number: 10 }],
+				totalCount: 5,
+			}),
+		],
+	});
+	assert.deepEqual(
+		(await tracker.listTickets()).map((t) => [t.ref, t.blockers]),
+		[
+			[8, []],
+			[9, []],
+			[10, []],
+			[11, []],
+			[12, [10]],
+		],
+	);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
+});
+
 test("github: the default runner reads an issue list whose stdout is over 1 MiB, so a plan of a few hundred tickets still lists", async () => {
 	// The default runner spawns `gh` from PATH. For this test PATH holds the
 	// shim's directory alone, so the real gh is unreachable however this ends.
@@ -1218,7 +1340,7 @@ test("github: the default runner reads an issue list whose stdout is over 1 MiB,
 		assignees: [],
 		labels: [],
 		parent: null,
-		blockedBy: [],
+		blockedBy: connection(),
 	}));
 	const list = path.join(dir, "list.json");
 	const stdout = JSON.stringify(issues);
@@ -1269,7 +1391,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 				assignees: [],
 				labels: [],
 				parent: null,
-				blockedBy: [],
+				blockedBy: connection(),
 			},
 			{
 				number: 10,
@@ -1279,7 +1401,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 				assignees: [],
 				labels: [],
 				parent: null,
-				blockedBy: [{ number: 9 }],
+				blockedBy: connection(9),
 			},
 		],
 	});
@@ -1308,7 +1430,7 @@ test("github: listTickets reads the gap label from the resolved name and a Wave 
 				body: "Task: 1\nWave: two\n",
 				assignees: [],
 				labels: [{ name: "blocked" }],
-				blockedBy: [],
+				blockedBy: connection(),
 			},
 			{
 				number: 2,
@@ -1317,7 +1439,7 @@ test("github: listTickets reads the gap label from the resolved name and a Wave 
 				body: "Task: 2\nWave: 3\n",
 				assignees: [],
 				labels: [{ name: "torus:gap" }],
-				blockedBy: [],
+				blockedBy: connection(),
 			},
 		],
 	};

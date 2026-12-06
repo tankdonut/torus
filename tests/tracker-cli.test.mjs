@@ -1377,7 +1377,12 @@ function shape(entry) {
 		assignees: entry.assignees.map((login) => ({ login })),
 		labels: entry.labels.map((name) => ({ name })),
 		parent: entry.parent === null ? null : { number: entry.parent },
-		blockedBy: entry.blockedBy.map((number) => ({ number })),
+		// gh prints blockedBy whole, a connection, as it prints subIssues; it
+		// unwraps labels and assignees to their nodes.
+		blockedBy: {
+			nodes: entry.blockedBy.map((number) => ({ number })),
+			totalCount: entry.blockedBy.length,
+		},
 	};
 }
 function project(entry, fields) {
@@ -2391,6 +2396,59 @@ test("github: a publish that died between a ticket's create and its wiring is re
 		sb.run(["frontier", "--stem", STEM]).stdout,
 		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
 	);
+});
+
+test("github: frontier leaves a ticket blocked by open tickets off the list, and lists it once they have closed", () => {
+	const sb = githubSandbox();
+	const published = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(published.status, 0, published.stderr);
+	assert.deepEqual(
+		[11, 12].map((number) => sb.issue(number).blockedBy),
+		[
+			[8, 9, 10],
+			[8, 9, 10],
+		],
+		"the wave 2 tickets are created blocked by every ticket of wave 1",
+	);
+	const blocked = sb.run(["frontier"]);
+	assert.equal(blocked.status, 0, blocked.stderr);
+	assert.equal(
+		blocked.stdout,
+		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
+		"wave 1 alone: tickets 4 and 5 wait on it",
+	);
+	for (const id of [1, 2, 3]) {
+		const closed = sb.run(["close", "--stem", STEM, "--task", String(id)]);
+		assert.equal(closed.status, 0, closed.stderr);
+	}
+	const unblocked = sb.run(["frontier"]);
+	assert.equal(unblocked.status, 0, unblocked.stderr);
+	assert.equal(
+		unblocked.stdout,
+		"tracker-plan:\n#11\t4\tSync checkbox state\n#12\t5\tSurface gap reasons\n",
+		"with wave 1 closed, wave 2 is on the frontier",
+	);
+});
+
+test("github: a second publish-tickets restates no edge: no --add-blocked-by reaches gh, and nothing is printed", () => {
+	// A rerun reads each ticket it reuses, to restate only the wiring the
+	// tracker lacks. gh refuses a blocked-by it already holds, so a read that
+	// saw every ticket unblocked turned the silent rerun into a failure.
+	const sb = githubSandbox();
+	const first = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(first.status, 0, first.stderr);
+	const addBlockedBy = (calls) => calls.filter((argv) => argv.includes("--add-blocked-by"));
+	assert.deepEqual(
+		addBlockedBy(sb.calls()),
+		[],
+		"the first publish states its edges on the creates",
+	);
+	const before = sb.calls().length;
+	const second = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(second.status, 0, second.stderr);
+	assert.deepEqual(addBlockedBy(sb.calls().slice(before)), [], "the rerun restates no edge");
+	assert.deepEqual(ghCallsOf(sb.calls().slice(before), "create"), []);
+	assert.equal(second.stdout, "");
 });
 
 test("github: an issue list over 1 MiB of stdout still reaches the frontier", () => {

@@ -14,7 +14,7 @@
  * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label |
  * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
- * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`parent.number`, `blockedBy[].number`), once per label that marks a ticket: the kind's ticket label, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
+ * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`blockedBy.nodes[].number`, a connection gh prints whole; `parent.number`, a plain field), once per label that marks a ticket: the kind's ticket label, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
  * | Ticket re-parented | `gh issue edit <n> --parent <spec#>` | the same 100 sub-issues per parent |
  * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
@@ -664,7 +664,7 @@ function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | nu
 		open: issue["state"] === "OPEN",
 		assignee: firstLogin(issue["assignees"]),
 		gap: names(issue["labels"]).includes(gapLabel),
-		blockers: numbers(issue["blockedBy"]),
+		blockers: blockerNumbers(issue["blockedBy"]),
 		parent: parentRef(issue["parent"]),
 	};
 }
@@ -672,6 +672,23 @@ function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | nu
 /** The parent issue's number, or null when the issue has none: the field is null or absent, or carries no number. */
 function parentRef(value: unknown): Ref | null {
 	return isRecord(value) && typeof value["number"] === "number" ? value["number"] : null;
+}
+
+/**
+ * The blockers of one issue as `gh issue list --json blockedBy` prints the
+ * field: a connection, `{ nodes, totalCount }`, each node the blocking issue
+ * with its own `number`. gh unwraps the `labels` and `assignees` connections
+ * to their nodes but prints this one whole, as it prints `subIssues`. A bare
+ * list of issues is read as well; anything else is no blocker rather than a
+ * failure of the list, because a ref the tracker cannot read is unknown, and
+ * an unknown ref never blocks. The refs keep the connection's order.
+ * `totalCount` is not read: gh asks the connection for as many nodes as a
+ * ticket may hold (`MAX_TASKS_PER_WAVE`, which `assertPublishLimits` keeps a
+ * publish within), so `nodes` is never a cut page.
+ */
+function blockerNumbers(value: unknown): number[] {
+	if (isRecord(value) && Array.isArray(value.nodes)) return numbers(value.nodes);
+	return numbers(value);
 }
 
 /** The trimmed value after `Key:` on the first line of `body` that starts with it, or undefined when there is none. */
