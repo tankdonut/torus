@@ -36,6 +36,21 @@ const { createLocalBackend } = await import("../extensions/tracker/local.ts");
 const DEFAULT_LABELS = {
 	kind: { spec: "torus:spec", ticket: "torus:ticket" },
 	execution: { gap: "torus:gap" },
+	state: {
+		"needs-triage": "needs-triage",
+		"needs-info": "needs-info",
+		"ready-for-agent": "ready-for-agent",
+		"ready-for-human": "ready-for-human",
+		wontfix: "wontfix",
+	},
+	category: { bug: "bug", enhancement: "enhancement" },
+	decision: {
+		decision: "torus:decision",
+		research: "torus:decision/research",
+		prototype: "torus:decision/prototype",
+		grilling: "torus:decision/grilling",
+		task: "torus:decision/task",
+	},
 };
 const FORCED_GITHUB_MESSAGE =
 	"kind is github but origin is not a GitHub remote; point origin at GitHub or set kind local";
@@ -99,7 +114,7 @@ after(() => {
 
 // ---- labels ----
 
-test("labels: the vocabulary holds the spec, ticket, and gap labels", () => {
+test("labels: the vocabulary holds the fifteen labels across the five groups", () => {
 	assert.deepEqual(LABEL_VOCABULARY, [
 		{
 			group: "kind",
@@ -122,6 +137,90 @@ test("labels: the vocabulary holds the spec, ticket, and gap labels", () => {
 			color: "E99695",
 			description:
 				"Closed with a gap: a human decides; never on the frontier; does not block dependents",
+		},
+		{
+			group: "state",
+			role: "needs-triage",
+			label: "needs-triage",
+			color: "D876E3",
+			description: "A new issue a maintainer has yet to triage",
+		},
+		{
+			group: "state",
+			role: "needs-info",
+			label: "needs-info",
+			color: "D876E3",
+			description: "Waiting on the reporter for more information",
+		},
+		{
+			group: "state",
+			role: "ready-for-agent",
+			label: "ready-for-agent",
+			color: "D876E3",
+			description: "Fully specified, ready for an agent to pick up",
+		},
+		{
+			group: "state",
+			role: "ready-for-human",
+			label: "ready-for-human",
+			color: "D876E3",
+			description: "Ready for a human to implement",
+		},
+		{
+			group: "state",
+			role: "wontfix",
+			label: "wontfix",
+			color: "D876E3",
+			description: "Will not be actioned",
+		},
+		{
+			group: "category",
+			role: "bug",
+			label: "bug",
+			color: "FBCA04",
+			description: "Something is broken or behaves wrongly",
+		},
+		{
+			group: "category",
+			role: "enhancement",
+			label: "enhancement",
+			color: "FBCA04",
+			description: "A new feature or an improvement",
+		},
+		{
+			group: "decision",
+			role: "decision",
+			label: "torus:decision",
+			color: "5319E7",
+			description: "A decision ticket projected from the roadmap",
+		},
+		{
+			group: "decision",
+			role: "research",
+			label: "torus:decision/research",
+			color: "CCCCCC",
+			description: "Decision type: a research spike",
+		},
+		{
+			group: "decision",
+			role: "prototype",
+			label: "torus:decision/prototype",
+			color: "CCCCCC",
+			description: "Decision type: a throwaway prototype",
+		},
+		{
+			group: "decision",
+			role: "grilling",
+			label: "torus:decision/grilling",
+			color: "CCCCCC",
+			description: "Decision type: a grilling interview that fleshed out a request",
+		},
+		{
+			group: "decision",
+			role: "task",
+			label: "torus:decision/task",
+			color: "CCCCCC",
+			description: "Decision type: a task carved out of a decision",
 		},
 	]);
 });
@@ -148,6 +247,7 @@ test("labels: a user group override wins whole over the project's for that group
 		warn: out.stderr,
 	});
 	assert.deepEqual(resolved, {
+		...DEFAULT_LABELS,
 		kind: { spec: "acme:plan", ticket: "acme:task" },
 		execution: { gap: "proj:gap" },
 	});
@@ -274,6 +374,96 @@ test("labels: two colliding user overrides leave every name at the defaults with
 	assert.match(out.lines[0], /kind labels/);
 	assert.match(out.lines[1], /"custom:x"/);
 	assert.match(out.lines[1], /execution labels/);
+});
+
+test("labels: a partial state override wins its roles and leaves the others at the defaults", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: { tracker: { labels: { state: { "needs-triage": "triage:new" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, {
+		...DEFAULT_LABELS,
+		state: {
+			"needs-triage": "triage:new",
+			"needs-info": "needs-info",
+			"ready-for-agent": "ready-for-agent",
+			"ready-for-human": "ready-for-human",
+			wontfix: "wontfix",
+		},
+	});
+	assert.equal(out.lines.length, 0);
+});
+
+test("labels: a user decision override beats the project's whole group", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: {
+			tracker: {
+				labels: {
+					decision: {
+						decision: "user:adr",
+						research: "user:adr/research",
+						prototype: "user:adr/prototype",
+						grilling: "user:adr/grilling",
+						task: "user:adr/task",
+					},
+				},
+			},
+		},
+		project: {
+			tracker: {
+				labels: {
+					decision: {
+						decision: "proj:adr",
+						research: "proj:adr/research",
+						prototype: "proj:adr/prototype",
+						grilling: "proj:adr/grilling",
+						task: "proj:adr/task",
+					},
+				},
+			},
+		},
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, {
+		...DEFAULT_LABELS,
+		decision: {
+			decision: "user:adr",
+			research: "user:adr/research",
+			prototype: "user:adr/prototype",
+			grilling: "user:adr/grilling",
+			task: "user:adr/task",
+		},
+	});
+	assert.equal(out.lines.length, 0);
+});
+
+test("labels: an invalid state name falls back to the defaults with one warning naming the dotted role path", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: { tracker: { labels: { state: { "needs-triage": "" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, DEFAULT_LABELS);
+	assert.equal(out.lines.length, 1);
+	assert.match(out.lines[0], /user config "state"/);
+	assert.match(out.lines[0], /state\.needs-triage/);
+	assert.match(out.lines[0], /using the default state labels/);
+});
+
+test("labels: duplicated names in one group fall back whole", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: { tracker: { labels: { category: { bug: "acme:x", enhancement: "acme:x" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, DEFAULT_LABELS);
+	assert.equal(out.lines.length, 1);
+	assert.match(out.lines[0], /"acme:x" names/);
+	assert.match(out.lines[0], /category\.bug/);
+	assert.match(out.lines[0], /category\.enhancement/);
+	assert.match(out.lines[0], /using the default category labels/);
 });
 
 // ---- config ----
@@ -498,7 +688,11 @@ test("config: a user tracker.labels kind override beats the project's through re
 		assert.deepEqual(resolved, {
 			kind: "github",
 			repo: "acme/widgets",
-			labels: { kind: { spec: "user:plan", ticket: "user:task" }, execution: { gap: "proj:gap" } },
+			labels: {
+				...DEFAULT_LABELS,
+				kind: { spec: "user:plan", ticket: "user:task" },
+				execution: { gap: "proj:gap" },
+			},
 		});
 		assert.equal(out.lines.length, 0);
 	} finally {

@@ -11,12 +11,29 @@
 
 export interface LabelEntry {
 	/**
-	 * Group an override replaces as a whole: `kind` labels say what an issue
-	 * is, `execution` labels say what became of it.
+	 * Group an override belongs to: `kind` labels say what an issue is,
+	 * `execution` labels say what became of it, `state` labels where it sits
+	 * in triage, `category` labels what sort of work it is, and `decision`
+	 * labels a roadmap projection and its type.
 	 */
-	group: "kind" | "execution";
+	group: "kind" | "execution" | "state" | "category" | "decision";
 	/** Role inside the group. Roles are unique across groups, so they double as flat keys. */
-	role: "spec" | "ticket" | "gap";
+	role:
+		| "spec"
+		| "ticket"
+		| "gap"
+		| "needs-triage"
+		| "needs-info"
+		| "ready-for-agent"
+		| "ready-for-human"
+		| "wontfix"
+		| "bug"
+		| "enhancement"
+		| "decision"
+		| "research"
+		| "prototype"
+		| "grilling"
+		| "task";
 	/** Label name on the tracker. */
 	label: string;
 	/** Six-digit hex color without `#`, the shape `gh label create --color` takes. */
@@ -48,13 +65,107 @@ export const LABEL_VOCABULARY: readonly LabelEntry[] = [
 		description:
 			"Closed with a gap: a human decides; never on the frontier; does not block dependents",
 	},
+	{
+		group: "state",
+		role: "needs-triage",
+		label: "needs-triage",
+		color: "D876E3",
+		description: "A new issue a maintainer has yet to triage",
+	},
+	{
+		group: "state",
+		role: "needs-info",
+		label: "needs-info",
+		color: "D876E3",
+		description: "Waiting on the reporter for more information",
+	},
+	{
+		group: "state",
+		role: "ready-for-agent",
+		label: "ready-for-agent",
+		color: "D876E3",
+		description: "Fully specified, ready for an agent to pick up",
+	},
+	{
+		group: "state",
+		role: "ready-for-human",
+		label: "ready-for-human",
+		color: "D876E3",
+		description: "Ready for a human to implement",
+	},
+	{
+		group: "state",
+		role: "wontfix",
+		label: "wontfix",
+		color: "D876E3",
+		description: "Will not be actioned",
+	},
+	{
+		group: "category",
+		role: "bug",
+		label: "bug",
+		color: "FBCA04",
+		description: "Something is broken or behaves wrongly",
+	},
+	{
+		group: "category",
+		role: "enhancement",
+		label: "enhancement",
+		color: "FBCA04",
+		description: "A new feature or an improvement",
+	},
+	{
+		group: "decision",
+		role: "decision",
+		label: "torus:decision",
+		color: "5319E7",
+		description: "A decision ticket projected from the roadmap",
+	},
+	{
+		group: "decision",
+		role: "research",
+		label: "torus:decision/research",
+		color: "CCCCCC",
+		description: "Decision type: a research spike",
+	},
+	{
+		group: "decision",
+		role: "prototype",
+		label: "torus:decision/prototype",
+		color: "CCCCCC",
+		description: "Decision type: a throwaway prototype",
+	},
+	{
+		group: "decision",
+		role: "grilling",
+		label: "torus:decision/grilling",
+		color: "CCCCCC",
+		description: "Decision type: a grilling interview that fleshed out a request",
+	},
+	{
+		group: "decision",
+		role: "task",
+		label: "torus:decision/task",
+		color: "CCCCCC",
+		description: "Decision type: a task carved out of a decision",
+	},
 ];
 
 /** Roles of each group, in vocabulary order. */
 const GROUP_ROLES = {
 	kind: ["spec", "ticket"],
 	execution: ["gap"],
+	state: ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"],
+	category: ["bug", "enhancement"],
+	decision: ["decision", "research", "prototype", "grilling", "task"],
 } as const;
+
+/**
+ * Groups whose override may name a subset of the roles: the roles it leaves
+ * out keep their defaults. A kind or execution override must name every role
+ * of the group, since a plan marks its issues with all of them at once.
+ */
+const PARTIAL_GROUPS: readonly Group[] = ["state", "category", "decision"];
 
 type Group = keyof typeof GROUP_ROLES;
 type Role = LabelEntry["role"];
@@ -65,10 +176,25 @@ type Origin = "user" | "project";
 /** The groups in vocabulary order (`kind` before `execution`). */
 const GROUPS: readonly Group[] = [...new Set(LABEL_VOCABULARY.map((entry) => entry.group))];
 
-/** The three resolved label names, by group. */
+/** The resolved label names, by group. */
 export interface ResolvedLabels {
 	kind: { spec: string; ticket: string };
 	execution: { gap: string };
+	state: {
+		"needs-triage": string;
+		"needs-info": string;
+		"ready-for-agent": string;
+		"ready-for-human": string;
+		wontfix: string;
+	};
+	category: { bug: string; enhancement: string };
+	decision: {
+		decision: string;
+		research: string;
+		prototype: string;
+		grilling: string;
+		task: string;
+	};
 }
 
 export interface ResolveLabelsInput {
@@ -104,6 +230,18 @@ function defaultNames(): Record<Role, string> {
 		spec: entryFor("spec").label,
 		ticket: entryFor("ticket").label,
 		gap: entryFor("gap").label,
+		"needs-triage": entryFor("needs-triage").label,
+		"needs-info": entryFor("needs-info").label,
+		"ready-for-agent": entryFor("ready-for-agent").label,
+		"ready-for-human": entryFor("ready-for-human").label,
+		wontfix: entryFor("wontfix").label,
+		bug: entryFor("bug").label,
+		enhancement: entryFor("enhancement").label,
+		decision: entryFor("decision").label,
+		research: entryFor("research").label,
+		prototype: entryFor("prototype").label,
+		grilling: entryFor("grilling").label,
+		task: entryFor("task").label,
 	};
 }
 
@@ -117,10 +255,14 @@ function overrideGroups(config: Record<string, unknown> | undefined): Record<str
 }
 
 /**
- * Write one group's override into `names`. Every role of the group must carry
- * a non-empty string that does not start with `-` (gh would read that as a
- * flag), or the group is rejected whole (nothing is written) and the first
- * offending role comes back as text for the warning.
+ * Write one group's override into `names`. Every role the override names must
+ * carry a non-empty string that does not start with `-` (gh would read that
+ * as a flag), or the group is rejected whole (nothing is written) and the
+ * first offending role comes back as text for the warning. A partial-group
+ * override may leave roles out; the roles it leaves out keep their defaults.
+ * A kind or execution override must name every role of the group, and the
+ * problems it names are quoted, while a partial group's problems carry the
+ * dotted role path (`state.needs-triage`).
  */
 function applyGroup(
 	names: Record<Role, string>,
@@ -128,14 +270,18 @@ function applyGroup(
 	override: unknown,
 ): string | undefined {
 	if (!isPlainObject(override)) return `not an object (${JSON.stringify(override)})`;
+	const partial = PARTIAL_GROUPS.includes(group);
+	const problemFor = (role: Role, text: string) =>
+		partial ? `${group}.${role} ${text}` : `"${role}" ${text}`;
 	const values = new Map<Role, string>();
 	for (const role of GROUP_ROLES[group]) {
 		const value = override[role];
+		if (value === undefined && partial) continue;
 		if (typeof value === "string" && value.startsWith("-")) {
-			return `"${role}" is ${JSON.stringify(value)}, which gh would read as a flag`;
+			return problemFor(role, `is ${JSON.stringify(value)}, which gh would read as a flag`);
 		}
 		if (typeof value !== "string" || value === "") {
-			return value === undefined ? `"${role}" is missing` : `"${role}" is ${JSON.stringify(value)}`;
+			return problemFor(role, value === undefined ? "is missing" : `is ${JSON.stringify(value)}`);
 		}
 		values.set(role, value);
 	}
@@ -173,14 +319,15 @@ function list(items: readonly string[]): string {
 }
 
 /**
- * Resolve the three label names. Each group resolves on its own: a group
- * present in the user's `tracker.labels` wins whole, else the project's, else
- * the defaults. A group whose override lacks a role or carries an empty,
- * non-string, or leading-dash name falls back to the defaults with one
- * warning. A name used by
- * two roles would make the issues carrying it indistinguishable, so every
+ * Resolve the label names. Each group resolves on its own: a group present
+ * in the user's `tracker.labels` wins whole, else the project's, else the
+ * defaults. A state, category, or decision override may name a subset of its
+ * roles and the rest keep their defaults; a kind or execution override must
+ * be complete. A group whose override carries an empty, non-string, or
+ * leading-dash name falls back to the defaults with one warning. A name used
+ * by two roles would make the issues carrying it indistinguishable, so every
  * group still on override names falls back to the defaults, one warning per
- * group, which leaves the final three names distinct.
+ * group, which leaves the final names distinct.
  */
 export function resolveLabels(input: ResolveLabelsInput): ResolvedLabels {
 	const names = defaultNames();
@@ -211,5 +358,23 @@ export function resolveLabels(input: ResolveLabelsInput): ResolvedLabels {
 			);
 		}
 	}
-	return { kind: { spec: names.spec, ticket: names.ticket }, execution: { gap: names.gap } };
+	return {
+		kind: { spec: names.spec, ticket: names.ticket },
+		execution: { gap: names.gap },
+		state: {
+			"needs-triage": names["needs-triage"],
+			"needs-info": names["needs-info"],
+			"ready-for-agent": names["ready-for-agent"],
+			"ready-for-human": names["ready-for-human"],
+			wontfix: names.wontfix,
+		},
+		category: { bug: names.bug, enhancement: names.enhancement },
+		decision: {
+			decision: names.decision,
+			research: names.research,
+			prototype: names.prototype,
+			grilling: names.grilling,
+			task: names.task,
+		},
+	};
 }
