@@ -122,6 +122,10 @@ function recorder(script) {
 		if (args[0] === "issue" && args[1] === "list") {
 			return { status: 0, stdout: JSON.stringify(script.issueList ?? []), stderr: "" };
 		}
+		if (args[0] === "issue" && args[1] === "view") {
+			const labels = (script.issueView ?? []).map((name) => ({ name }));
+			return { status: 0, stdout: JSON.stringify({ labels }), stderr: "" };
+		}
 		if (args[0] === "issue" && args[1] === "create") {
 			const queue = script.createUrls ?? [];
 			const url =
@@ -157,6 +161,19 @@ function shape(args) {
 }
 
 const shapes = (rec) => rec.calls.map((call) => shape(call.args));
+
+/** The argv of the `gh label create` the tests expect: name, color, description. */
+const labelCreate = (name, color, description) => [
+	"label",
+	"create",
+	name,
+	"--repo",
+	REPO,
+	"--color",
+	color,
+	"--description",
+	description,
+];
 
 const specInput = (stem = STEM) => ({
 	plan: stem,
@@ -347,6 +364,90 @@ test("github: ensureLabels colors a renamed role from its vocabulary entry and a
 				"Closed with a gap: a human decides; never on the frontier; does not block dependents",
 			],
 			["label", "create", "torus:spec", "--repo", REPO, "--color", "CCCCCC"],
+		],
+	);
+});
+
+/** The defaults all five groups resolve to: the three-group DEFAULT_LABELS plus the triage groups the CLI's init and state build. */
+const TRIAGE_LABELS = {
+	...DEFAULT_LABELS,
+	state: {
+		"needs-triage": "needs-triage",
+		"needs-info": "needs-info",
+		"ready-for-agent": "ready-for-agent",
+		"ready-for-human": "ready-for-human",
+		wontfix: "wontfix",
+	},
+	category: { bug: "bug", enhancement: "enhancement" },
+	decision: {
+		decision: "torus:decision",
+		research: "torus:decision/research",
+		prototype: "torus:decision/prototype",
+		grilling: "torus:decision/grilling",
+		task: "torus:decision/task",
+	},
+};
+
+test("github: init's label list is the fifteen resolved names, each created with its vocabulary color and description", async () => {
+	const { tracker, rec } = backend({}, { labels: TRIAGE_LABELS });
+	const names = [
+		...Object.values(TRIAGE_LABELS.kind),
+		...Object.values(TRIAGE_LABELS.execution),
+		...Object.values(TRIAGE_LABELS.state),
+		...Object.values(TRIAGE_LABELS.category),
+		...Object.values(TRIAGE_LABELS.decision),
+	];
+	assert.equal(new Set(names).size, 15);
+	await tracker.ensureLabels(names);
+	const creates = shapes(rec).filter((args) => args[0] === "label" && args[1] === "create");
+	assert.deepEqual(
+		creates.map((args) => args[2]),
+		names,
+	);
+	assert.deepEqual(creates, [
+		labelCreate("torus:spec", "5319E7", "A torus plan published as the parent issue"),
+		labelCreate("torus:ticket", "0075CA", "One wave task of a published plan"),
+		labelCreate(
+			"torus:gap",
+			"E99695",
+			"Closed with a gap: a human decides; never on the frontier; does not block dependents",
+		),
+		labelCreate("needs-triage", "D876E3", "A new issue a maintainer has yet to triage"),
+		labelCreate("needs-info", "D876E3", "Waiting on the reporter for more information"),
+		labelCreate("ready-for-agent", "D876E3", "Fully specified, ready for an agent to pick up"),
+		labelCreate("ready-for-human", "D876E3", "Ready for a human to implement"),
+		labelCreate("wontfix", "D876E3", "Will not be actioned"),
+		labelCreate("bug", "FBCA04", "Something is broken or behaves wrongly"),
+		labelCreate("enhancement", "FBCA04", "A new feature or an improvement"),
+		labelCreate("torus:decision", "5319E7", "A decision ticket projected from the roadmap"),
+		labelCreate("torus:decision/research", "CCCCCC", "Decision type: a research spike"),
+		labelCreate("torus:decision/prototype", "CCCCCC", "Decision type: a throwaway prototype"),
+		labelCreate(
+			"torus:decision/grilling",
+			"CCCCCC",
+			"Decision type: a grilling interview that fleshed out a request",
+		),
+		labelCreate("torus:decision/task", "CCCCCC", "Decision type: a task carved out of a decision"),
+	]);
+});
+
+test("github: ensureLabels follows a renamed triage label to its vocabulary entry, and creates a name no role resolves to generically", async () => {
+	const labels = {
+		...TRIAGE_LABELS,
+		state: { ...TRIAGE_LABELS.state, "needs-info": "awaiting-info" },
+		decision: { ...TRIAGE_LABELS.decision, research: "spike" },
+	};
+	const { tracker, rec } = backend({}, { labels });
+	// The lookup keys on the resolved role names, so the vocabulary's own
+	// "needs-info", its role renamed away, is a name no role resolves to.
+	await tracker.ensureLabels(["awaiting-info", "spike", "needs-info", "help wanted"]);
+	assert.deepEqual(
+		shapes(rec).filter((args) => args[1] === "create"),
+		[
+			labelCreate("awaiting-info", "D876E3", "Waiting on the reporter for more information"),
+			labelCreate("spike", "CCCCCC", "Decision type: a research spike"),
+			["label", "create", "needs-info", "--repo", REPO, "--color", "CCCCCC"],
+			["label", "create", "help wanted", "--repo", REPO, "--color", "CCCCCC"],
 		],
 	);
 });
@@ -888,6 +989,45 @@ test("github: claim records issue edit <ref> --repo <repo> --add-assignee <who>"
 	assert.deepEqual(shapes(rec).slice(2), [
 		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
 	]);
+});
+
+// ---- triage: state and brief ----
+
+test("github: state on a raw issue passes the ref through, reads the labels once, and edits once with the resolved names", async () => {
+	const { tracker, rec } = backend(
+		{ issueView: ["needs-triage", "torus:ticket"] },
+		{ labels: TRIAGE_LABELS },
+	);
+	await tracker.applyState(42, { state: "ready-for-agent", category: "bug" });
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "view", "42", "--repo", REPO, "--json", "labels"],
+		[
+			"issue",
+			"edit",
+			"42",
+			"--repo",
+			REPO,
+			"--remove-label",
+			"needs-triage",
+			"--add-label",
+			"ready-for-agent,bug",
+		],
+	]);
+});
+
+test("github: brief's comment body is the disclaimer, a blank line, then the file verbatim, on one issue comment", async () => {
+	const { tracker, rec } = backend({}, { labels: TRIAGE_LABELS });
+	await tracker.comment(
+		9,
+		"> *This was generated by AI during triage.*\n\nStale build; asked for a fresh log.\n",
+	);
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "comment", "9", "--repo", REPO, "--body-file", "<body-file>"],
+	]);
+	assert.equal(
+		rec.calls.at(-1).body,
+		"> *This was generated by AI during triage.*\n\nStale build; asked for a fresh log.\n",
+	);
 });
 
 test("github: dispose removes the body-file directory and is safe to call again", async () => {

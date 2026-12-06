@@ -94,7 +94,7 @@ const ISSUE_URL_RE = /\/issues\/(\d+)/;
 /** `gh version X.Y.Z`, the first line of `gh --version`. */
 const VERSION_RE = /^gh version (\d+)\.(\d+)\.(\d+)/m;
 const FLOOR = GH_FLOOR.split(".").map(Number);
-/** Color of a requested label that is none of the three roles. */
+/** Color of a requested label that no role of the vocabulary resolves to. */
 const GENERIC_COLOR = "CCCCCC";
 /** Most stdout one `gh` command may produce: the 1 MiB default of `spawnSync` killed `issue list` at about 230 tickets carrying their bodies. */
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -151,12 +151,19 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 
 	/** The spec issue this backend published or reused for each plan stem; a ticket's `--parent`. */
 	const specRefByPlan = new Map<string, Ref>();
-	/** The vocabulary entry behind each resolved role name, for the color and description of a label this backend creates. */
-	const entryByName = new Map<string, LabelEntry>([
-		[labels.kind.spec, entryFor("spec")],
-		[labels.kind.ticket, entryFor("ticket")],
-		[labels.execution.gap, entryFor("gap")],
-	]);
+	/**
+	 * The vocabulary entry behind each resolved role name, for the color and
+	 * description of a label this backend creates. Every group of the vocabulary
+	 * counts, so a renamed state, category, or decision label is created with its
+	 * group's color and its description; a group `labels` leaves out contributes
+	 * nothing, and a name no role resolves to gets GENERIC_COLOR and no description.
+	 */
+	const entryByName = new Map<string, LabelEntry>();
+	for (const entry of LABEL_VOCABULARY) {
+		const group: unknown = labels[entry.group];
+		const name = isRecord(group) ? group[entry.role] : undefined;
+		if (typeof name === "string") entryByName.set(name, entry);
+	}
 	let ready = false;
 	let writes = 0;
 	let tempDir: string | null = null;
@@ -448,13 +455,6 @@ function labelNames(result: RunGhResult, args: string[]): string[] {
 		);
 	}
 	return names(labels);
-}
-
-/** The vocabulary entry of a role; the vocabulary is fixed, so a missing role is a programming error, not a tracker failure. */
-function entryFor(role: LabelEntry["role"]): LabelEntry {
-	const entry = LABEL_VOCABULARY.find((candidate) => candidate.role === role);
-	if (entry === undefined) throw new Error(`tracker label vocabulary lacks the "${role}" role`);
-	return entry;
 }
 
 /** Exit code 3 for a check command that produced no exit status: gh is not installed, or something else kept it from running. */

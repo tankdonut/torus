@@ -7,7 +7,7 @@
  *
  * | Command | Options | Does |
  * |---|---|---|
- * | `init` | none | ensures the three labels; prints the kind, the repo, and the count |
+ * | `init` | none | ensures the labels; prints the kind, the repo, and the count |
  * | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec |
  * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks |
  * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
@@ -15,6 +15,8 @@
  * | `close` | `--task <id> [--evidence-file <path>]` | closes a ticket with a dated `Done:` comment and a file as evidence |
  * | `block` | `--task <id> [--reason <text>]` | marks a ticket a gap |
  * | `claim` | `--task <id> [--as <login>]` | assigns a ticket |
+ * | `state` | `--state <name> [--category <name>]`, with `--issue <n>` or the ticket form | sets one issue's triage state and/or category |
+ * | `brief` | `--evidence-file <path>`, with `--issue <n>` or the ticket form | posts the file as one comment under the AI disclaimer |
  * | `sync` | `--plan <file>` | pushes the plan's checkbox state onto its tickets |
  *
  * A command names its plan by `--stem <name>` or by `--plan <file>`, whose
@@ -42,7 +44,7 @@ import type { ParsedPlan } from "../plangrammar.ts";
 import { lintPlan, parsePlan } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
 import { resolveTrackerConfig } from "./config.ts";
-import type { Ref, SpecInput, Ticket, TrackerBackend } from "./core.ts";
+import type { Ref, SpecInput, Ticket, TrackerBackend, TriageChange } from "./core.ts";
 import { computeFrontier, gapReason, specBody, ticketBody } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
@@ -64,6 +66,9 @@ const OPTIONS = {
 	"evidence-file": { type: "string" },
 	reason: { type: "string" },
 	as: { type: "string" },
+	state: { type: "string" },
+	category: { type: "string" },
+	issue: { type: "string" },
 	cwd: { type: "string" },
 } as const;
 
@@ -75,6 +80,9 @@ interface Values {
 	"evidence-file"?: string;
 	reason?: string;
 	as?: string;
+	state?: string;
+	category?: string;
+	issue?: string;
 	cwd?: string;
 }
 
@@ -89,6 +97,10 @@ const USAGE = {
 	block:
 		"tracker block (--plan <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
 	claim: "tracker claim (--plan <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
+	state:
+		"tracker state (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--cwd <dir>]",
+	brief:
+		"tracker brief (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --evidence-file <path> [--cwd <dir>]",
 	sync: "tracker sync --plan <file> [--cwd <dir>]",
 } as const;
 
@@ -98,7 +110,7 @@ type TicketCommand = "edge" | "close" | "block" | "claim";
 
 const COMMANDS_USAGE = `usage: tracker <${Object.keys(USAGE).join(" | ")}> ...`;
 
-/** One validated invocation. `repo` is the resolved `--cwd`; `stem` is the plan every ticket names, null when the command reads every plan. */
+/** One validated invocation. `repo` is the resolved `--cwd`; `stem` is the plan every ticket names, null when the command reads every plan; the triage commands carry a `target` instead. */
 type Invocation =
 	| { command: "init"; repo: string; stem: null }
 	| { command: "frontier"; repo: string; stem: string | null }
@@ -108,7 +120,12 @@ type Invocation =
 	| { command: "edge"; repo: string; stem: string; task: string; blockedBy: string }
 	| { command: "close"; repo: string; stem: string; task: string; evidenceFile: string | undefined }
 	| { command: "block"; repo: string; stem: string; task: string; reason: string | undefined }
-	| { command: "claim"; repo: string; stem: string; task: string; as: string | undefined };
+	| { command: "claim"; repo: string; stem: string; task: string; as: string | undefined }
+	| { command: "state"; repo: string; target: Target; state: string; category?: string }
+	| { command: "brief"; repo: string; target: Target; evidenceFile: string };
+
+/** What a `state` or `brief` invocation addresses: a raw issue or PR number, or one published ticket. */
+type Target = { kind: "issue"; number: number } | { kind: "ticket"; stem: string; task: string };
 
 /** The commands that read the plan file; `planFile` is as written on the command line and resolves against the invoking directory. */
 type PlanInvocation = Extract<Invocation, { planFile: string }>;
@@ -196,12 +213,19 @@ async function run(
 		io.stdout("tracker: off\n");
 		return 0;
 	}
-	if (invocation.stem !== null) validateStem(invocation.stem);
+	/** The stem the invocation scopes to: the plan and ticket commands name one, and a triage command's ticket target does. */
+	const stem =
+		"stem" in invocation
+			? invocation.stem
+			: invocation.target.kind === "ticket"
+				? invocation.target.stem
+				: null;
+	if (stem !== null) validateStem(stem);
 	const ctx: Context = {
 		io,
 		config,
 		open: (plan) => {
-			const tracker = buildTracker(config, invocation.repo, invocation.stem, plan);
+			const tracker = buildTracker(config, invocation.repo, stem, plan);
 			held.backend = tracker.backend;
 			return tracker;
 		},
@@ -225,6 +249,10 @@ async function run(
 			return await block(ctx, invocation);
 		case "claim":
 			return await claim(ctx, invocation);
+		case "state":
+			return await state(ctx, invocation);
+		case "brief":
+			return await brief(ctx, invocation);
 	}
 }
 
@@ -291,6 +319,17 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 			const ticket = ticketInvocation(name, values, fromPlan, repo, hint);
 			return ticket === undefined ? undefined : { ...ticket, as: values.as };
 		}
+		case "state":
+		case "brief": {
+			const target = targetOf(name, values, fromPlan, io, hint);
+			if (target === undefined) return undefined;
+			if (name === "state") {
+				if (values.state === undefined) return hint("--state <name>");
+				return { command: name, repo, target, state: values.state, category: values.category };
+			}
+			if (values["evidence-file"] === undefined) return hint("--evidence-file <path>");
+			return { command: name, repo, target, evidenceFile: values["evidence-file"] };
+		}
 	}
 }
 
@@ -332,6 +371,44 @@ function ticketInvocation<C extends TicketCommand>(
 	const task = values.task;
 	if (task === undefined) return hint("--task <id>");
 	return { command, repo, stem, task };
+}
+
+/**
+ * The issue a `state` or `brief` invocation addresses: `--issue <n>`, or the
+ * ticket form (`--stem` or `--plan` plus `--task`). Undefined after the
+ * reason reached stderr: the two forms mixed, a non-numeric `--issue`, or a
+ * missing piece of the ticket form.
+ */
+function targetOf(
+	command: "state" | "brief",
+	values: Values,
+	fromPlan: string | undefined,
+	io: CliIo,
+	hint: (missing: string) => undefined,
+): Target | undefined {
+	const issue = values.issue;
+	const ticketForm =
+		values.task !== undefined ||
+		values.stem !== undefined ||
+		values.plan !== undefined ||
+		fromPlan !== undefined;
+	if (issue !== undefined && ticketForm) {
+		return hint("--issue <n> or the ticket form, not both");
+	}
+	if (issue !== undefined) {
+		if (!/^\d+$/.test(issue)) {
+			io.stderr(
+				`tracker: --issue must be an issue number, not ${JSON.stringify(issue)}\nusage: ${USAGE[command]}\n`,
+			);
+			return undefined;
+		}
+		return { kind: "issue", number: Number(issue) };
+	}
+	const stem = values.stem ?? fromPlan;
+	if (stem === undefined) return hint("--issue <n> or (--plan <file> | --stem <name>) --task <id>");
+	const task = values.task;
+	if (task === undefined) return hint("--task <id>");
+	return { kind: "ticket", stem, task };
 }
 
 function report(error: unknown, io: CliIo): number {
@@ -413,10 +490,17 @@ function countingGh(created: { issues: number }): RunGh {
 async function init({ config, io, open }: Context): Promise<number> {
 	io.stdout(`kind ${config.kind}\n`);
 	if (config.repo !== null) io.stdout(`repo ${config.repo}\n`);
-	const labels = [config.labels.kind.spec, config.labels.kind.ticket, config.labels.execution.gap];
-	await open().backend.ensureLabels(labels);
+	const labels = [
+		...Object.values(config.labels.kind),
+		...Object.values(config.labels.execution),
+		...Object.values(config.labels.state),
+		...Object.values(config.labels.category),
+		...Object.values(config.labels.decision),
+	];
+	const unique = [...new Set(labels)];
+	await open().backend.ensureLabels(unique);
 	// ensureLabels ends with every requested label in place; the local backend keeps no labels.
-	io.stdout(`labels ensured ${config.kind === "github" ? labels.length : 0}\n`);
+	io.stdout(`labels ensured ${config.kind === "github" ? unique.length : 0}\n`);
 	return 0;
 }
 
@@ -625,6 +709,78 @@ async function claim({ config, io, open }: Context, inv: Of<"claim">): Promise<n
 	await backend.claim(ticket.ref, who);
 	io.stdout(`claim ${ticket.task} -> #${ticket.ref}\n`);
 	return 0;
+}
+
+/**
+ * The triage labels of one issue: the resolved names of the `--state` and
+ * `--category` roles go on through the backend's `applyState`, and every
+ * other label of the same group comes off. Both values are validated
+ * against the resolved vocabulary, and a raw issue is refused on the local
+ * store, before the backend opens, so nothing is read or written. Each
+ * applied label prints one `state <target> -> <label>` line, the label the
+ * tracker actually carries.
+ */
+async function state({ config, io, open }: Context, inv: Of<"state">): Promise<number> {
+	const states = config.labels.state as Record<string, string>;
+	const categories = config.labels.category as Record<string, string>;
+	if (!Object.hasOwn(states, inv.state)) {
+		io.stderr(
+			`tracker: unknown state ${JSON.stringify(inv.state)}: the resolved states are ${Object.values(states).join(", ")}\nusage: ${USAGE.state}\n`,
+		);
+		return 2;
+	}
+	if (inv.category !== undefined && !Object.hasOwn(categories, inv.category)) {
+		io.stderr(
+			`tracker: unknown category ${JSON.stringify(inv.category)}: the resolved categories are ${Object.values(categories).join(", ")}\nusage: ${USAGE.state}\n`,
+		);
+		return 2;
+	}
+	if (config.kind === "local" && inv.target.kind === "issue") {
+		throw new TrackerError(
+			"local store holds no raw issues; address a published ticket with --stem/--task",
+			2,
+		);
+	}
+	const { backend } = open();
+	const ref = await refOf(backend, inv.target);
+	const change: TriageChange = { state: inv.state };
+	if (inv.category !== undefined) change.category = inv.category;
+	await backend.applyState(ref, change);
+	const target = targetName(inv.target);
+	io.stdout(`state ${target} -> ${states[inv.state]}\n`);
+	if (inv.category !== undefined) io.stdout(`state ${target} -> ${categories[inv.category]}\n`);
+	return 0;
+}
+
+/** The disclosure line every `brief` comment opens with. */
+const BRIEF_DISCLAIMER = "> *This was generated by AI during triage.*";
+
+/**
+ * One AI-disclosed triage brief: the disclaimer, a blank line, then the
+ * evidence file verbatim, posted through the backend's `comment`. GitHub
+ * prints `brief <target> -> #<ref>` for the issue the comment landed on;
+ * the local comment is a bullet in the ticket file with no id of its own,
+ * so it prints `brief <target>` alone.
+ */
+async function brief({ config, io, open }: Context, inv: Of<"brief">): Promise<number> {
+	const text = readEvidence(path.resolve(io.cwd, inv.evidenceFile));
+	const { backend } = open();
+	const ref = await refOf(backend, inv.target);
+	await backend.comment(ref, `${BRIEF_DISCLAIMER}\n\n${text}`);
+	const target = targetName(inv.target);
+	io.stdout(config.kind === "github" ? `brief ${target} -> #${ref}\n` : `brief ${target}\n`);
+	return 0;
+}
+
+/** The ref a triage target addresses: the raw issue or PR number, or the published ticket's. */
+async function refOf(backend: TrackerBackend, target: Target): Promise<Ref> {
+	if (target.kind === "issue") return target.number;
+	return ticketOf(await ticketsOf(backend, target.stem), target.task).ref;
+}
+
+/** How a triage target is named on stdout: `#<n>` for a raw issue, the task id for a ticket. */
+function targetName(target: Target): string {
+	return target.kind === "issue" ? `#${target.number}` : target.task;
 }
 
 /** The plan's tickets as the tracker lists them: every ticket carries its plan stem, so the stem is the filter. */
