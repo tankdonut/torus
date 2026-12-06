@@ -1291,6 +1291,10 @@ test("failure: TORUS_TRACKER=github on a repository without a GitHub origin exit
 // labels the host of a new repository is seeding in the background, as GitHub
 // does: the state does not hold them when `label list` runs, and the
 // `label create` of one lands it, then answers gh's ALREADY_EXISTS and exits 1.
+// GH_SHIM_UNSEEDED=1 is the moment before that: the repository holds no label
+// yet, and `label list` prints nothing at all over zero labels, as gh does
+// (an `issue list` over no issue prints []); by default the shim prints []
+// there.
 /** gh's stderr when `label create` names a label the repository already carries; `%s` is the name. */
 const ALREADY_EXISTS =
 	'label with name "%s" already exists; use `--force` to update its color and description';
@@ -1304,6 +1308,7 @@ const stateFile = process.env.GH_SHIM_STATE;
 const FAIL = process.env.GH_SHIM_FAIL || "";
 const HUGE = process.env.GH_SHIM_HUGE === "1";
 const SEEDS = (process.env.GH_SHIM_SEEDS || "").split(",").filter((name) => name !== "");
+const UNSEEDED = process.env.GH_SHIM_UNSEEDED === "1";
 
 function record(entry) {
 	if (logFile) fs.appendFileSync(logFile, JSON.stringify(entry) + "\n");
@@ -1414,7 +1419,9 @@ if (noun === "auth" && verb === "status" && words.length === 2) {
 
 if (noun === "label" && verb === "list" && words.length === 2) {
 	if (!fields().every((field) => field === "name")) unknown();
-	process.stdout.write(JSON.stringify(state.labels.map((name) => ({ name }))) + "\n");
+	if (!UNSEEDED || state.labels.length > 0) {
+		process.stdout.write(JSON.stringify(state.labels.map((name) => ({ name }))) + "\n");
+	}
 	record(argv);
 	process.exit(0);
 }
@@ -1692,6 +1699,25 @@ test("github: init on a repository GitHub is still seeding leaves the seeded lab
 	assert.ok(
 		created.every((argv) => !argv.includes("--force")),
 		"no create forces a seed",
+	);
+	assert.deepEqual(sb.state().labels, INIT_LABELS);
+});
+
+test("github: init on a repository that holds no label yet, whose label list prints nothing, ensures the fifteen and exits 0", () => {
+	const sb = githubSandbox();
+	const out = sb.run(["init"], { GH_SHIM_UNSEEDED: "1" });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(out.stderr, "");
+	assert.deepEqual(lines(out.stdout), ["kind github", "repo acme/widgets", "labels ensured 15"]);
+	assert.deepEqual(sb.calls().slice(0, 3), [
+		["--version"],
+		["auth", "status"],
+		["label", "list", "--repo", GH_REPO, "--json", "name", "--limit", "200"],
+	]);
+	const created = sb.calls().filter((argv) => argv[0] === "label" && argv[1] === "create");
+	assert.deepEqual(
+		created.map((argv) => argv[2]),
+		INIT_LABELS,
 	);
 	assert.deepEqual(sb.state().labels, INIT_LABELS);
 });

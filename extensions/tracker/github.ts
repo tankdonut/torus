@@ -246,7 +246,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		async ensureLabels(requested) {
 			const list = ["label", "list", "--repo", repo, "--json", "name", "--limit", "200"];
 			const existing = new Set<string>();
-			for (const entry of readArray(run(list), list)) {
+			for (const entry of readLabelList(run(list), list)) {
 				if (isRecord(entry) && typeof entry["name"] === "string") existing.add(entry["name"]);
 			}
 			for (const name of new Set(requested)) {
@@ -597,6 +597,17 @@ function readArray(result: RunGhResult, args: string[]): unknown[] {
 		);
 	}
 	return parsed;
+}
+
+/**
+ * The entries `gh label list --json name` printed, as readArray reads them,
+ * except that no stdout at all is a repository carrying no label: gh prints
+ * nothing for zero labels, where an `issue list` over zero issues prints
+ * `[]`. GitHub seeds a new repository's labels in the background, so a
+ * repository created a moment before lists exactly that.
+ */
+function readLabelList(result: RunGhResult, args: string[]): unknown[] {
+	return result.stdout.trim() === "" ? [] : readArray(result, args);
 }
 
 /** The issue whose body carries `Plan: <stem>` and no `Task:` line, with its title, or null when the list holds none: an issue with a `Task:` line is a ticket of the same stem, never its spec. */

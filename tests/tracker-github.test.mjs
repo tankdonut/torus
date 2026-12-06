@@ -464,6 +464,12 @@ const refusedCreate = (name, stderr) => ({
 /** The recorded argv of every `label create`. */
 const labelCreates = (rec) =>
 	shapes(rec).filter((args) => args[0] === "label" && args[1] === "create");
+/** A list that printed nothing at all: what `gh label list --json name` answers over zero labels. */
+const EMPTY_LIST = { status: 0, stdout: "", stderr: "" };
+/** The script of a backend whose `label list` answers `answer` instead of the script's list. */
+const labelListAnswer = (answer) => ({
+	overrides: (args) => (args[0] === "label" && args[1] === "list" ? answer : undefined),
+});
 
 test("github: ensureLabels counts a label as ensured when its create is refused with already exists, as on a repository GitHub is still seeding", async () => {
 	// The list is read before any seed lands and shows nothing; each of the
@@ -489,6 +495,65 @@ test("github: ensureLabels counts a label as ensured when its create is refused 
 		"the list is not read again",
 	);
 	assert.equal(new Set(names).size, 15, "what init prints as labels ensured");
+});
+
+test("github: ensureLabels reads a label list that printed nothing as no labels, and creates every requested name", async () => {
+	// gh prints nothing at all for zero labels, where an issue list over zero
+	// issues prints [], so a repository GitHub has not seeded yet lists empty.
+	const { tracker, rec } = backend(labelListAnswer(EMPTY_LIST));
+	const names = initNames();
+	await tracker.ensureLabels(names);
+	assert.deepEqual(shapes(rec).slice(0, 3), [["--version"], ["auth", "status"], LABEL_LIST]);
+	assert.equal(shapes(rec).length, 18, "the list is read once and followed by fifteen creates");
+	assert.deepEqual(
+		labelCreates(rec).map((args) => args[2]),
+		names,
+		"nothing counted as present, so every name was attempted",
+	);
+});
+
+test("github: ensureLabels still fails when the label list printed something that is not a JSON list, creating nothing", async () => {
+	const { tracker, rec } = backend(
+		labelListAnswer({ status: 0, stdout: "gh: network error\n", stderr: "" }),
+	);
+	await assert.rejects(
+		() => tracker.ensureLabels(initNames()),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message ===
+				"gh label list --repo acme/widgets --json name --limit 200 printed a JSON list this backend could not read: gh: network error" &&
+			error.argv?.join(" ") === LABEL_LIST.join(" "),
+	);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], LABEL_LIST]);
+});
+
+test("github: an issue list that printed nothing still throws exit code 1 as unreadable, for the spec lookup and the ticket list alike", async () => {
+	// Only the label list may print nothing: gh prints [] for zero issues, so
+	// an empty stdout there is output this backend could not read, and a spec
+	// is never created over it.
+	const emptyIssueList = {
+		overrides: (args) => (args[0] === "issue" && args[1] === "list" ? EMPTY_LIST : undefined),
+	};
+	const spec = backend(emptyIssueList);
+	await assert.rejects(
+		() => spec.tracker.publishSpec(specInput()),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message ===
+				"gh issue list --repo acme/widgets --label torus:spec --state all --limit 500 --json number,title,body,labels printed a JSON list this backend could not read: " &&
+			error.argv?.join(" ") === SPEC_LIST.join(" "),
+	);
+	assert.deepEqual(shapes(spec.rec), [["--version"], ["auth", "status"], SPEC_LIST]);
+	const tickets = backend(emptyIssueList);
+	await assert.rejects(
+		() => tickets.tracker.listTickets(),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message ===
+				"gh issue list --repo acme/widgets --label torus:ticket --state all --limit 500 --json number,title,state,body,assignees,labels,parent,blockedBy printed a JSON list this backend could not read: " &&
+			error.argv?.join(" ") === TICKET_LIST.join(" "),
+	);
+	assert.deepEqual(shapes(tickets.rec), [["--version"], ["auth", "status"], TICKET_LIST]);
 });
 
 test("github: ensureLabels still fails on a create that failed for any other reason, with its argv and stderr, and stops there", async () => {
