@@ -63,6 +63,17 @@ export interface TicketInput {
  * the backend can see, which is all `computeFrontier` needs. A store with
  * one level of nesting never re-parents, so `reparent` is optional.
  */
+/**
+ * One triage change for `applyState`: the state and/or category to set, each
+ * named by its role in the label vocabulary (`needs-info`, `bug`). At least
+ * one field must be present — the CLI layer enforces that — and a change
+ * with neither is a defined no-op: the backend reads and writes nothing.
+ */
+export interface TriageChange {
+	state?: string;
+	category?: string;
+}
+
 export interface TrackerBackend {
 	ensureLabels(labels: string[]): Promise<void>;
 	publishSpec(spec: SpecInput): Promise<Ref>;
@@ -72,6 +83,16 @@ export interface TrackerBackend {
 	reparent?(child: Ref, parent: Ref): Promise<void>;
 	close(ref: Ref, comment: string, evidence?: string): Promise<void>;
 	block(ref: Ref, reason: string): Promise<void>;
+	/**
+	 * Set a ticket's triage state and/or category: the requested labels go
+	 * on, every other label of the same resolved group comes off, and labels
+	 * outside the two groups stay. Each field of `change` names a role of its
+	 * group, and the backend applies the name its resolved vocabulary gives
+	 * that role.
+	 */
+	applyState(ref: Ref, change: TriageChange): Promise<void>;
+	/** Post `text` verbatim as a comment on the issue. */
+	comment(ref: Ref, text: string): Promise<void>;
 	listTickets(): Promise<Ticket[]>;
 	claim(ref: Ref, who: string): Promise<void>;
 	dispose(): void;

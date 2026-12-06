@@ -18,6 +18,8 @@
  * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
  * | Claim | `gh issue edit <n> --add-assignee <who>` | `@me` self-assigns |
+ * | Triage state/category | `gh issue view <n> --json labels`, then one `gh issue edit <n> --remove-label a,b --add-label c,d` | the add half carries only names the issue lacks, the remove half only ones it has; either half may be dropped when empty, and both empty writes nothing |
+ * | Comment | `gh issue comment <n> --body-file F` | the body travels verbatim |
  * | Labels | `gh label list --json name`, `gh label create <name> --color <hex> --description <text>` | the color is six hex digits without `#` |
  *
  * GitHub hosts the features from GHES 3.16 (sub-issues) and 3.19
@@ -344,6 +346,34 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			]);
 		},
 
+		/**
+		 * One read (`issue view --json labels`) and at most one edit. The
+		 * removal half is the resolved state and category names the issue now
+		 * carries minus the requested ones; the add half is the requested names
+		 * it does not yet carry. An empty change reads and writes nothing.
+		 */
+		async applyState(ref, change) {
+			if (change.state === undefined && change.category === undefined) return;
+			const state = change.state === undefined ? null : triageName(labels, "state", change.state);
+			const category =
+				change.category === undefined ? null : triageName(labels, "category", change.category);
+			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "labels"];
+			const current = new Set(labelNames(run(view), view));
+			const remove = [...current].filter(
+				(name) => isTriageName(labels, name) && name !== state && name !== category,
+			);
+			const add = [state, category].filter((name) => name !== null && !current.has(name));
+			if (remove.length === 0 && add.length === 0) return;
+			const edit = ["issue", "edit", String(ref), "--repo", repo];
+			if (remove.length > 0) edit.push("--remove-label", remove.join(","));
+			if (add.length > 0) edit.push("--add-label", add.join(","));
+			await write(edit);
+		},
+
+		async comment(ref, text) {
+			await write(["issue", "comment", String(ref), "--repo", repo, "--body-file", bodyFile(text)]);
+		},
+
 		async listTickets() {
 			const list = [
 				"issue",
@@ -379,6 +409,45 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			tempDir = null;
 		},
 	};
+}
+
+/** The resolved name of a state or category role; anything else is a contract violation, not a tracker failure. */
+function triageName(labels: ResolvedLabels, group: "state" | "category", role: string): string {
+	const name = (labels[group] as Record<string, string>)[role];
+	if (name === undefined) {
+		throw new Error(
+			`applyState: ${JSON.stringify(role)} is not a ${group} role of the resolved labels`,
+		);
+	}
+	return name;
+}
+
+/** True when the name is one of the resolved state or category names. */
+function isTriageName(labels: ResolvedLabels, name: string): boolean {
+	return (
+		(Object.values(labels.state) as string[]).includes(name) ||
+		(Object.values(labels.category) as string[]).includes(name)
+	);
+}
+
+/** The label names `gh issue view --json labels` printed; anything else is a failure naming the command. */
+function labelNames(result: RunGhResult, args: string[]): string[] {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(result.stdout);
+	} catch {
+		parsed = undefined;
+	}
+	const labels = isRecord(parsed) ? parsed["labels"] : undefined;
+	if (!Array.isArray(labels)) {
+		throw new TrackerError(
+			`gh ${args.join(" ")} printed labels this backend could not read: ${result.stdout.trim()}`,
+			1,
+			args,
+			result.stderr,
+		);
+	}
+	return names(labels);
 }
 
 /** The vocabulary entry of a role; the vocabulary is fixed, so a missing role is a programming error, not a tracker failure. */

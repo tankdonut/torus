@@ -6,7 +6,9 @@
  * Markdown a team can read, hand-edit, and commit is the point, so a ticket
  * file is a header block (`Key: value` lines up to the first blank line), the
  * published body verbatim, the edge and gap facts as lines closing the body
- * block, and a `## Comments` log of dated bullets. Every write reparses the
+ * block, and a `## Comments` log of dated bullets. The triage `State:` and
+ * `Category:` lines are header lines `applyState` sets; a file that predates
+ * them parses exactly as before. Every write reparses the
  * file and rewrites it from its parts, so a file nothing changed in renders
  * byte for byte and a hand edit elsewhere in it survives. Reads normalize a
  * leading BOM and CRLF or CR line endings away (a store committed with no
@@ -274,6 +276,29 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			});
 		},
 
+		/**
+		 * Sets the `State:` and/or `Category:` header lines to the resolved
+		 * name of the requested role: a file without the line gains it after
+		 * the existing keys, a file with one has its value replaced in place
+		 * (the header holds exactly one of each). An empty change reads and
+		 * writes nothing.
+		 */
+		async applyState(ref, change) {
+			if (change.state === undefined && change.category === undefined) return;
+			update("applyState", ref, (doc) => {
+				if (change.state !== undefined) {
+					setHeader(doc, "State", triageName(input.labels, "state", change.state));
+				}
+				if (change.category !== undefined) {
+					setHeader(doc, "Category", triageName(input.labels, "category", change.category));
+				}
+			});
+		},
+
+		async comment(ref, text) {
+			update("comment", ref, (doc) => appendComment(doc, text));
+		},
+
 		async listTickets() {
 			const tickets: Ticket[] = [];
 			for (const dir of planDirs()) readTickets(dir, tickets);
@@ -442,10 +467,28 @@ function appendFact(doc: TicketDoc, line: string): void {
 	doc.body.push(line);
 }
 
+/**
+ * One dated bullet holding the text verbatim: a multi-line text continues
+ * under the bullet with two spaces before every line, a blank one staying
+ * blank. The evidence, when there is one, follows as an indented fenced block.
+ */
 function appendComment(doc: TicketDoc, text: string, evidence?: string): void {
-	doc.comments.push(`- ${today()} ${text}`);
+	const [first, ...rest] = text.replace(/\n+$/, "").split("\n");
+	doc.comments.push(`- ${today()} ${first}`);
+	doc.comments.push(...rest.map((line) => (line === "" ? "" : `  ${line}`)));
 	if (evidence === undefined || evidence === "") return;
 	doc.comments.push("", "  ```text", ...indent(evidence), "  ```");
+}
+
+/** The resolved name of a state or category role; anything else is a contract violation, not a store failure. */
+function triageName(labels: ResolvedLabels, group: "state" | "category", role: string): string {
+	const name = (labels[group] as Record<string, string>)[role];
+	if (name === undefined) {
+		throw new Error(
+			`applyState: ${JSON.stringify(role)} is not a ${group} role of the resolved labels`,
+		);
+	}
+	return name;
 }
 
 /** Evidence lines with two spaces before each; trailing newlines go, an empty line stays empty. */
