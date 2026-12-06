@@ -10,10 +10,11 @@
  * | Fact | Command | Limit |
  * |---|---|---|
  * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Plan:` line, so a resumed publish creates nothing |
- * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting |
+ * | Spec issue of a roadmap, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec |
+ * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label |
  * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
- * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`parent.number`, `blockedBy[].number`) | the field list always ends in `blockedBy`; the connection has no `states` filter, the frontier filters client-side |
+ * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`parent.number`, `blockedBy[].number`), once per label that marks a ticket: the kind's ticket label, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
  * | Ticket re-parented | `gh issue edit <n> --parent <spec#>` | the same 100 sub-issues per parent |
  * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
@@ -34,7 +35,8 @@
  * `spacingMs` wait before every write but the first (1,000 ms up to 50 wave
  * tasks, 2,000 above), a rate-limit stderr ends the run with the command to
  * rerun, and `assertPublishLimits` keeps a plan inside the 100 sub-issues and
- * the 50 blockers a ticket can carry.
+ * the 50 blockers a ticket can carry; `assertDecisionLimits` keeps a roadmap
+ * projection inside the same two limits.
  *
  * Bodies travel through files in a per-instance temporary directory, removed
  * by `dispose()`. Nothing here exits the process or touches the stdio
@@ -53,6 +55,7 @@ import type { Ref, Ticket, TrackerBackend } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { LabelEntry, ResolvedLabels } from "./labels.ts";
 import { LABEL_VOCABULARY } from "./labels.ts";
+import type { RoadmapItem } from "./roadmap.ts";
 
 export interface RunGhResult {
 	/** Exit status; null when gh could not run or died to a signal. Zero is success. */
@@ -80,9 +83,9 @@ export interface GithubBackendInput {
 /** The oldest `gh` whose `--parent`, `--blocked-by`, `--add-blocked-by`, and `blockedBy` this backend relies on. */
 export const GH_FLOOR = "2.104.0";
 
-/** Sub-issues per parent issue: every wave task of a plan hangs off its spec issue. */
+/** Sub-issues per parent issue: every wave task of a plan, and every ticket of a roadmap projection, hangs off its spec issue. */
 const MAX_WAVE_TASKS = 100;
-/** Issues per relationship type: a ticket is created blocked by the tickets of the wave before it, at most this many. */
+/** Issues per relationship type: a ticket is created blocked by the tickets of the wave before it, and a roadmap item's ticket by one ticket per item it depends on, at most this many. */
 const MAX_TASKS_PER_WAVE = 50;
 
 const RATE_LIMIT_RE = /rate limit|secondary rate limit|abuse detection/i;
@@ -133,6 +136,32 @@ export function assertPublishLimits(waves: readonly PlanWave[]): void {
 	}
 }
 
+/**
+ * The same two GitHub limits for a roadmap projection, so a roadmap the
+ * tracker cannot hold is refused before any write exactly as a plan is:
+ * every planned or in-flight item becomes a sub-issue of the roadmap's spec
+ * issue (`items`, at most 100), and each item's ticket is blocked by one
+ * ticket per item it depends on (at most 50 per ticket). A roadmap has no
+ * waves, so only the count of items and the size of each `Depends` list are
+ * checked.
+ */
+export function assertDecisionLimits(items: readonly RoadmapItem[]): void {
+	if (items.length > MAX_WAVE_TASKS) {
+		throw new TrackerError(
+			`refusing to publish: ${items.length} roadmap items, the limit is ${MAX_WAVE_TASKS}`,
+			1,
+		);
+	}
+	for (const item of items) {
+		if (item.depends.length > MAX_TASKS_PER_WAVE) {
+			throw new TrackerError(
+				`refusing to publish: item ${item.id} depends on ${item.depends.length} items, the limit is ${MAX_TASKS_PER_WAVE}`,
+				1,
+			);
+		}
+	}
+}
+
 const defaultRunGh: RunGh = (args) => {
 	const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES });
 	return {
@@ -164,6 +193,8 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		const name = isRecord(group) ? group[entry.role] : undefined;
 		if (typeof name === "string") entryByName.set(name, entry);
 	}
+	/** Every label that marks an issue as a ticket, so `listTickets` lists by each: the kind's ticket label, then the decision label a roadmap projection's tickets wear in its place. */
+	const ticketLabels = [...new Set([labels.kind.ticket, labels.decision.decision])];
 	let ready = false;
 	let writes = 0;
 	let tempDir: string | null = null;
@@ -237,13 +268,14 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 
 		async publishSpec(spec) {
 			if (plan !== undefined) assertPublishLimits(plan.waves);
+			const label = spec.label ?? labels.kind.spec;
 			const list = [
 				"issue",
 				"list",
 				"--repo",
 				repo,
 				"--label",
-				labels.kind.spec,
+				label,
 				"--state",
 				"all",
 				"--limit",
@@ -264,7 +296,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				"--title",
 				spec.title,
 				"--label",
-				labels.kind.spec,
+				label,
 				"--body-file",
 				bodyFile(spec.body),
 			];
@@ -289,13 +321,12 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				repo,
 				"--title",
 				ticket.task === "" ? ticket.title : `${ticket.task}. ${ticket.title}`,
-				"--label",
-				labels.kind.ticket,
-				"--body-file",
-				bodyFile(ticket.body),
-				"--parent",
-				String(parent),
 			];
+			const own = ticket.labels;
+			for (const label of own !== undefined && own.length > 0 ? own : [labels.kind.ticket]) {
+				create.push("--label", label);
+			}
+			create.push("--body-file", bodyFile(ticket.body), "--parent", String(parent));
 			const blockedBy = [...new Set(blockers)].sort((a, b) => a - b);
 			if (blockedBy.length > 0) create.push("--blocked-by", blockedBy.join(","));
 			return createdRef(await write(create), create);
@@ -382,25 +413,34 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		},
 
 		async listTickets() {
-			const list = [
-				"issue",
-				"list",
-				"--repo",
-				repo,
-				"--label",
-				labels.kind.ticket,
-				"--state",
-				"all",
-				"--limit",
-				"500",
-				"--json",
-				"number,title,state,body,assignees,labels,parent,blockedBy",
-			];
+			// One list per label that marks a ticket, the kind's first: gh ANDs the
+			// labels one `issue list` carries, so the two kinds cannot share a
+			// call. An issue wearing both labels comes back twice and is one ticket.
 			const tickets: Ticket[] = [];
-			for (const issue of readArray(run(list), list)) {
-				if (!isRecord(issue)) continue;
-				const ticket = ticketOf(issue, labels.execution.gap);
-				if (ticket !== null) tickets.push(ticket);
+			const seen = new Set<Ref>();
+			for (const label of ticketLabels) {
+				const list = [
+					"issue",
+					"list",
+					"--repo",
+					repo,
+					"--label",
+					label,
+					"--state",
+					"all",
+					"--limit",
+					"500",
+					"--json",
+					"number,title,state,body,assignees,labels,parent,blockedBy",
+				];
+				for (const issue of readArray(run(list), list)) {
+					if (!isRecord(issue) || typeof issue["number"] !== "number") continue;
+					if (seen.has(issue["number"])) continue;
+					const ticket = ticketOf(issue, labels.execution.gap);
+					if (ticket === null) continue;
+					seen.add(ticket.ref);
+					tickets.push(ticket);
+				}
 			}
 			tickets.sort((a, b) => byString(a.plan, b.plan) || a.ref - b.ref);
 			return tickets;
@@ -518,7 +558,7 @@ function readArray(result: RunGhResult, args: string[]): unknown[] {
 	return parsed;
 }
 
-/** The number of the spec issue whose body carries `Plan: <stem>`, or null when the list holds none. */
+/** The number of the spec issue whose body carries `Plan: <stem>` and no `Task:` line, or null when the list holds none: an issue with a `Task:` line is a ticket of the same stem, never its spec. */
 function specRef(result: RunGhResult, args: string[], stem: string): Ref | null {
 	for (const issue of readArray(result, args)) {
 		if (
@@ -528,7 +568,12 @@ function specRef(result: RunGhResult, args: string[], stem: string): Ref | null 
 		) {
 			continue;
 		}
-		if (lineValue(issue["body"], "Plan") === stem) return issue["number"];
+		if (
+			lineValue(issue["body"], "Plan") === stem &&
+			lineValue(issue["body"], "Task") === undefined
+		) {
+			return issue["number"];
+		}
 	}
 	return null;
 }

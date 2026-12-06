@@ -3,16 +3,19 @@
  *
  * Every backend (GitHub through `gh`, or local markdown under
  * `<repo>/.torus/issues/`) receives the same three things for a plan: a spec,
- * one ticket per wave task, and the edges between them. This module fixes
- * what those are (`SpecInput`, `TicketInput`), what a backend must do with
- * them (`TrackerBackend`), and what every backend agrees on wherever the
- * bytes live: which tickets a dispatcher may hand out next
- * (`computeFrontier`) and the markdown bodies a backend publishes verbatim.
+ * one ticket per wave task, and the edges between them. A roadmap projects
+ * the same way, under the decision labels: a spec, one ticket per planned or
+ * in-flight item, and the item's `Depends` edges. This module fixes what
+ * those are (`SpecInput`, `TicketInput`), what a backend must do with them
+ * (`TrackerBackend`), and what every backend agrees on wherever the bytes
+ * live: which tickets a dispatcher may hand out next (`computeFrontier`) and
+ * the markdown bodies a backend publishes verbatim.
  *
  * Pure module: no imports but types, no I/O, no environment reads.
  */
 
 import type { ParsedPlan, PlanTask } from "../plangrammar.ts";
+import type { Roadmap, RoadmapItem } from "./roadmap.ts";
 
 /** A GitHub issue number, the local ticket file's `NN` as an integer, or `0` for the local spec. */
 export type Ref = number;
@@ -44,6 +47,12 @@ export interface SpecInput {
 	title: string;
 	/** The spec's markdown body (`specBody`). */
 	body: string;
+	/**
+	 * The label in place of the kind's spec label: a roadmap's spec wears the
+	 * decision label, and a rerun finds it by that label and its `Plan:` line.
+	 * Absent on a plan's spec.
+	 */
+	label?: string;
 }
 
 export interface TicketInput {
@@ -54,6 +63,13 @@ export interface TicketInput {
 	title: string;
 	/** The ticket's markdown body (`ticketBody`). */
 	body: string;
+	/**
+	 * The labels of this ticket in place of the kind's ticket label, one per
+	 * name: a roadmap item's ticket wears the decision label and, when the
+	 * item carries a `Type:` line, its type's label. Absent on a plan's ticket;
+	 * an empty list is no override either.
+	 */
+	labels?: string[];
 }
 
 /**
@@ -237,6 +253,48 @@ export function ticketBody(task: PlanTask, stem: string): string {
 		published.set(key, redactPathLines(value));
 	}
 	for (const [key, value] of published) lines.push(`${key}: ${value}`);
+	return `${lines.join("\n")}\n`;
+}
+
+/**
+ * A roadmap's spec body: `Plan: <stem>`, the line a rerun finds the spec by
+ * and every ticket of the projection names, then `Roadmap: <stem>`, the
+ * roadmap's gist as the parser read it, and one sentence saying where the
+ * lanes, the item statuses, and the decision log live. The body holds no
+ * lane and no status on purpose: the tickets mirror the statuses as open or
+ * closed, so a snapshot here would go stale at the next rerun. An empty gist
+ * renders nothing; blocks are separated by one blank line and the body ends
+ * with a single newline.
+ */
+export function decisionSpecBody(roadmap: Roadmap, stem: string): string {
+	const blocks = [`Plan: ${stem}\nRoadmap: ${stem}`];
+	if (roadmap.gist !== "") blocks.push(roadmap.gist);
+	blocks.push(
+		`Lanes, item statuses, and the decision log live in ${stem}.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.`,
+	);
+	return `${blocks.join("\n\n")}\n`;
+}
+
+/**
+ * A roadmap item's ticket body: `Plan:`, `Task:` (the item's `R<n>`),
+ * `Delivers: <title>` (the line every backend reads a ticket's title from),
+ * and `Roadmap status:`, then one `Note:` line per note row of the item and,
+ * after a blank line, the item's free prose, each as the roadmap wrote them.
+ * As in `ticketBody`, path tokens lose their `:line` suffixes. Ends with a
+ * single newline.
+ */
+export function decisionTicketBody(item: RoadmapItem, stem: string): string {
+	const lines = [
+		`Plan: ${stem}`,
+		`Task: ${item.id}`,
+		`Delivers: ${redactPathLines(item.title)}`,
+		`Roadmap status: ${item.status}`,
+	];
+	const notes = item.note === undefined ? [] : item.note.split("\n");
+	for (const note of notes) lines.push(`Note: ${redactPathLines(note)}`);
+	if (item.prose !== "") {
+		lines.push("", ...item.prose.split("\n").map((line) => redactPathLines(line)));
+	}
 	return `${lines.join("\n")}\n`;
 }
 

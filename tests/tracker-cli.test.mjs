@@ -278,6 +278,133 @@ function disjointPlan(stem) {
 	return file;
 }
 
+// ---- a roadmap projection ----
+
+const ROADMAP = path.join(root, "tests", "fixtures", "roadmap-sample.md");
+const ROADMAP_STEM = "roadmap-sample";
+const SAMPLE_TEXT = readFileSync(ROADMAP, "utf8");
+
+/** A roadmap file under the stem `roadmap-sample`: the fixture, or `text` in its place. */
+function roadmapFile(text) {
+	const file = path.join(tmpDir("torus-tracker-cli-roadmap-"), `${ROADMAP_STEM}.md`);
+	writeFileSync(file, text ?? SAMPLE_TEXT);
+	return file;
+}
+
+/** The fixture with each [from, to] pair applied in order; every anchor must be present so a stale one fails loudly. */
+function roadmapVariant(...pairs) {
+	let content = SAMPLE_TEXT;
+	for (const [from, to] of pairs) {
+		assert.ok(
+			content.includes(from),
+			`the roadmap fixture no longer carries ${JSON.stringify(from)}`,
+		);
+		content = content.replace(from, to);
+	}
+	return content;
+}
+
+/** The 1-based line of the row that opens with `needle` in `text`. */
+function lineOf(needle, text) {
+	const at = text.split("\n").findIndex((line) => line.startsWith(needle));
+	assert.ok(at >= 0, `the text no longer carries a row starting with ${JSON.stringify(needle)}`);
+	return at + 1;
+}
+
+/** The fixture with R2 done, its Evidence line added and its lane place given up: a roadmap whose item left the open statuses. */
+const R2_DONE = roadmapVariant(
+	[
+		"- R2. Grill the maintainers on update-prompt behavior — planned",
+		"- R2. Grill the maintainers on update-prompt behavior — done\n  Evidence: the maintainers chose prompt on startup",
+	],
+	["- Next: R2, R3", "- Next: R3"],
+);
+
+/** A lint-clean roadmap of `count` planned, unblocked items, all in the Now lane: one built to cross the publish limit. */
+function generatedRoadmap(count) {
+	const ids = Array.from({ length: count }, (_, index) => `R${index + 1}`);
+	return [
+		"# Roadmap — Generated",
+		"",
+		"Created: 2026-11-04",
+		"Status: active",
+		"",
+		"Destination: a roadmap built to cross the publish limit.",
+		"",
+		"## Items",
+		"",
+		...ids.flatMap((id) => [`- ${id}. Item ${id} — planned`, ""]),
+		"## Now / Next / Later",
+		"",
+		`- Now: ${ids.join(", ")}`,
+		"- Next: none",
+		"- Later: none",
+		"",
+		"## Decision log",
+		"",
+		"- D1 (2026-11-04): Adopted this roadmap: generated to cross the publish limit",
+		"",
+	].join("\n");
+}
+
+/** The header block of a decision ticket file as the local store writes it. */
+const decisionHeader = (task, labels) =>
+	[
+		`Plan: ${ROADMAP_STEM}`,
+		`Task: ${task}`,
+		"Wave:",
+		`Labels: ${labels}`,
+		"Status: open",
+		"Assignee:",
+	].join("\n");
+
+/** The roadmap's spec body, as `publish-decisions` renders it from the fixture: the Plan line, the gist, the pointer sentence. */
+const ROADMAP_SPEC_BODY = [
+	`Plan: ${ROADMAP_STEM}`,
+	`Roadmap: ${ROADMAP_STEM}`,
+	"",
+	"Destination: Harbor ships signed, self-contained releases from one CI run, with an update feed for every minor release.",
+	"",
+	"Scope: the release job, the signing step, the feed, the update channel, and the crash-report transport.",
+	"",
+	"Non-goals: a plugin registry and a storefront listing; the decision log records why each was dropped.",
+	"",
+	`Lanes, item statuses, and the decision log live in ${ROADMAP_STEM}.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.`,
+	"",
+].join("\n");
+
+/** The spec as the local store writes it: its header block, then the body. */
+const ROADMAP_SPEC_FILE = [
+	`Plan: ${ROADMAP_STEM}`,
+	"Labels: torus:decision",
+	"Status: open",
+	"",
+	ROADMAP_SPEC_BODY,
+].join("\n");
+
+/** What the local store prints for a first publish of the fixture: the spec, a ticket per open item in file order, then each Depends edge. */
+const FIRST_PUBLISH = [
+	`publish-spec ${ROADMAP_STEM} -> #0`,
+	"publish-ticket R1 -> #1",
+	"publish-ticket R2 -> #2",
+	"publish-ticket R3 -> #3",
+	"publish-ticket R4 -> #4",
+	"edge R2 -> #2",
+	"edge R3 -> #3",
+	"edge R3 -> #3",
+];
+
+/** A decision ticket file's body block and its empty `## Comments` log, as the local store renders them. */
+const decisionBody = (task, lines) =>
+	`${[`Plan: ${ROADMAP_STEM}`, `Task: ${task}`, ...lines, "", "## Comments", ""].join("\n")}\n`;
+const R1_BODY_LINES = [
+	"Delivers: Pick the crash-report transport",
+	"Roadmap status: planned",
+	"Note: candidates are a hosted endpoint and a mailto address; compare what each reveals about a crash",
+	"",
+	"The transport decides how much crash context a report can carry, and every channel after it inherits that limit.",
+];
+
 test("local: init prints the kind, ensures no labels, and writes only the pointer", () => {
 	const out = run(["init"], { cwd: repo });
 	assert.equal(out.status, 0, out.stderr);
@@ -660,6 +787,136 @@ test("local: brief posts the disclaimer, a blank line, and the file verbatim as 
 	);
 });
 
+// ---- a roadmap projection (local) ----
+
+test("local: publish-decisions publishes the spec under the decision label and one labelled ticket per planned or in-flight item, wired by Depends", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const out = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(out.stderr, "");
+	assert.deepEqual(lines(out.stdout), FIRST_PUBLISH);
+	const names = readdirSync(dir).sort();
+	assert.equal(names.length, 5, `the spec and four tickets, got ${names.join(", ")}`);
+	assert.equal(names.at(-1), "spec.md");
+	assert.deepEqual(
+		names.slice(0, 4).map((name) => name.slice(0, 3)),
+		["01-", "02-", "03-", "04-"],
+		"the four open items in file order; R5 to R8 are deferred, done, or dropped and never published",
+	);
+	assert.equal(readFileSync(path.join(dir, "spec.md"), "utf8"), ROADMAP_SPEC_FILE);
+	const file = (ref) => readFileSync(ticketFile(dir, ref), "utf8");
+	assert.equal(
+		file(1),
+		`${decisionHeader("R1", "torus:decision, torus:decision/research")}\n\n${decisionBody("R1", R1_BODY_LINES)}`,
+	);
+	assert.equal(
+		file(2),
+		`${decisionHeader("R2", "torus:decision, torus:decision/grilling")}\n\n${decisionBody("R2", [
+			"Delivers: Grill the maintainers on update-prompt behavior",
+			"Roadmap status: planned",
+			"",
+			"Blocked by: #1",
+		])}`,
+	);
+	assert.equal(
+		file(3),
+		`${decisionHeader("R3", "torus:decision, torus:decision/task")}\n\n${decisionBody("R3", [
+			"Delivers: Ship the auto-update channel behind a flag",
+			"Roadmap status: planned",
+			"",
+			"Blocked by: #2, #4",
+		])}`,
+	);
+	// R4 depends on R6 and R7, both done and never published: finished work blocks nothing.
+	assert.equal(
+		file(4),
+		`${decisionHeader("R4", "torus:decision, torus:decision/prototype")}\n\n${decisionBody("R4", [
+			"Delivers: Generate the release feed from the manifest",
+			"Roadmap status: in-flight",
+		])}`,
+	);
+
+	assert.equal(
+		run(["frontier", "--stem", ROADMAP_STEM], { cwd: fresh }).stdout,
+		"roadmap-sample:\n#1\tR1\tPick the crash-report transport\n#4\tR4\tGenerate the release feed from the manifest\n",
+	);
+	const before = snapshot(dir);
+	const second = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
+	assert.equal(second.status, 0, second.stderr);
+	assert.equal(
+		second.stdout,
+		"",
+		"a second run reuses every ticket, restates no edge, and prints nothing",
+	);
+	assert.equal(second.stderr, "");
+	assert.deepEqual(snapshot(dir), before, "and rewrites no file");
+
+	// The stem is a claim surface like a plan's: every ticket carries its Plan line.
+	assert.equal(
+		run(["claim", "--stem", ROADMAP_STEM, "--task", "R1"], { cwd: fresh }).stdout,
+		"claim R1 -> #1\n",
+	);
+	assert.match(file(1), /^Assignee: \S+$/m);
+	assert.equal(
+		run(["frontier", "--stem", ROADMAP_STEM], { cwd: fresh }).stdout,
+		"roadmap-sample:\n#4\tR4\tGenerate the release feed from the manifest\n",
+	);
+	assert.equal(
+		run(["close", "--stem", ROADMAP_STEM, "--task", "R1"], { cwd: fresh }).stdout,
+		"close R1 -> #1\n",
+	);
+	assert.equal(
+		run(["frontier", "--stem", ROADMAP_STEM], { cwd: fresh }).stdout,
+		"roadmap-sample:\n#2\tR2\tGrill the maintainers on update-prompt behavior\n#4\tR4\tGenerate the release feed from the manifest\n",
+		"closing the blocker frees R2; R3 still waits on R2 and R4",
+	);
+});
+
+test("local: a rerun closes the ticket of an item that left the open statuses, and the next run prints nothing", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	assert.equal(run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh }).status, 0);
+	const specBefore = readFileSync(path.join(dir, "spec.md"), "utf8");
+	const second = run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)], { cwd: fresh });
+	assert.equal(second.status, 0, second.stderr);
+	assert.deepEqual(lines(second.stdout), ["close R2 -> #2"]);
+	const r2 = readFileSync(ticketFile(dir, 2), "utf8");
+	assert.match(r2, /^Status: closed$/m);
+	assert.ok(
+		r2.endsWith(`\n\n## Comments\n\n- ${today()} Done: decision R2 closed (done) ${today()}\n`),
+		r2,
+	);
+	assert.equal(readFileSync(path.join(dir, "spec.md"), "utf8"), specBefore, "the spec is reused");
+	assert.match(readFileSync(ticketFile(dir, 3), "utf8"), /^Status: open$/m, "R3 is untouched");
+
+	const before = snapshot(dir);
+	const third = run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)], { cwd: fresh });
+	assert.equal(third.status, 0, third.stderr);
+	assert.equal(third.stdout, "", "the closed ticket stays closed and nothing else changes");
+	assert.deepEqual(snapshot(dir), before);
+});
+
+test("local: publish-decisions resolves --roadmap against the invoking directory, never against --cwd", () => {
+	const fresh = gitRepo();
+	const elsewhere = tmpDir("torus-tracker-cli-elsewhere-");
+	const relative = path.join("docs", `${ROADMAP_STEM}.md`);
+	mkdirSync(path.join(elsewhere, "docs"));
+	writeFileSync(path.join(elsewhere, relative), SAMPLE_TEXT);
+	const out = run(["publish-decisions", "--roadmap", relative, "--cwd", fresh], { cwd: elsewhere });
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(
+		lines(out.stdout),
+		FIRST_PUBLISH,
+		"a full first publish into the repository --cwd names",
+	);
+	assert.equal(
+		readFileSync(path.join(fresh, ".torus", "issues", ROADMAP_STEM, "spec.md"), "utf8"),
+		ROADMAP_SPEC_FILE,
+	);
+	assert.ok(!existsSync(path.join(elsewhere, ".torus")), "the invoking directory gains no store");
+});
+
 // ---- failures ----
 
 test("failure: sync before publish-tickets exits 1 on the first finished task with no ticket", () => {
@@ -726,6 +983,69 @@ test("failure: a missing plan file exits 1 naming it", () => {
 	const out = run(["publish-tickets", "--plan", plan], { cwd: repo });
 	assert.equal(out.status, 1);
 	assert.match(out.stderr, /^tracker: plan file .*no-such-plan\.md could not be read: ENOENT/);
+});
+
+test("failure: publish-decisions without --roadmap exits 2 with the usage hint, and a missing roadmap file exits 1 naming it", () => {
+	const usage = run(["publish-decisions"], { cwd: repo });
+	assert.equal(usage.status, 2);
+	assert.equal(
+		usage.stderr,
+		"usage: tracker publish-decisions --roadmap <file> [--cwd <dir>] (--roadmap <file> is missing)\n",
+	);
+	const missing = run(["publish-decisions", "--roadmap", "no-such-roadmap.md"], { cwd: repo });
+	assert.equal(missing.status, 1);
+	assert.match(
+		missing.stderr,
+		/^tracker: roadmap file no-such-roadmap\.md could not be read: ENOENT/,
+	);
+	assert.equal(missing.stdout, "");
+});
+
+test("failure: a roadmap with violations exits 2 as one error of one <file>:<line>: <message> line per violation, the file resolved against the invoking directory", () => {
+	const fresh = gitRepo();
+	const one = roadmapVariant(["- Next: R2, R3", "- Next: R9, R3"]);
+	const file = roadmapFile(one);
+	// Invoked next to a relative path, with the repository elsewhere: R9 is
+	// unknown, and R2, whose lane place it took, is now absent.
+	const first = run(["publish-decisions", "--roadmap", `${ROADMAP_STEM}.md`, "--cwd", fresh], {
+		cwd: path.dirname(file),
+	});
+	assert.equal(first.status, 2);
+	assert.equal(first.stdout, "");
+	assert.equal(
+		first.stderr,
+		`tracker: ${file}:${lineOf("- R2.", one)}: item R2 planned but absent from Now/Next/Later\n${file}:${lineOf("- Next: R9", one)}: Next list references unknown item R9\n`,
+	);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "nothing is written");
+
+	const two = roadmapVariant(["- Now: R1, R4", "- Now: R1"], ["- Next: R2, R3", "- Next: R2"]);
+	const secondFile = roadmapFile(two);
+	const second = run(["publish-decisions", "--roadmap", secondFile], { cwd: fresh });
+	assert.equal(second.status, 2);
+	assert.equal(
+		second.stderr,
+		`tracker: ${secondFile}:${lineOf("- R3.", two)}: item R3 planned but absent from Now/Next/Later\n${secondFile}:${lineOf("- R4.", two)}: item R4 in-flight but absent from Now/Next/Later\n`,
+		"one tracker: line, then one line per violation",
+	);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "nothing is written");
+});
+
+test("failure: publish-decisions refuses a stem that names a published plan, exit 2, and writes nothing", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), `${ROADMAP_STEM}.md`);
+	writeFileSync(plan, FIXTURE_TEXT);
+	assert.equal(run(["publish-tickets", "--plan", plan], { cwd: fresh }).status, 0);
+	const before = snapshot(dir);
+	const out = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
+	assert.equal(out.status, 2);
+	assert.equal(out.stdout, "");
+	assert.equal(
+		out.stderr,
+		`tracker: ${path.join(dir, "spec.md")} carries Labels: torus:spec, not torus:decision: the stem names a spec published under another label, so nothing is projected over it\n`,
+		"a refusal carries no resume hint",
+	);
+	assert.deepEqual(snapshot(dir), before, "no decision ticket lands under the plan");
 });
 
 test("failure: TORUS_TRACKER=off reports off, exits 0, and writes nothing", () => {
@@ -808,6 +1128,9 @@ test("failure: TORUS_TRACKER=github on a repository without a GitHub origin exit
 // gh does when the issue is created and the GraphQL call that wires it
 // fails; GH_SHIM_HUGE=1 pads every listed body so an issue list answers
 // with more than 1 MiB of stdout (the byte count lands in the state file).
+// `--label` may repeat, as on a real gh: an issue create wears each name, an
+// issue list filters by the one it is given; hugeBytes keeps the largest list
+// answered, since one run lists by more than one label.
 const GH_SHIM = String.raw`#!/usr/bin/env node
 "use strict";
 const fs = require("node:fs");
@@ -841,7 +1164,7 @@ if (argv[0] === "--version") {
 }
 
 const VALUE_OPTIONS = new Set([
-	"--repo", "--title", "--label", "--body-file", "--parent", "--blocked-by",
+	"--repo", "--title", "--body-file", "--parent", "--blocked-by",
 	"--json", "--limit", "--state", "--color", "--description", "--comment",
 	"--add-assignee", "--add-label", "--remove-label", "--add-blocked-by",
 ]);
@@ -849,7 +1172,12 @@ const options = {};
 const words = [];
 for (let i = 0; i < argv.length; i += 1) {
 	const arg = argv[i];
-	if (VALUE_OPTIONS.has(arg)) {
+	if (arg === "--label") {
+		const value = argv[i + 1];
+		if (value === undefined) unknown();
+		(options["--label"] ??= []).push(value);
+		i += 1;
+	} else if (VALUE_OPTIONS.has(arg)) {
 		const value = argv[i + 1];
 		if (value === undefined || Object.hasOwn(options, arg)) unknown();
 		options[arg] = value;
@@ -936,7 +1264,7 @@ if (noun === "label" && verb === "create" && words.length === 3) {
 
 if (noun === "issue" && verb === "create" && words.length === 2) {
 	const title = option("--title");
-	const label = option("--label");
+	const labels = option("--label");
 	const text = bodyFile();
 	const parent = options["--parent"];
 	const blocked = options["--blocked-by"];
@@ -949,7 +1277,7 @@ if (noun === "issue" && verb === "create" && words.length === 2) {
 		title,
 		state: "OPEN",
 		body: text,
-		labels: [label],
+		labels,
 		assignees: [],
 		blockedBy: [],
 		parent: null,
@@ -972,13 +1300,13 @@ if (noun === "issue" && verb === "create" && words.length === 2) {
 
 if (noun === "issue" && verb === "list" && words.length === 2) {
 	option("--state");
-	const label = option("--label");
+	const [label] = option("--label");
 	const out = state.issues
 		.filter((candidate) => candidate.labels.includes(label))
 		.map((candidate) => project(candidate, fields()));
 	const text = JSON.stringify(out) + "\n";
 	if (HUGE) {
-		state.hugeBytes = Buffer.byteLength(text);
+		state.hugeBytes = Math.max(state.hugeBytes, Buffer.byteLength(text));
 		save();
 	}
 	// Over a pipe the write is async, so the exit waits for the flush; the
@@ -1416,6 +1744,138 @@ test("github: brief posts the disclaimer, a blank line, and the file verbatim as
 	]);
 });
 
+// ---- a roadmap projection (github) ----
+
+/** The argv of a `gh issue create` with its body file replaced by a placeholder. */
+const shaped = (argv) =>
+	argv.map((arg, index) => (argv[index - 1] === "--body-file" ? "<body-file>" : arg));
+const issueListBy = (label) => ["issue", "list", "--repo", GH_REPO, "--label", label];
+
+test("github: publish-decisions creates the decision spec and the labelled tickets under it, wires the Depends edges, and the stem claims like a plan's", () => {
+	const sb = githubSandbox();
+	const out = sb.run(["publish-decisions", "--roadmap", ROADMAP]);
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), [
+		`publish-spec ${ROADMAP_STEM} -> #7`,
+		"publish-ticket R1 -> #8",
+		"publish-ticket R2 -> #9",
+		"publish-ticket R3 -> #10",
+		"publish-ticket R4 -> #11",
+		"edge R2 -> #9",
+		"edge R3 -> #10",
+		"edge R3 -> #10",
+	]);
+	// The spec is looked up by its own label before the tickets are listed, by the kind's label and then by the decision label.
+	assert.deepEqual(
+		sb
+			.calls()
+			.filter((argv) => argv[1] === "list")
+			.map((argv) => argv.slice(0, 6)),
+		[issueListBy("torus:decision"), issueListBy("torus:ticket"), issueListBy("torus:decision")],
+	);
+	const create = ["issue", "create", "--repo", GH_REPO];
+	const ticket = (id, title, type) => [
+		...create,
+		"--title",
+		`${id}. ${title}`,
+		"--label",
+		"torus:decision",
+		"--label",
+		`torus:decision/${type}`,
+		"--body-file",
+		"<body-file>",
+		"--parent",
+		"7",
+	];
+	assert.deepEqual(ghCallsOf(sb.calls(), "create").map(shaped), [
+		[
+			...create,
+			"--title",
+			"Harbor release pipeline",
+			"--label",
+			"torus:decision",
+			"--body-file",
+			"<body-file>",
+		],
+		ticket("R1", "Pick the crash-report transport", "research"),
+		ticket("R2", "Grill the maintainers on update-prompt behavior", "grilling"),
+		ticket("R3", "Ship the auto-update channel behind a flag", "task"),
+		ticket("R4", "Generate the release feed from the manifest", "prototype"),
+	]);
+	assert.deepEqual(ghCallsOf(sb.calls(), "edit"), [
+		["issue", "edit", "9", "--repo", GH_REPO, "--add-blocked-by", "8"],
+		["issue", "edit", "10", "--repo", GH_REPO, "--add-blocked-by", "9"],
+		["issue", "edit", "10", "--repo", GH_REPO, "--add-blocked-by", "11"],
+	]);
+	assert.equal(sb.issue(7).body, ROADMAP_SPEC_BODY);
+	assert.deepEqual(sb.issue(8).labels, ["torus:decision", "torus:decision/research"]);
+	assert.deepEqual(sb.issue(8).body.split("\n"), [
+		`Plan: ${ROADMAP_STEM}`,
+		"Task: R1",
+		...R1_BODY_LINES,
+		"",
+	]);
+	assert.deepEqual(
+		[7, 8, 9, 10, 11].map((number) => sb.issue(number).parent),
+		[null, 7, 7, 7, 7],
+	);
+	assert.deepEqual(
+		[8, 9, 10, 11].map((number) => sb.issue(number).blockedBy),
+		[[], [8], [9, 11], []],
+	);
+
+	assert.equal(
+		sb.run(["frontier", "--stem", ROADMAP_STEM]).stdout,
+		"roadmap-sample:\n#8\tR1\tPick the crash-report transport\n#11\tR4\tGenerate the release feed from the manifest\n",
+	);
+	assert.equal(
+		sb.run(["claim", "--stem", ROADMAP_STEM, "--task", "R1"]).stdout,
+		"claim R1 -> #8\n",
+	);
+	assert.deepEqual(sb.issue(8).assignees, ["@me"]);
+
+	const before = sb.calls().length;
+	const second = sb.run(["publish-decisions", "--roadmap", ROADMAP]);
+	assert.equal(second.status, 0, second.stderr);
+	assert.equal(
+		second.stdout,
+		"",
+		"a second run reuses the spec and every ticket, restates no edge, and prints nothing",
+	);
+	assert.deepEqual(
+		sb
+			.calls()
+			.slice(before)
+			.map((argv) => argv.slice(0, 2)),
+		[["--version"], ["auth", "status"], ["issue", "list"], ["issue", "list"], ["issue", "list"]],
+		"three reads and no write",
+	);
+});
+
+test("github: a rerun after an item left the open statuses closes its ticket with a dated comment, and the next run prints nothing", () => {
+	const sb = githubSandbox();
+	assert.equal(sb.run(["publish-decisions", "--roadmap", ROADMAP]).status, 0);
+	const second = sb.run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)]);
+	assert.equal(second.status, 0, second.stderr);
+	assert.deepEqual(lines(second.stdout), ["close R2 -> #9"]);
+	assert.deepEqual(ghCallsOf(sb.calls(), "close"), [
+		[
+			"issue",
+			"close",
+			"9",
+			"--repo",
+			GH_REPO,
+			"--comment",
+			`Done: decision R2 closed (done) ${today()}`,
+		],
+	]);
+	assert.equal(sb.issue(9).state, "CLOSED");
+	assert.equal(sb.issue(10).state, "OPEN");
+	const third = sb.run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)]);
+	assert.equal(third.status, 0, third.stderr);
+	assert.equal(third.stdout, "");
+});
+
 test("github: --stem ../x exits 2 before any gh call", () => {
 	const before = ghCalls().length;
 	const out = ghRun(["frontier", "--stem", "../x"], { cwd: ghRepo });
@@ -1495,6 +1955,21 @@ test("limits: a plan of more than 100 wave tasks is refused before any write, on
 	const spec = run(["publish-spec", "--plan", plan], { cwd: fresh });
 	assert.equal(spec.status, 1);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "nor by publish-spec");
+});
+
+test("limits: a roadmap of more than 100 planned items is refused before any write, on GitHub and locally, with no resume hint", () => {
+	const roadmap = roadmapFile(generatedRoadmap(101));
+	const sb = githubSandbox();
+	const gh = sb.run(["publish-decisions", "--roadmap", roadmap]);
+	assert.equal(gh.status, 1);
+	assert.equal(gh.stderr, "tracker: refusing to publish: 101 roadmap items, the limit is 100\n");
+	assert.equal(gh.stdout, "");
+	assert.deepEqual(ghCallsOf(sb.calls(), "create"), []);
+	const fresh = gitRepo();
+	const local = run(["publish-decisions", "--roadmap", roadmap], { cwd: fresh });
+	assert.equal(local.status, 1);
+	assert.equal(local.stderr, "tracker: refusing to publish: 101 roadmap items, the limit is 100\n");
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "the local store is never created");
 });
 
 test("github: a task the tracker never published exits 1 naming it", () => {

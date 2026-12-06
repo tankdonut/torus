@@ -6,9 +6,10 @@
  * Markdown a team can read, hand-edit, and commit is the point, so a ticket
  * file is a header block (`Key: value` lines up to the first blank line), the
  * published body verbatim, the edge and gap facts as lines closing the body
- * block, and a `## Comments` log of dated bullets. The triage `State:` and
- * `Category:` lines are header lines `applyState` sets; a file that predates
- * them parses exactly as before. Every write reparses the
+ * block, and a `## Comments` log of dated bullets. The spec records its one
+ * label on a `Labels:` line, and so does a ticket published with labels of
+ * its own. The triage `State:` and `Category:` lines are header lines
+ * `applyState` sets; a file that predates them parses exactly as before. Every write reparses the
  * file and rewrites it from its parts, so a file nothing changed in renders
  * byte for byte and a hand edit elsewhere in it survives. Reads normalize a
  * leading BOM and CRLF or CR line endings away (a store committed with no
@@ -196,11 +197,24 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			const dir = writableDir("publishSpec");
 			requirePlan(spec.plan, "publishSpec");
 			const file = path.join(dir, SPEC_FILE_NAME);
+			const label = spec.label ?? input.labels.kind.spec;
 			if (existsSync(file)) {
-				const existing = headerValue(parseDoc(readFileSync(file, "utf8")).header, "Plan");
-				if (existing === spec.plan) return 0;
+				const existing = parseDoc(readFileSync(file, "utf8"));
+				const plan = headerValue(existing.header, "Plan");
+				if (plan === spec.plan) {
+					// A spec found by its label must be that kind of spec: a plan and a
+					// roadmap under one stem would otherwise share a directory.
+					const carried = headerValue(existing.header, "Labels") ?? "";
+					if (spec.label !== undefined && !splitLabels(carried).includes(spec.label)) {
+						throw new TrackerError(
+							`${file} carries Labels: ${carried}, not ${spec.label}: the stem names a spec published under another label, so nothing is projected over it`,
+							2,
+						);
+					}
+					return 0;
+				}
 				throw new TrackerError(
-					`${file} carries Plan: ${existing ?? ""}, not ${spec.plan}; refusing to overwrite it`,
+					`${file} carries Plan: ${plan ?? ""}, not ${spec.plan}; refusing to overwrite it`,
 					1,
 				);
 			}
@@ -215,7 +229,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			mkdirSync(dir, { recursive: true });
 			const header = [
 				headerLine("Plan", spec.plan),
-				headerLine("Labels", input.labels.kind.spec),
+				headerLine("Labels", label),
 				headerLine("Status", "open"),
 			];
 			// Exclusive write: the directory was just made, and a file a race
@@ -235,12 +249,14 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 					headerLine("Plan", ticket.plan),
 					headerLine("Task", ticket.task),
 					headerLine("Wave", ticket.wave === null ? "" : String(ticket.wave)),
-					headerLine("Status", "open"),
-					headerLine("Assignee", ""),
 				],
 				body: bodyLines(ticket.body),
 				comments: [],
 			};
+			if (ticket.labels !== undefined && ticket.labels.length > 0) {
+				doc.header.push(headerLine("Labels", ticket.labels.join(", ")));
+			}
+			doc.header.push(headerLine("Status", "open"), headerLine("Assignee", ""));
 			if (blockers.length > 0) setBlockedBy(doc, blockers);
 			const file = path.join(dir, name);
 			// The store refuses to follow a symlink at a file it creates: the name
@@ -386,6 +402,14 @@ function trimTrailingBlanks(lines: string[]): string[] {
 /** `Key: value`, or bare `Key:` for an empty value; an empty header value reads as empty, never as a stray space. */
 function headerLine(key: string, value: string): string {
 	return value === "" ? `${key}:` : `${key}: ${value}`;
+}
+
+/** The labels a comma-joined `Labels:` header value names, each trimmed; an empty value names none. */
+function splitLabels(value: string): string[] {
+	return value
+		.split(",")
+		.map((label) => label.trim())
+		.filter((label) => label !== "");
 }
 
 function headerValue(header: string[], key: string): string | undefined {

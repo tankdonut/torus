@@ -10,6 +10,7 @@
  * | `init` | none | ensures the labels; writes the pointer `docs/agents/tracker.md` when the repository lacks it; prints the kind, the repo, and the count |
  * | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec |
  * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks |
+ * | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one labelled ticket per planned or in-flight item, the `Depends` edges, and the retirement of an item that left those statuses |
  * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
  * | `edge` | `--task <id> --blocked-by <id>` | makes one ticket wait on another |
  * | `close` | `--task <id> [--evidence-file <path>]` | closes a ticket with a dated `Done:` comment and a file as evidence |
@@ -20,19 +21,30 @@
  * | `sync` | `--plan <file>` | pushes the plan's checkbox state onto its tickets |
  *
  * A command names its plan by `--stem <name>` or by `--plan <file>`, whose
- * basename without `.md` is the stem. Only the three publishing commands read
- * the file, so every other command works from the tracker alone. `--cwd <dir>`
- * is the repository the config, git, and the local store read (the invoking
- * directory by default); `--plan` and `--evidence-file` resolve against the
- * invoking directory, never against `--cwd`.
+ * basename without `.md` is the stem; a roadmap is named by `--roadmap
+ * <file>`, whose basename is the stem the same way. Only the four publishing
+ * commands read the file, so every other command works from the tracker
+ * alone. `--cwd <dir>` is the repository the config, git, and the local store
+ * read (the invoking directory by default); `--plan`, `--roadmap`, and
+ * `--evidence-file` resolve against the invoking directory, never against
+ * `--cwd`.
+ *
+ * `publish-decisions` projects a ROADMAP.md the way `publish-tickets` projects
+ * a plan, under the decision labels: the spec and the ticket of each planned
+ * or in-flight item wear `labels.decision.decision` (a typed item's ticket its
+ * type's label as well), so the stem is a claim surface like a plan's. Lanes
+ * are never projected: a ticket is open or closed as its item's status says,
+ * and the roadmap file stays the source, so no `sync` reads a roadmap.
  *
  * `main` returns the exit status and writes through the injected sinks:
  * nothing here reads the stdio streams or exits. A TrackerError becomes its
  * exitCode with `tracker: <message>`, then the `gh` argv that failed and its
  * captured stderr. A plan that fails the lint prints one
- * `<plan>:<line>: <message>` line per violation and exits 2. A publish-tickets
- * that fails once the tracker phase began adds one line saying the rerun
- * resumes. Anything else exits 1.
+ * `<plan>:<line>: <message>` line per violation and exits 2; a roadmap that
+ * fails its lint is one error (exit 2) carrying the same line per violation.
+ * A publish-tickets that fails once the tracker phase began adds one line
+ * saying the rerun resumes, and so does a publish-decisions that fails there.
+ * Anything else exits 1.
  */
 
 import { spawnSync } from "node:child_process";
@@ -45,14 +57,24 @@ import { lintPlan, parsePlan } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
 import { resolveTrackerConfig } from "./config.ts";
 import type { Ref, SpecInput, Ticket, TrackerBackend, TriageChange } from "./core.ts";
-import { computeFrontier, gapReason, specBody, ticketBody } from "./core.ts";
+import {
+	computeFrontier,
+	decisionSpecBody,
+	decisionTicketBody,
+	gapReason,
+	specBody,
+	ticketBody,
+} from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
-import { assertPublishLimits, createGithubBackend } from "./github.ts";
+import { assertDecisionLimits, assertPublishLimits, createGithubBackend } from "./github.ts";
+import type { ResolvedLabels } from "./labels.ts";
 import { createLocalBackend, validateStem } from "./local.ts";
+import type { Roadmap, RoadmapItem } from "./roadmap.ts";
+import { parseRoadmap } from "./roadmap.ts";
 
 export interface CliIo {
-	/** The invoking working directory: `--plan` and `--evidence-file` resolve against it. */
+	/** The invoking working directory: `--plan`, `--roadmap`, and `--evidence-file` resolve against it. */
 	cwd: string;
 	stdout: (s: string) => void;
 	stderr: (s: string) => void;
@@ -60,6 +82,7 @@ export interface CliIo {
 
 const OPTIONS = {
 	plan: { type: "string" },
+	roadmap: { type: "string" },
 	stem: { type: "string" },
 	task: { type: "string" },
 	"blocked-by": { type: "string" },
@@ -74,6 +97,7 @@ const OPTIONS = {
 
 interface Values {
 	plan?: string;
+	roadmap?: string;
 	stem?: string;
 	task?: string;
 	"blocked-by"?: string;
@@ -90,6 +114,7 @@ const USAGE = {
 	init: "tracker init [--cwd <dir>]",
 	"publish-spec": "tracker publish-spec --plan <file> [--cwd <dir>]",
 	"publish-tickets": "tracker publish-tickets --plan <file> [--cwd <dir>]",
+	"publish-decisions": "tracker publish-decisions --roadmap <file> [--cwd <dir>]",
 	frontier: "tracker frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
 	edge: "tracker edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
 	close:
@@ -116,6 +141,7 @@ type Invocation =
 	| { command: "frontier"; repo: string; stem: string | null }
 	| { command: "publish-spec"; repo: string; stem: string; planFile: string }
 	| { command: "publish-tickets"; repo: string; stem: string; planFile: string }
+	| { command: "publish-decisions"; repo: string; stem: string; roadmapFile: string }
 	| { command: "sync"; repo: string; stem: string; planFile: string }
 	| { command: "edge"; repo: string; stem: string; task: string; blockedBy: string }
 	| { command: "close"; repo: string; stem: string; task: string; evidenceFile: string | undefined }
@@ -127,7 +153,7 @@ type Invocation =
 /** What a `state` or `brief` invocation addresses: a raw issue or PR number, or one published ticket. */
 type Target = { kind: "issue"; number: number } | { kind: "ticket"; stem: string; task: string };
 
-/** The commands that read the plan file; `planFile` is as written on the command line and resolves against the invoking directory. */
+/** The commands that read the plan file; `planFile` is as written on the command line and resolves against the invoking directory, as `publish-decisions` reads its `roadmapFile`. */
 type PlanInvocation = Extract<Invocation, { planFile: string }>;
 type PublishInvocation = Extract<PlanInvocation, { command: "publish-spec" | "publish-tickets" }>;
 type Of<C extends Command> = Extract<Invocation, { command: C }>;
@@ -148,14 +174,15 @@ interface TicketShape<C extends TicketCommand> {
 const NO_REASON = "gap closed, no reason recorded";
 
 /**
- * The last stderr line of a publish-tickets that failed inside the tracker
- * phase: the command is safe to rerun. The tracker is read before the first
- * write, so a rerun reuses every ticket it already holds instead of creating
- * it twice, and restates the parent and blockers of one whose create landed
- * without them.
+ * The last stderr line of a publish-tickets or a publish-decisions that
+ * failed inside the tracker phase with exit 1: the command is safe to rerun.
+ * The tracker is read before the first write, so a rerun reuses every ticket
+ * it already holds instead of creating it twice, and restates the parent and
+ * blockers of one whose create landed without them.
  */
-const RESUME_HINT =
-	"rerun publish-tickets to resume: tickets the tracker already holds are reused, and one missing its parent or blockers has them restated";
+function resumeHint(command: "publish-tickets" | "publish-decisions"): string {
+	return `rerun ${command} to resume: tickets the tracker already holds are reused, and one missing its parent or blockers has them restated`;
+}
 
 /**
  * Most stdout one `gh` command may produce, the same cap as the backend's
@@ -237,6 +264,8 @@ async function run(
 			return await publishSpec(ctx, invocation);
 		case "publish-tickets":
 			return await publishTickets(ctx, invocation);
+		case "publish-decisions":
+			return await publishDecisions(ctx, invocation);
 		case "sync":
 			return await sync(ctx, invocation);
 		case "frontier":
@@ -297,6 +326,11 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 			return planInvocation(name, values, planFile, repo, hint);
 		case "publish-tickets":
 			return planInvocation(name, values, planFile, repo, hint);
+		case "publish-decisions": {
+			const roadmapFile = values.roadmap;
+			if (roadmapFile === undefined) return hint("--roadmap <file>");
+			return { command: name, repo, stem: stemOf(roadmapFile), roadmapFile };
+		}
 		case "sync":
 			return planInvocation(name, values, planFile, repo, hint);
 		case "edge": {
@@ -631,10 +665,144 @@ async function publishTickets({ io, open }: Context, inv: PublishInvocation): Pr
 		await publishPlan(plan, tracker, inv.stem, io);
 	} catch (error) {
 		const status = report(error, io);
-		io.stderr(`${RESUME_HINT}\n`);
+		io.stderr(`${resumeHint("publish-tickets")}\n`);
 		return status;
 	}
 	return 0;
+}
+
+/**
+ * `publish-decisions`: the lint and the publish limits refuse before the
+ * tracker opens, then the projection runs. A failure (exit 1) once the
+ * tracker phase began adds the resume line, as publish-tickets does; a
+ * refusal there, a stem that names a spec published under another label
+ * (exit 2), stands alone, since a rerun would be refused the same way.
+ */
+async function publishDecisions(
+	{ config, io, open }: Context,
+	inv: Of<"publish-decisions">,
+): Promise<number> {
+	const roadmap = lintedRoadmap(inv, io);
+	// The same two limits a plan is held to, whatever the backend, so a local
+	// store never comes to hold a roadmap GitHub could not move to.
+	assertDecisionLimits(roadmap.items.filter(isOpen));
+	const tracker = open();
+	try {
+		await publishRoadmap(roadmap, tracker, inv.stem, config.labels.decision, io);
+	} catch (error) {
+		const status = report(error, io);
+		if (status === 1) io.stderr(`${resumeHint("publish-decisions")}\n`);
+		return status;
+	}
+	return 0;
+}
+
+/**
+ * The projection itself. The spec is ensured first; then a ticket is
+ * created for every planned or in-flight item the tracker lacks, wearing the
+ * decision labels in place of the kind's ticket label; then each item's
+ * `Depends` refs become blocked-by edges onto the tickets of the items
+ * named, restated where the tracker lacks them (`rewire` for a ticket it
+ * already held), so a rerun wires a ticket whose create landed without
+ * them. Last, an item that left the two statuses has its open ticket closed
+ * with a dated comment naming the status; one already closed, or a gap a
+ * human is to decide on, stays as it is. An edge to an item without a
+ * ticket is never stated: finished or deferred work blocks nothing. A rerun
+ * on an unchanged roadmap prints nothing.
+ */
+async function publishRoadmap(
+	roadmap: Roadmap,
+	tracker: Tracker,
+	stem: string,
+	decision: ResolvedLabels["decision"],
+	io: CliIo,
+): Promise<void> {
+	const { backend } = tracker;
+	const spec = await tracker.publishSpec({
+		plan: stem,
+		label: decision.decision,
+		title: roadmap.title,
+		body: decisionSpecBody(roadmap, stem),
+	});
+	if (spec.created) io.stdout(`publish-spec ${stem} -> #${spec.ref}\n`);
+	const held = new Map(
+		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
+	);
+	const projected: Array<{ item: RoadmapItem; ref: Ref; held: Ticket | undefined }> = [];
+	for (const item of roadmap.items.filter(isOpen)) {
+		const known = held.get(key(stem, item.id));
+		if (known !== undefined) {
+			projected.push({ item, ref: known.ref, held: known });
+			continue;
+		}
+		const ref = await backend.publishTicket(
+			{
+				plan: stem,
+				task: item.id,
+				wave: null,
+				title: item.title,
+				body: decisionTicketBody(item, stem),
+				labels: decisionLabels(decision, item),
+			},
+			[],
+		);
+		io.stdout(`publish-ticket ${item.id} -> #${ref}\n`);
+		projected.push({ item, ref, held: undefined });
+	}
+	const refOf = (id: string): Ref | undefined =>
+		projected.find((entry) => entry.item.id === id)?.ref;
+	for (const { item, ref, held: known } of projected) {
+		const blockers = item.depends.flatMap((id) => refOf(id) ?? []);
+		if (known !== undefined) {
+			await rewire(backend, known, blockers, spec.ref, io);
+			continue;
+		}
+		for (const blocker of blockers) {
+			await backend.addEdge(ref, blocker);
+			io.stdout(`edge ${item.id} -> #${ref}\n`);
+		}
+	}
+	const date = today();
+	const retired: Array<{ line: string; write: () => Promise<void> }> = [];
+	for (const item of roadmap.items) {
+		if (isOpen(item)) continue;
+		const ticket = held.get(key(stem, item.id));
+		if (ticket === undefined || !ticket.open || ticket.gap) continue;
+		const comment = `Done: decision ${item.id} closed (${item.status}) ${date}`;
+		retired.push({
+			line: `close ${item.id} -> #${ticket.ref}`,
+			write: () => backend.close(ticket.ref, comment),
+		});
+	}
+	for (const change of retired) {
+		await change.write();
+		io.stdout(`${change.line}\n`);
+	}
+}
+
+function isOpen(item: RoadmapItem): boolean {
+	return item.status === "planned" || item.status === "in-flight";
+}
+
+/** The labels of a roadmap item's ticket: the decision label, and its type's when the item carries a `Type:` line. */
+function decisionLabels(decision: ResolvedLabels["decision"], item: RoadmapItem): string[] {
+	return item.type === undefined ? [decision.decision] : [decision.decision, decision[item.type]];
+}
+
+/**
+ * The parsed roadmap once it passes its lint. Otherwise one TrackerError
+ * (exit 2) whose message is one `<file>:<line>: <message>` line per
+ * violation, the file resolved against the invoking directory; nothing is
+ * written.
+ */
+function lintedRoadmap(inv: Of<"publish-decisions">, io: CliIo): Roadmap {
+	const { result, violations } = parseRoadmap(readInvokedFile("roadmap", inv.roadmapFile, io));
+	if (violations.length === 0) return result;
+	const file = path.resolve(io.cwd, inv.roadmapFile);
+	throw new TrackerError(
+		violations.map((violation) => `${file}:${violation.line}: ${violation.message}`).join("\n"),
+		2,
+	);
 }
 
 /**
@@ -716,7 +884,7 @@ async function rewire(
 }
 
 async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
-	const plan = parsePlan(readPlanFile(inv, io));
+	const plan = parsePlan(readInvokedFile("plan", inv.planFile, io));
 	const { backend } = open(plan);
 	const tickets = await ticketsOf(backend, inv.stem);
 	const date = today();
@@ -904,11 +1072,12 @@ function specOf(stem: string, plan: ParsedPlan): SpecInput {
 	return { plan: stem, title: plan.title, body: specBody(plan, stem) };
 }
 
-function readPlanFile(inv: PlanInvocation, io: CliIo): string {
+/** The text of a file the command line named (`--plan`, `--roadmap`), resolved against the invoking directory; one that cannot be read is a failure naming it. */
+function readInvokedFile(what: "plan" | "roadmap", file: string, io: CliIo): string {
 	try {
-		return readFileSync(path.resolve(io.cwd, inv.planFile), "utf8");
+		return readFileSync(path.resolve(io.cwd, file), "utf8");
 	} catch (error) {
-		throw new TrackerError(`plan file ${inv.planFile} could not be read: ${describe(error)}`, 1);
+		throw new TrackerError(`${what} file ${file} could not be read: ${describe(error)}`, 1);
 	}
 }
 
@@ -918,7 +1087,7 @@ function readPlanFile(inv: PlanInvocation, io: CliIo): string {
  * nothing is written.
  */
 function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedPlan | null {
-	const source = readPlanFile(inv, io);
+	const source = readInvokedFile("plan", inv.planFile, io);
 	const violations = lintPlan(source);
 	for (const violation of violations) {
 		io.stderr(`${inv.planFile}:${violation.line}: ${violation.message}\n`);

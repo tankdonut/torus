@@ -19,16 +19,34 @@ process.env.TORUS_HOME = HOME;
 const { TrackerError } = await import("../extensions/tracker/errors.ts");
 const { LABEL_VOCABULARY } = await import("../extensions/tracker/labels.ts");
 const { parsePlan } = await import("../extensions/plangrammar.ts");
-const { specBody, ticketBody } = await import("../extensions/tracker/core.ts");
-const { GH_FLOOR, assertPublishLimits, createGithubBackend, spacingFor } = await import(
-	"../extensions/tracker/github.ts"
+const { decisionSpecBody, decisionTicketBody, specBody, ticketBody } = await import(
+	"../extensions/tracker/core.ts"
 );
+const { parseRoadmap } = await import("../extensions/tracker/roadmap.ts");
+const { GH_FLOOR, assertDecisionLimits, assertPublishLimits, createGithubBackend, spacingFor } =
+	await import("../extensions/tracker/github.ts");
 
 const REPO = "acme/widgets";
 const STEM = "tracker-plan";
+/** The names every group resolves to under the defaults, what `resolveLabels` returns with no override. */
 const DEFAULT_LABELS = {
 	kind: { spec: "torus:spec", ticket: "torus:ticket" },
 	execution: { gap: "torus:gap" },
+	state: {
+		"needs-triage": "needs-triage",
+		"needs-info": "needs-info",
+		"ready-for-agent": "ready-for-agent",
+		"ready-for-human": "ready-for-human",
+		wontfix: "wontfix",
+	},
+	category: { bug: "bug", enhancement: "enhancement" },
+	decision: {
+		decision: "torus:decision",
+		research: "torus:decision/research",
+		prototype: "torus:decision/prototype",
+		grilling: "torus:decision/grilling",
+		task: "torus:decision/task",
+	},
 };
 const PARSED = parsePlan(
 	readFileSync(new URL("fixtures/tracker-plan.md", import.meta.url), "utf8"),
@@ -53,13 +71,14 @@ const SPEC_LIST = [
 	"--json",
 	"number,body,labels",
 ];
-const TICKET_LIST = [
+/** The `issue list` that reads the tickets back: `label` is the one label it filters by. */
+const ticketList = (label) => [
 	"issue",
 	"list",
 	"--repo",
 	REPO,
 	"--label",
-	"torus:ticket",
+	label,
 	"--state",
 	"all",
 	"--limit",
@@ -67,6 +86,13 @@ const TICKET_LIST = [
 	"--json",
 	"number,title,state,body,assignees,labels,parent,blockedBy",
 ];
+const TICKET_LIST = ticketList("torus:ticket");
+/** `listTickets` lists once per label that marks a ticket: the kind's, then the decision label a roadmap projection's tickets wear. */
+const TICKET_LISTS = [TICKET_LIST, ticketList("torus:decision")];
+/** The `issue list` that looks for a roadmap's spec by the decision label. */
+const DECISION_SPEC_LIST = SPEC_LIST.map((arg, index, argv) =>
+	argv[index - 1] === "--label" ? "torus:decision" : arg,
+);
 
 /** Every backend backend() built, so the after() hook can dispose them all. */
 const backends = [];
@@ -245,7 +271,7 @@ test("github: the version and auth checks run once, in that order, before the fi
 			LABEL_VOCABULARY[2].description,
 		],
 		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
-		TICKET_LIST,
+		...TICKET_LISTS,
 	]);
 });
 
@@ -324,7 +350,11 @@ test("github: ensureLabels creates nothing for a label the repository already ha
 });
 
 test("github: ensureLabels colors a renamed role from its vocabulary entry and any other label generically", async () => {
-	const labels = { kind: { spec: "plan", ticket: "task" }, execution: { gap: "gap-label" } };
+	const labels = {
+		...DEFAULT_LABELS,
+		kind: { spec: "plan", ticket: "task" },
+		execution: { gap: "gap-label" },
+	};
 	const { tracker, rec } = backend({}, { labels });
 	await tracker.ensureLabels(["plan", "task", "gap-label", "torus:spec"]);
 	assert.deepEqual(
@@ -368,34 +398,14 @@ test("github: ensureLabels colors a renamed role from its vocabulary entry and a
 	);
 });
 
-/** The defaults all five groups resolve to: the three-group DEFAULT_LABELS plus the triage groups the CLI's init and state build. */
-const TRIAGE_LABELS = {
-	...DEFAULT_LABELS,
-	state: {
-		"needs-triage": "needs-triage",
-		"needs-info": "needs-info",
-		"ready-for-agent": "ready-for-agent",
-		"ready-for-human": "ready-for-human",
-		wontfix: "wontfix",
-	},
-	category: { bug: "bug", enhancement: "enhancement" },
-	decision: {
-		decision: "torus:decision",
-		research: "torus:decision/research",
-		prototype: "torus:decision/prototype",
-		grilling: "torus:decision/grilling",
-		task: "torus:decision/task",
-	},
-};
-
 test("github: init's label list is the fifteen resolved names, each created with its vocabulary color and description", async () => {
-	const { tracker, rec } = backend({}, { labels: TRIAGE_LABELS });
+	const { tracker, rec } = backend();
 	const names = [
-		...Object.values(TRIAGE_LABELS.kind),
-		...Object.values(TRIAGE_LABELS.execution),
-		...Object.values(TRIAGE_LABELS.state),
-		...Object.values(TRIAGE_LABELS.category),
-		...Object.values(TRIAGE_LABELS.decision),
+		...Object.values(DEFAULT_LABELS.kind),
+		...Object.values(DEFAULT_LABELS.execution),
+		...Object.values(DEFAULT_LABELS.state),
+		...Object.values(DEFAULT_LABELS.category),
+		...Object.values(DEFAULT_LABELS.decision),
 	];
 	assert.equal(new Set(names).size, 15);
 	await tracker.ensureLabels(names);
@@ -433,9 +443,9 @@ test("github: init's label list is the fifteen resolved names, each created with
 
 test("github: ensureLabels follows a renamed triage label to its vocabulary entry, and creates a name no role resolves to generically", async () => {
 	const labels = {
-		...TRIAGE_LABELS,
-		state: { ...TRIAGE_LABELS.state, "needs-info": "awaiting-info" },
-		decision: { ...TRIAGE_LABELS.decision, research: "spike" },
+		...DEFAULT_LABELS,
+		state: { ...DEFAULT_LABELS.state, "needs-info": "awaiting-info" },
+		decision: { ...DEFAULT_LABELS.decision, research: "spike" },
 	};
 	const { tracker, rec } = backend({}, { labels });
 	// The lookup keys on the resolved role names, so the vocabulary's own
@@ -455,7 +465,11 @@ test("github: ensureLabels follows a renamed triage label to its vocabulary entr
 test("github: the backend spells no label in its source; every label in argv comes from the resolved names", () => {
 	const source = readFileSync(new URL("../extensions/tracker/github.ts", import.meta.url), "utf8");
 	assert.equal(/torus:(spec|ticket|gap)/.test(source), false);
-	const labels = { kind: { spec: "plan", ticket: "task" }, execution: { gap: "blocked" } };
+	const labels = {
+		...DEFAULT_LABELS,
+		kind: { spec: "plan", ticket: "task" },
+		execution: { gap: "blocked" },
+	};
 	const { tracker, rec } = backend({}, { labels });
 	return tracker
 		.publishSpec(specInput())
@@ -663,6 +677,201 @@ test("github: a spec published for one stem does not parent the tickets of anoth
 	assert.equal(rec.calls.length, 4);
 });
 
+// ---- publish: a roadmap projection ----
+
+const ROADMAP_STEM = "roadmap-sample";
+const ROADMAP = parseRoadmap(
+	readFileSync(new URL("fixtures/roadmap-sample.md", import.meta.url), "utf8"),
+).result;
+const roadmapItem = (id) => {
+	const item = ROADMAP.items.find((candidate) => candidate.id === id);
+	assert.ok(item !== undefined, `the roadmap fixture has no item ${id}`);
+	return item;
+};
+const decisionSpec = (label = DEFAULT_LABELS.decision.decision) => ({
+	plan: ROADMAP_STEM,
+	title: ROADMAP.title,
+	body: decisionSpecBody(ROADMAP, ROADMAP_STEM),
+	label,
+});
+const roadmapTicket = (id, labels) => {
+	const item = roadmapItem(id);
+	return {
+		plan: ROADMAP_STEM,
+		task: item.id,
+		wave: null,
+		title: item.title,
+		body: decisionTicketBody(item, ROADMAP_STEM),
+		labels,
+	};
+};
+
+test("github: a spec with a label of its own is listed by it, and an issue of the same stem that carries a Task line is a ticket, never the spec", async () => {
+	const { tracker, rec } = backend({
+		issueList: [
+			{ number: 3, body: `Plan: ${ROADMAP_STEM}\nTask: R1\n`, labels: [] },
+			{ number: 4, body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`, labels: [] },
+		],
+	});
+	assert.equal(await tracker.publishSpec(decisionSpec()), 4);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], DECISION_SPEC_LIST]);
+	// A plan's spec is still read by the kind's spec label alone.
+	rec.calls.length = 0;
+	await tracker.publishSpec(specInput());
+	assert.deepEqual(shapes(rec)[0], SPEC_LIST);
+});
+
+test("github: a spec with a label of its own is created wearing it, the resolved name and never the default", async () => {
+	const labels = { ...DEFAULT_LABELS, decision: { ...DEFAULT_LABELS.decision, decision: "call" } };
+	const { tracker, rec } = backend({}, { labels });
+	assert.equal(await tracker.publishSpec(decisionSpec("call")), 7);
+	const create = rec.calls.at(-1);
+	assert.deepEqual(shape(create.args), [
+		"issue",
+		"create",
+		"--repo",
+		REPO,
+		"--title",
+		"Harbor release pipeline",
+		"--label",
+		"call",
+		"--body-file",
+		"<body-file>",
+	]);
+	assert.equal(shape(rec.calls[2].args)[5], "call");
+	assert.equal(create.body, decisionSpecBody(ROADMAP, ROADMAP_STEM));
+	assert.match(create.body, /^Plan: roadmap-sample\nRoadmap: roadmap-sample\n\nDestination: /);
+	assert.ok(
+		create.body.endsWith(
+			"Lanes, item statuses, and the decision log live in roadmap-sample.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.\n",
+		),
+	);
+});
+
+test("github: a ticket with labels of its own carries one --label per name, in place of the kind's ticket label, and keeps its parent and blockers as before", async () => {
+	const { tracker, rec } = backend();
+	await tracker.publishSpec(decisionSpec());
+	assert.equal(
+		await tracker.publishTicket(
+			roadmapTicket("R1", ["torus:decision", "torus:decision/research"]),
+			[],
+		),
+		8,
+	);
+	const typed = rec.calls.at(-1);
+	assert.deepEqual(shape(typed.args), [
+		"issue",
+		"create",
+		"--repo",
+		REPO,
+		"--title",
+		"R1. Pick the crash-report transport",
+		"--label",
+		"torus:decision",
+		"--label",
+		"torus:decision/research",
+		"--body-file",
+		"<body-file>",
+		"--parent",
+		"7",
+	]);
+	assert.equal(typed.body, decisionTicketBody(roadmapItem("R1"), ROADMAP_STEM));
+	assert.equal(
+		typed.body,
+		[
+			"Plan: roadmap-sample",
+			"Task: R1",
+			"Delivers: Pick the crash-report transport",
+			"Roadmap status: planned",
+			"Note: candidates are a hosted endpoint and a mailto address; compare what each reveals about a crash",
+			"",
+			"The transport decides how much crash context a report can carry, and every channel after it inherits that limit.",
+			"",
+		].join("\n"),
+	);
+	// An untyped item wears the decision label alone; a ticket without an
+	// override, or with an empty list, wears the kind's ticket label as it
+	// always did, blockers included.
+	await tracker.publishTicket(roadmapTicket("R2", ["torus:decision"]), [7]);
+	assert.deepEqual(shape(rec.calls.at(-1).args).slice(5), [
+		"R2. Grill the maintainers on update-prompt behavior",
+		"--label",
+		"torus:decision",
+		"--body-file",
+		"<body-file>",
+		"--parent",
+		"7",
+		"--blocked-by",
+		"7",
+	]);
+	assert.doesNotMatch(rec.calls.at(-1).body, /\nNote: /);
+	await tracker.publishSpec(specInput());
+	await tracker.publishTicket(ticketInput(), []);
+	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:ticket");
+	await tracker.publishTicket({ ...ticketInput(), labels: [] }, []);
+	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:ticket");
+});
+
+test("github: listTickets lists by the kind's ticket label and then by the decision label, one call each, and an issue in both lists is one ticket", async () => {
+	const ticket = (number, extra) => ({
+		number,
+		title: `${number}. Task`,
+		state: "OPEN",
+		body: `Plan: plan-${number}\nTask: ${number}\nWave: 1\nDelivers: Task ${number}\n`,
+		assignees: [],
+		labels: [{ name: "torus:ticket" }],
+		parent: { number: 1 },
+		blockedBy: [],
+		...extra,
+	});
+	const planTickets = [ticket(8)];
+	const decisionTickets = [
+		ticket(9, {
+			title: "R1. Pick the crash-report transport",
+			body: `Plan: ${ROADMAP_STEM}\nTask: R1\nDelivers: Pick the crash-report transport\n`,
+			labels: [{ name: "torus:decision" }],
+		}),
+		// The roadmap's spec wears the decision label too, and carries no Task line.
+		ticket(3, {
+			title: "Harbor release pipeline",
+			body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+			labels: [{ name: "torus:decision" }],
+			parent: null,
+		}),
+		// An issue wearing both labels comes back in both lists and is one ticket.
+		ticket(8, { labels: [{ name: "torus:ticket" }, { name: "torus:decision" }] }),
+	];
+	const { tracker, rec } = backend({
+		overrides: (args) =>
+			args[1] === "list"
+				? {
+						status: 0,
+						stdout: JSON.stringify(args[5] === "torus:decision" ? decisionTickets : planTickets),
+						stderr: "",
+					}
+				: undefined,
+	});
+	assert.deepEqual(
+		(await tracker.listTickets()).map((t) => [t.ref, t.plan, t.task, t.title]),
+		[
+			[8, "plan-8", "8", "Task 8"],
+			[9, ROADMAP_STEM, "R1", "Pick the crash-report transport"],
+		],
+	);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
+
+	// The decision label is the resolved one: a renamed role lists by its new name.
+	const labels = { ...DEFAULT_LABELS, decision: { ...DEFAULT_LABELS.decision, decision: "call" } };
+	const renamed = backend({}, { labels });
+	await renamed.tracker.listTickets();
+	assert.deepEqual(
+		shapes(renamed.rec)
+			.filter((args) => args[1] === "list")
+			.map((args) => args[5]),
+		["torus:ticket", "call"],
+	);
+});
+
 test("github: addEdge records exactly one call: issue edit <child> --repo <repo> --add-blocked-by <blocker>", async () => {
 	const { tracker, rec } = backend();
 	await tracker.addEdge(9, 8);
@@ -793,7 +1002,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 			parent: null,
 		},
 	]);
-	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], TICKET_LIST]);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
 });
 
 test("github: the default runner reads an issue list whose stdout is over 1 MiB, so a plan of a few hundred tickets still lists", async () => {
@@ -886,7 +1095,11 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 });
 
 test("github: listTickets reads the gap label from the resolved name and a Wave that is not an integer as null", async () => {
-	const labels = { kind: { spec: "plan", ticket: "task" }, execution: { gap: "blocked" } };
+	const labels = {
+		...DEFAULT_LABELS,
+		kind: { spec: "plan", ticket: "task" },
+		execution: { gap: "blocked" },
+	};
 	const script = {
 		issueList: [
 			{
@@ -996,7 +1209,7 @@ test("github: claim records issue edit <ref> --repo <repo> --add-assignee <who>"
 test("github: state on a raw issue passes the ref through, reads the labels once, and edits once with the resolved names", async () => {
 	const { tracker, rec } = backend(
 		{ issueView: ["needs-triage", "torus:ticket"] },
-		{ labels: TRIAGE_LABELS },
+		{ labels: DEFAULT_LABELS },
 	);
 	await tracker.applyState(42, { state: "ready-for-agent", category: "bug" });
 	assert.deepEqual(shapes(rec).slice(2), [
@@ -1016,7 +1229,7 @@ test("github: state on a raw issue passes the ref through, reads the labels once
 });
 
 test("github: brief's comment body is the disclaimer, a blank line, then the file verbatim, on one issue comment", async () => {
-	const { tracker, rec } = backend({}, { labels: TRIAGE_LABELS });
+	const { tracker, rec } = backend({}, { labels: DEFAULT_LABELS });
 	await tracker.comment(
 		9,
 		"> *This was generated by AI during triage.*\n\nStale build; asked for a fresh log.\n",
@@ -1133,6 +1346,33 @@ test("github: the wave-task total is checked before any single wave, so a plan o
 	const { tracker, rec } = backend({}, { plan: { waves } });
 	await assert.rejects(() => tracker.publishSpec(specInput()), refusedForTotal);
 	assert.equal(rec.calls.length, 0);
+});
+
+test("github: assertDecisionLimits holds a roadmap projection to the plan's two limits: 100 items, 50 Depends per item", () => {
+	const item = (id, depends = []) => ({
+		id,
+		title: `Item ${id}`,
+		status: "planned",
+		depends,
+		prose: "",
+	});
+	const hundred = Array.from({ length: 100 }, (_, index) => item(`R${index + 1}`));
+	assert.throws(
+		() => assertDecisionLimits([...hundred, item("R101")]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: 101 roadmap items, the limit is 100",
+	);
+	const fifty = Array.from({ length: 50 }, (_, index) => `R${index + 2}`);
+	assert.throws(
+		() => assertDecisionLimits([item("R1", [...fifty, "R52"])]),
+		(error) =>
+			isTrackerError(error, 1) &&
+			error.message === "refusing to publish: item R1 depends on 51 items, the limit is 50",
+	);
+	assert.doesNotThrow(() => assertDecisionLimits(hundred));
+	assert.doesNotThrow(() => assertDecisionLimits([item("R1", fifty)]));
+	assert.doesNotThrow(() => assertDecisionLimits([]));
 });
 
 // ---- failures ----
