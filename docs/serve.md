@@ -193,6 +193,27 @@ A complete unattended loop wires three shipped pieces together: this trigger cla
 
 The label applied to the issue is the operator's opt-in signal (write-actors only can label); the chain plans, gates, executes in the driven worktree, and reviews; the trigger's `pr` block opens the pull request; the auto-merge workflow takes it from there when the author identity satisfies its lane. See [docs/auto.md](auto.md) for the pull request stage and [docs/machine-contracts.md](machine-contracts.md) for the signals each stage consumes.
 
+### The tracker pick-flow recipe
+
+A scheduled trigger can start unattended work from the tracker instead of a webhook: its static `task` text drives a tracker-literate agent through the pick flow, with no payload and no `github` block. Tracker-literate means the agent's pi session finds the `torus-tracker` skill on its own. A trigger has no `skills` field, so the skill must sit where pi discovers it natively ([docs/skills.md](skills.md)); the skill's `bin/tracker.mjs` is the tracker CLI. One entry of the `triggers` array:
+
+```json
+{
+ "name": "tracker-pick",
+ "everyMinutes": 15,
+ "agent": "builder",
+ "task": "Repository: /path/to/repo. Tracker CLI: node <skill dir of torus-tracker>/bin/tracker.mjs --cwd /path/to/repo.\n1. Run `frontier`. If it prints `tracker: off` or `frontier: none`, report that and stop.\n2. Otherwise claim the first ticket listed: `claim --stem <its stem> --task <its id>`.\n3. Read the ticket (its title, body, and brief comment) and hand it to the normal plan/execute chain as the request."
+}
+```
+
+The entry follows the scheduled-trigger schema and nothing else. There is no `schedule` key: without a `github` block the entry must carry `everyMinutes` (an integer ≥ 5), or `validateTriggers` refuses startup naming the trigger and the field. There is no top-level `cwd` either: only `github.cwd` carries a checkout path, and that key rides the webhook trigger shape. So the task text names the repository's absolute path and the CLI line itself, because a scheduled delegation runs with no working directory of its own: `fireRun` receives `cwd = undefined` for a trigger without a `github` block, and the delegation then runs in the serve process's directory. The fire sends the `task` string verbatim, and `model` stays optional.
+
+Each tick runs the pick flow once. The agent resolves the tracker CLI against the skill directory (`node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo>`) and runs `frontier`, which lists the open, unclaimed, unblocked tickets of every published plan and roadmap projection: a `<stem>:` line, then `#<ref>`, the task id, and the title per ticket. When a ticket is listed, the agent runs `claim --stem <name> --task <id>` and hands the ticket (title, body, and brief comment) to the normal plan/execute chain (`torus-plan`, then `torus-execute`). When the frontier is empty (`frontier: none`) or the repository's tracker is `off` (`tracker: off`), the agent reports that and stops. Both outcomes exit 0, which makes `off` a clean no-op and the recipe safe on repositories without a tracker. A tick skips while the previous run is still active, so one run picks one ticket and runs do not stack.
+
+The webhook variant starts from the triage side instead: a trigger with a `webhook` block and a `github` block (`events: ["issues"]`, `actions: ["labeled"]`) accepts a POST of GitHub's `labeled` event payload at its `/hook/<slug>` endpoint, signed with the trigger's secret, the label string reaching the task only through the rendered body (the task's `{{payload.label.name}}` reference, per `renderTaskTemplate`), and when that string is the label that resolves to `ready-for-agent` in that repository's vocabulary (every label name is user-overridable through `tracker.labels`, documented in [docs/configuration.md](configuration.md)), the run feeds the labeled issue's brief (title, body, and brief comment) to the same plan/execute chain, closing the triage-to-serve loop.
+
+Both variants hand off through task text. A scheduled fire is a plain delegation on the `POST /run` path; the `driver: "auto"` stage chain starts only from a `github` webhook fire.
+
 ## ACP agent (`torus acp-agent`)
 
 `torus acp-agent` serves torus as an Agent Client Protocol v1 (stable) agent over stdio, so ACP-speaking editors (Zed, JetBrains) can drive it: newline-delimited JSON-RPC in on stdin, out on stdout; stdout is protocol-only, logs go to stderr. Spec pin (same as the consume half in `extensions/acp/index.ts`): github.com/agentclientprotocol/agent-client-protocol, docs/protocol/v1/ (repo formerly zed-industries), accessed 2026-10-09; initialization.mdx blob ea16b093. No `@agentclientprotocol/sdk`: the same node primitives as `extensions/rpc.ts`. The launcher intercepts the subcommand before the pi passthrough (serve pattern): the agent process is the surface, never an extension inside an engine session.
