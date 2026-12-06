@@ -19,7 +19,7 @@
  * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
  * | Claim | `gh issue edit <n> --add-assignee <who>` | `@me` self-assigns |
- * | Triage state/category | `gh issue view <n> --json labels`, then one `gh issue edit <n> --remove-label a,b --add-label c,d` | the add half carries only names the issue lacks, the remove half only ones it has; either half may be dropped when empty, and both empty writes nothing |
+ * | Triage state/category | `gh issue view <n> --json labels`, then one `gh issue edit <n> --remove-label a,b --add-label c,d` | the add half carries only names the issue lacks, the remove half only the other names of the groups being set that the issue has, so a group the change leaves alone keeps its labels; either half may be dropped when empty, and both empty writes nothing |
  * | Comment | `gh issue comment <n> --body-file F` | the body travels verbatim |
  * | Labels | `gh label list --json name`, `gh label create <name> --color <hex> --description <text>` | the color is six hex digits without `#` |
  *
@@ -386,9 +386,11 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 
 		/**
 		 * One read (`issue view --json labels`) and at most one edit. The
-		 * removal half is the resolved state and category names the issue now
-		 * carries minus the requested ones; the add half is the requested names
-		 * it does not yet carry. An empty change reads and writes nothing.
+		 * removal half is, per requested group, the resolved names the issue now
+		 * carries minus the requested one; the add half is the requested names
+		 * it does not yet carry. A group the change leaves alone removes nothing,
+		 * so its labels stay, and labels outside the two groups always stay. An
+		 * empty change reads and writes nothing.
 		 */
 		async applyState(ref, change) {
 			if (change.state === undefined && change.category === undefined) return;
@@ -397,9 +399,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				change.category === undefined ? null : triageName(labels, "category", change.category);
 			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "labels"];
 			const current = new Set(labelNames(run(view), view));
-			const remove = [...current].filter(
-				(name) => isTriageName(labels, name) && name !== state && name !== category,
-			);
+			const remove = [...current].filter((name) => superseded(labels, name, state, category));
 			const add = [state, category].filter((name) => name !== null && !current.has(name));
 			if (remove.length === 0 && add.length === 0) return;
 			const edit = ["issue", "edit", String(ref), "--repo", repo];
@@ -469,12 +469,26 @@ function triageName(labels: ResolvedLabels, group: "state" | "category", role: s
 	return name;
 }
 
-/** True when the name is one of the resolved state or category names. */
-function isTriageName(labels: ResolvedLabels, name: string): boolean {
-	return (
-		(Object.values(labels.state) as string[]).includes(name) ||
-		(Object.values(labels.category) as string[]).includes(name)
-	);
+/**
+ * True when the label `name` the issue carries makes room for a requested
+ * one: it is a resolved state name and a state is requested that it is not,
+ * or a resolved category name and a category is requested that it is not.
+ * A group the change leaves alone removes nothing, so its labels stay.
+ */
+function superseded(
+	labels: ResolvedLabels,
+	name: string,
+	state: string | null,
+	category: string | null,
+): boolean {
+	if (state !== null && isGroupName(labels.state, name)) return name !== state;
+	if (category !== null && isGroupName(labels.category, name)) return name !== category;
+	return false;
+}
+
+/** True when `name` is one of the resolved names of a triage group. */
+function isGroupName(group: Readonly<Record<string, string>>, name: string): boolean {
+	return Object.values(group).includes(name);
 }
 
 /** The label names `gh issue view --json labels` printed; anything else is a failure naming the command. */

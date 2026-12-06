@@ -199,6 +199,69 @@ test("github: applyState keeps labels outside the two groups out of both halves 
 	);
 });
 
+test("github: applyState with one field leaves the other group's labels alone: a state alone removes only state names, a category alone only category names", async () => {
+	// A state alone: the category label and the label outside both groups stay.
+	const stateOnly = githubBackend({ issueView: ["needs-triage", "bug", "priority:high"] });
+	await stateOnly.tracker.applyState(9, { state: "needs-info" });
+	assert.deepEqual(
+		stateOnly.rec.calls.map((call) => shape(call.args)),
+		[
+			["--version"],
+			["auth", "status"],
+			VIEW(9),
+			[
+				"issue",
+				"edit",
+				"9",
+				"--repo",
+				REPO,
+				"--remove-label",
+				"needs-triage",
+				"--add-label",
+				"needs-info",
+			],
+		],
+	);
+
+	// A category alone: the state label stays.
+	const categoryOnly = githubBackend({ issueView: ["needs-triage", "bug"] });
+	await categoryOnly.tracker.applyState(9, { category: "enhancement" });
+	assert.deepEqual(
+		categoryOnly.rec.calls.map((call) => shape(call.args)),
+		[
+			["--version"],
+			["auth", "status"],
+			VIEW(9),
+			["issue", "edit", "9", "--repo", REPO, "--remove-label", "bug", "--add-label", "enhancement"],
+		],
+	);
+
+	// No label of the requested group is present, and one of the other group
+	// is: the remove half is dropped and that label stays.
+	const noStateLabel = githubBackend({ issueView: ["bug"] });
+	await noStateLabel.tracker.applyState(9, { state: "wontfix" });
+	assert.deepEqual(
+		noStateLabel.rec.calls.map((call) => shape(call.args)),
+		[
+			["--version"],
+			["auth", "status"],
+			VIEW(9),
+			["issue", "edit", "9", "--repo", REPO, "--add-label", "wontfix"],
+		],
+	);
+	const noCategoryLabel = githubBackend({ issueView: ["needs-triage"] });
+	await noCategoryLabel.tracker.applyState(9, { category: "bug" });
+	assert.deepEqual(
+		noCategoryLabel.rec.calls.map((call) => shape(call.args)),
+		[
+			["--version"],
+			["auth", "status"],
+			VIEW(9),
+			["issue", "edit", "9", "--repo", REPO, "--add-label", "bug"],
+		],
+	);
+});
+
 test("github: an empty applyState change reads and writes nothing", async () => {
 	const { tracker, rec } = githubBackend();
 	await tracker.applyState(9, {});
