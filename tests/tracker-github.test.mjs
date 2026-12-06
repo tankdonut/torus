@@ -441,6 +441,95 @@ test("github: init's label list is the fifteen resolved names, each created with
 	]);
 });
 
+/** The fifteen default names `init` asks for, in its order: kind, execution, state, category, decision. */
+const initNames = () => [
+	...Object.values(DEFAULT_LABELS.kind),
+	...Object.values(DEFAULT_LABELS.execution),
+	...Object.values(DEFAULT_LABELS.state),
+	...Object.values(DEFAULT_LABELS.category),
+	...Object.values(DEFAULT_LABELS.decision),
+];
+/** The three of them that are also among the labels GitHub seeds every new repository with, in the background. */
+const SEEDED = ["wontfix", "bug", "enhancement"];
+/** What gh prints when `label create` names a label the repository already carries. */
+const alreadyExists = (name) =>
+	`label with name "${name}" already exists; use \`--force\` to update its color and description`;
+/** The script of a backend whose `label create` of `name` fails with `stderr`. */
+const refusedCreate = (name, stderr) => ({
+	overrides: (args) =>
+		args[0] === "label" && args[1] === "create" && args[2] === name
+			? { status: 1, stdout: "", stderr }
+			: undefined,
+});
+/** The recorded argv of every `label create`. */
+const labelCreates = (rec) =>
+	shapes(rec).filter((args) => args[0] === "label" && args[1] === "create");
+
+test("github: ensureLabels counts a label as ensured when its create is refused with already exists, as on a repository GitHub is still seeding", async () => {
+	// The list is read before any seed lands and shows nothing; each of the
+	// three colliding seeds is in place by the time its create runs.
+	const { tracker, rec } = backend({
+		labelList: [],
+		overrides: (args) =>
+			args[0] === "label" && args[1] === "create" && SEEDED.includes(args[2])
+				? { status: 1, stdout: "", stderr: `${alreadyExists(args[2])}\n` }
+				: undefined,
+	});
+	const names = initNames();
+	await tracker.ensureLabels(names);
+	assert.deepEqual(
+		labelCreates(rec).map((args) => args[2]),
+		names,
+		"every name was attempted, the three the repository already had included",
+	);
+	assert.ok(labelCreates(rec).every((args) => !args.includes("--force")));
+	assert.equal(
+		shapes(rec).filter((args) => args[0] === "label" && args[1] === "list").length,
+		1,
+		"the list is not read again",
+	);
+	assert.equal(new Set(names).size, 15, "what init prints as labels ensured");
+});
+
+test("github: ensureLabels still fails on a create that failed for any other reason, with its argv and stderr, and stops there", async () => {
+	const stderr = "HTTP 403: Resource not accessible\n";
+	const { tracker, rec } = backend(refusedCreate("bug", stderr));
+	await assert.rejects(
+		() => tracker.ensureLabels(initNames()),
+		(error) => {
+			assert.ok(isTrackerError(error, 1));
+			assert.deepEqual(
+				error.argv,
+				labelCreate("bug", "FBCA04", "Something is broken or behaves wrongly"),
+			);
+			assert.equal(error.stderr, stderr);
+			assert.equal(
+				error.message,
+				"gh label create bug --repo acme/widgets --color FBCA04 --description Something is broken or behaves wrongly exited with status 1: HTTP 403: Resource not accessible",
+			);
+			return true;
+		},
+	);
+	assert.deepEqual(
+		labelCreates(rec).map((args) => args[2]),
+		initNames().slice(0, 9),
+	);
+});
+
+test("github: ensureLabels fails when the create's already exists names a label other than the one it asked for", async () => {
+	const other = backend(refusedCreate("torus:spec", `${alreadyExists("torus:ticket")}\n`));
+	await assert.rejects(
+		() => other.tracker.ensureLabels(initNames()),
+		(error) => isTrackerError(error, 1) && error.stderr === `${alreadyExists("torus:ticket")}\n`,
+	);
+	// The requested name as the start of a longer one: the match ends on the closing quote.
+	const longer = backend(refusedCreate("bug", `${alreadyExists("bugfix")}\n`));
+	await assert.rejects(
+		() => longer.tracker.ensureLabels(initNames()),
+		(error) => isTrackerError(error, 1) && error.stderr === `${alreadyExists("bugfix")}\n`,
+	);
+});
+
 test("github: ensureLabels follows a renamed triage label to its vocabulary entry, and creates a name no role resolves to generically", async () => {
 	const labels = {
 		...DEFAULT_LABELS,

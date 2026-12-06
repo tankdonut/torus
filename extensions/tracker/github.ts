@@ -262,7 +262,14 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 					entry?.color ?? GENERIC_COLOR,
 				];
 				if (entry !== undefined) create.push("--description", entry.description);
-				await write(create);
+				try {
+					await write(create);
+				} catch (error) {
+					// GitHub seeds a new repository's labels in the background, so a
+					// label the list did not show can be in place by the time its create
+					// runs. It is ensured, with the repository's own color and description.
+					if (!alreadyCarried(name, error)) throw error;
+				}
 			}
 		},
 
@@ -561,6 +568,16 @@ function failureMessage(args: string[], result: RunGhResult): string {
 			: `exited with status ${result.status}`;
 	const stderr = result.stderr.trim();
 	return `gh ${args.join(" ")} ${outcome}${stderr === "" ? "" : `: ${stderr}`}`;
+}
+
+/**
+ * True when `error` is `gh label create <name>` refused because the repository
+ * already carries the label. The phrase is matched with the name in quotes, so
+ * the same words naming another label stay a failure.
+ */
+function alreadyCarried(name: string, error: unknown): boolean {
+	if (!(error instanceof TrackerError) || error.exitCode !== 1) return false;
+	return error.stderr?.includes(`label with name "${name}" already exists`) ?? false;
 }
 
 /** The stdout as a JSON list; anything else is a failure naming the command and what it printed. */
