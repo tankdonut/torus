@@ -395,6 +395,50 @@ test("labels: a partial state override wins its roles and leaves the others at t
 	assert.equal(out.lines.length, 0);
 });
 
+test("labels: a partial category override wins its role and leaves the other at the default, without a warning", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: { tracker: { labels: { category: { bug: "acme:defect" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, {
+		...DEFAULT_LABELS,
+		category: { bug: "acme:defect", enhancement: "enhancement" },
+	});
+	assert.equal(out.lines.length, 0);
+});
+
+test("labels: a partial decision override wins its role and leaves the other four at the defaults, without a warning", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: { tracker: { labels: { decision: { research: "acme:spike" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, {
+		...DEFAULT_LABELS,
+		decision: {
+			decision: "torus:decision",
+			research: "acme:spike",
+			prototype: "torus:decision/prototype",
+			grilling: "torus:decision/grilling",
+			task: "torus:decision/task",
+		},
+	});
+	assert.equal(out.lines.length, 0);
+});
+
+test("labels: an execution override that names no role is incomplete, not partial: it falls back with one warning saying gap is missing", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		project: { tracker: { labels: { execution: {} } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, DEFAULT_LABELS);
+	assert.equal(out.lines.length, 1);
+	assert.match(out.lines[0], /project config "execution"/);
+	assert.match(out.lines[0], /"gap" is missing/);
+});
+
 test("labels: a user decision override beats the project's whole group", () => {
 	const out = sink();
 	const resolved = resolveLabels({

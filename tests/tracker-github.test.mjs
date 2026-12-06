@@ -69,7 +69,7 @@ const SPEC_LIST = [
 	"--limit",
 	"500",
 	"--json",
-	"number,body,labels",
+	"number,title,body,labels",
 ];
 /** The `issue list` that reads the tickets back: `label` is the one label it filters by. */
 const ticketList = (label) => [
@@ -503,7 +503,7 @@ test("github: the backend spells no label in its source; every label in argv com
 					"--limit",
 					"500",
 					"--json",
-					"number,body,labels",
+					"number,title,body,labels",
 				],
 				[
 					"issue",
@@ -710,7 +710,12 @@ test("github: a spec with a label of its own is listed by it, and an issue of th
 	const { tracker, rec } = backend({
 		issueList: [
 			{ number: 3, body: `Plan: ${ROADMAP_STEM}\nTask: R1\n`, labels: [] },
-			{ number: 4, body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`, labels: [] },
+			{
+				number: 4,
+				title: "Harbor release pipeline",
+				body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+				labels: [],
+			},
 		],
 	});
 	assert.equal(await tracker.publishSpec(decisionSpec()), 4);
@@ -719,6 +724,46 @@ test("github: a spec with a label of its own is listed by it, and an issue of th
 	rec.calls.length = 0;
 	await tracker.publishSpec(specInput());
 	assert.deepEqual(shapes(rec)[0], SPEC_LIST);
+});
+
+test("github: a spec with a label of its own that is titled after another roadmap is refused (exit 2) naming both titles, before any write; a plan's spec is reused whatever its title", async () => {
+	const { tracker, rec } = backend({
+		issueList: [
+			{
+				number: 4,
+				title: "Harbor telemetry pipeline",
+				body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+				labels: [],
+			},
+		],
+	});
+	await assert.rejects(
+		tracker.publishSpec(decisionSpec()),
+		(error) =>
+			isTrackerError(error, 2) &&
+			error.message ===
+				`${ROADMAP_STEM} spec is titled "Harbor telemetry pipeline" but this roadmap is "Harbor release pipeline"; the stem ${ROADMAP_STEM} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,
+	);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], DECISION_SPEC_LIST]);
+
+	// A roadmap's spec whose title matches is reused, as before.
+	const { tracker: same } = backend({
+		issueList: [
+			{
+				number: 5,
+				title: "Harbor release pipeline",
+				body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+				labels: [],
+			},
+		],
+	});
+	assert.equal(await same.publishSpec(decisionSpec()), 5);
+
+	// A plan's spec carries no label of its own and is reused by its Plan line alone.
+	const { tracker: plan } = backend({
+		issueList: [{ number: 6, title: "Renamed by hand", body: `Plan: ${STEM}\n`, labels: [] }],
+	});
+	assert.equal(await plan.publishSpec(specInput()), 6);
 });
 
 test("github: a spec with a label of its own is created wearing it, the resolved name and never the default", async () => {

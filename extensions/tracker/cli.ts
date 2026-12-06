@@ -36,6 +36,11 @@
  * are never projected: a ticket is open or closed as its item's status says,
  * and the roadmap file stays the source, so no `sync` reads a roadmap.
  *
+ * Every ROADMAP.md yields the stem ROADMAP, so two initiatives in one
+ * repository would share it. Before any write, a projection refuses (exit 2)
+ * a stem whose held tickets deliver another roadmap's items, naming the
+ * first ticket that does and both titles.
+ *
  * `main` returns the exit status and writes through the injected sinks:
  * nothing here reads the stdio streams or exits. A TrackerError becomes its
  * exitCode with `tracker: <message>`, then the `gh` argv that failed and its
@@ -48,7 +53,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
@@ -62,6 +67,7 @@ import {
 	decisionSpecBody,
 	decisionTicketBody,
 	gapReason,
+	redactPathLines,
 	specBody,
 	ticketBody,
 } from "./core.ts";
@@ -675,8 +681,9 @@ async function publishTickets({ io, open }: Context, inv: PublishInvocation): Pr
  * `publish-decisions`: the lint and the publish limits refuse before the
  * tracker opens, then the projection runs. A failure (exit 1) once the
  * tracker phase began adds the resume line, as publish-tickets does; a
- * refusal there, a stem that names a spec published under another label
- * (exit 2), stands alone, since a rerun would be refused the same way.
+ * refusal there, a stem that names a spec published under another label or
+ * whose tickets deliver another roadmap's items (exit 2), stands alone,
+ * since a rerun would be refused the same way.
  */
 async function publishDecisions(
 	{ config, io, open }: Context,
@@ -698,15 +705,17 @@ async function publishDecisions(
 }
 
 /**
- * The projection itself. The spec is ensured first; then a ticket is
- * created for every planned or in-flight item the tracker lacks, wearing the
- * decision labels in place of the kind's ticket label; then each item's
- * `Depends` refs become blocked-by edges onto the tickets of the items
- * named, restated where the tracker lacks them (`rewire` for a ticket it
- * already held), so a rerun wires a ticket whose create landed without
- * them. Last, an item that left the two statuses has its open ticket closed
- * with a dated comment naming the status; one already closed, or a gap a
- * human is to decide on, stays as it is. An edge to an item without a
+ * The projection itself. The tracker's tickets are read first and the stem
+ * is refused when a held ticket delivers another roadmap's item
+ * (`refuseForeignTickets`), before anything is written. Then the spec is
+ * ensured; a ticket is created for every planned or in-flight item the
+ * tracker lacks, wearing the decision labels in place of the kind's ticket
+ * label; each item's `Depends` refs become blocked-by edges onto the tickets
+ * of the items named, restated where the tracker lacks them (`rewire` for a
+ * ticket it already held), so a rerun wires a ticket whose create landed
+ * without them. Last, an item that left the two statuses has its open ticket
+ * closed with a dated comment naming the status; one already closed, or a gap
+ * a human is to decide on, stays as it is. An edge to an item without a
  * ticket is never stated: finished or deferred work blocks nothing. A rerun
  * on an unchanged roadmap prints nothing.
  */
@@ -718,6 +727,10 @@ async function publishRoadmap(
 	io: CliIo,
 ): Promise<void> {
 	const { backend } = tracker;
+	const held = new Map(
+		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
+	);
+	refuseForeignTickets(held, roadmap, stem);
 	const spec = await tracker.publishSpec({
 		plan: stem,
 		label: decision.decision,
@@ -725,9 +738,6 @@ async function publishRoadmap(
 		body: decisionSpecBody(roadmap, stem),
 	});
 	if (spec.created) io.stdout(`publish-spec ${stem} -> #${spec.ref}\n`);
-	const held = new Map(
-		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
-	);
 	const projected: Array<{ item: RoadmapItem; ref: Ref; held: Ticket | undefined }> = [];
 	for (const item of roadmap.items.filter(isOpen)) {
 		const known = held.get(key(stem, item.id));
@@ -782,6 +792,31 @@ async function publishRoadmap(
 
 function isOpen(item: RoadmapItem): boolean {
 	return item.status === "planned" || item.status === "in-flight";
+}
+
+/**
+ * Refuse a stem whose held tickets belong to another roadmap, before any
+ * write. Every ROADMAP.md yields the stem ROADMAP, so two initiatives in one
+ * repository share it, and a projection over the first's tickets would rewire
+ * them to the second's items and close the first's open work as retired. A
+ * held ticket whose id is an item of this roadmap must therefore deliver that
+ * item's title as its own publish wrote it (`Delivers:`); the first that does
+ * not, in ticket order, names the stem, the item, and both titles. A ticket
+ * of an id the roadmap no longer lists is not this run's to touch, so it is
+ * not checked.
+ */
+function refuseForeignTickets(held: Map<string, Ticket>, roadmap: Roadmap, stem: string): void {
+	const items = new Map(roadmap.items.map((item) => [key(stem, item.id), item]));
+	for (const [id, ticket] of held) {
+		const item = items.get(id);
+		if (item === undefined) continue;
+		const title = redactPathLines(item.title);
+		if (ticket.title === title) continue;
+		throw new TrackerError(
+			`${stem} ticket ${ticket.task} delivers ${JSON.stringify(ticket.title)} but this roadmap's ${ticket.task} is ${JSON.stringify(title)}; the stem ${stem} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,
+			2,
+		);
+	}
 }
 
 /** The labels of a roadmap item's ticket: the decision label, and its type's when the item carries a `Type:` line. */
@@ -1004,12 +1039,7 @@ async function state({ config, io, open }: Context, inv: Of<"state">): Promise<n
 		);
 		return 2;
 	}
-	if (config.kind === "local" && inv.target.kind === "issue") {
-		throw new TrackerError(
-			"local store holds no raw issues; address a published ticket with --stem/--task",
-			2,
-		);
-	}
+	refuseRawIssue(config, inv.target);
 	const { backend } = open();
 	const ref = await refOf(backend, inv.target);
 	const change: TriageChange = { state: inv.state };
@@ -1029,9 +1059,12 @@ const BRIEF_DISCLAIMER = "> *This was generated by AI during triage.*";
  * evidence file verbatim, posted through the backend's `comment`. GitHub
  * prints `brief <target> -> #<ref>` for the issue the comment landed on;
  * the local comment is a bullet in the ticket file with no id of its own,
- * so it prints `brief <target>` alone.
+ * so it prints `brief <target>` alone. A raw issue is refused on the local
+ * store first, as `state` refuses it, so the evidence file is never read for
+ * a form that will be refused.
  */
 async function brief({ config, io, open }: Context, inv: Of<"brief">): Promise<number> {
+	refuseRawIssue(config, inv.target);
 	const text = readEvidence(path.resolve(io.cwd, inv.evidenceFile));
 	const { backend } = open();
 	const ref = await refOf(backend, inv.target);
@@ -1050,6 +1083,16 @@ async function refOf(backend: TrackerBackend, target: Target): Promise<Ref> {
 /** How a triage target is named on stdout: `#<n>` for a raw issue, the task id for a ticket. */
 function targetName(target: Target): string {
 	return target.kind === "issue" ? `#${target.number}` : target.task;
+}
+
+/** The local store holds no raw issues, so a triage command addressing one by number is refused there, exit 2, before the backend opens: nothing is read or written. */
+function refuseRawIssue(config: TrackerConfig, target: Target): void {
+	if (config.kind === "local" && target.kind === "issue") {
+		throw new TrackerError(
+			"local store holds no raw issues; address a published ticket with --stem/--task",
+			2,
+		);
+	}
 }
 
 /** The plan's tickets as the tracker lists them: every ticket carries its plan stem, so the stem is the filter. */
@@ -1095,11 +1138,29 @@ function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedPlan | null {
 	return violations.length === 0 ? parsePlan(source) : null;
 }
 
+/**
+ * The text of the evidence file. Only a regular file is read: a directory
+ * or a FIFO named as evidence fails at once (exit 1) instead of blocking on
+ * a read that never returns. A file `statSync` cannot see is left to the
+ * read, whose error names the open.
+ */
 function readEvidence(file: string): string {
+	if (!isRegularFile(file)) {
+		throw new TrackerError(`evidence file ${file} is not a regular file`, 1);
+	}
 	try {
 		return readFileSync(file, "utf8");
 	} catch (error) {
 		throw new TrackerError(`evidence file ${file} could not be read: ${describe(error)}`, 1);
+	}
+}
+
+/** True when `file` exists as a regular file, and also when it cannot be stat'ed: the read that follows reports that failure. */
+function isRegularFile(file: string): boolean {
+	try {
+		return statSync(file).isFile();
+	} catch {
+		return true;
 	}
 }
 

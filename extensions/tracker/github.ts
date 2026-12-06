@@ -10,7 +10,7 @@
  * | Fact | Command | Limit |
  * |---|---|---|
  * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Plan:` line, so a resumed publish creates nothing |
- * | Spec issue of a roadmap, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec |
+ * | Spec issue of a roadmap, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec; one titled after another roadmap is refused (exit 2), since every ROADMAP.md yields the stem ROADMAP |
  * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label |
  * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
@@ -281,12 +281,22 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				"--limit",
 				"500",
 				"--json",
-				"number,body,labels",
+				"number,title,body,labels",
 			];
-			const reused = specRef(run(list), list, spec.plan);
-			if (reused !== null) {
-				specRefByPlan.set(spec.plan, reused);
-				return reused;
+			const found = specIssue(run(list), list, spec.plan);
+			if (found !== null) {
+				// A spec found by a label of its own must be this roadmap's: every
+				// ROADMAP.md yields the stem ROADMAP, so a second roadmap's projection
+				// would otherwise reuse the first roadmap's spec and tickets. The issue
+				// title is the roadmap's H1, as the create wrote it.
+				if (spec.label !== undefined && found.title !== spec.title) {
+					throw new TrackerError(
+						`${spec.plan} spec is titled ${JSON.stringify(found.title)} but this roadmap is ${JSON.stringify(spec.title)}; the stem ${spec.plan} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,
+						2,
+					);
+				}
+				specRefByPlan.set(spec.plan, found.ref);
+				return found.ref;
 			}
 			const create = [
 				"issue",
@@ -572,8 +582,12 @@ function readArray(result: RunGhResult, args: string[]): unknown[] {
 	return parsed;
 }
 
-/** The number of the spec issue whose body carries `Plan: <stem>` and no `Task:` line, or null when the list holds none: an issue with a `Task:` line is a ticket of the same stem, never its spec. */
-function specRef(result: RunGhResult, args: string[], stem: string): Ref | null {
+/** The issue whose body carries `Plan: <stem>` and no `Task:` line, with its title, or null when the list holds none: an issue with a `Task:` line is a ticket of the same stem, never its spec. */
+function specIssue(
+	result: RunGhResult,
+	args: string[],
+	stem: string,
+): { ref: Ref; title: unknown } | null {
 	for (const issue of readArray(result, args)) {
 		if (
 			!isRecord(issue) ||
@@ -586,7 +600,7 @@ function specRef(result: RunGhResult, args: string[], stem: string): Ref | null 
 			lineValue(issue["body"], "Plan") === stem &&
 			lineValue(issue["body"], "Task") === undefined
 		) {
-			return issue["number"];
+			return { ref: issue["number"], title: issue["title"] };
 		}
 	}
 	return null;

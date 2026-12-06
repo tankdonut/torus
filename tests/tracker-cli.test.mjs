@@ -320,6 +320,47 @@ const R2_DONE = roadmapVariant(
 	["- Next: R2, R3", "- Next: R3"],
 );
 
+/** The stem every initiative's `ROADMAP.md` yields. */
+const CONVENTIONAL_STEM = "ROADMAP";
+
+/** A roadmap file named ROADMAP.md in a directory of its own: the name every initiative gives its roadmap, so its stem is ROADMAP whoever wrote it. */
+function conventionalRoadmap(text) {
+	const file = path.join(tmpDir("torus-tracker-cli-roadmap-dir-"), `${CONVENTIONAL_STEM}.md`);
+	writeFileSync(file, text);
+	return file;
+}
+
+/**
+ * Another initiative's roadmap: other titles for R2 to R4 and its own H1,
+ * with R2 done, so a projection over the first roadmap's tickets would
+ * close its open R2 as retired. R1 keeps its title.
+ */
+const OTHER_ROADMAP = roadmapVariant(
+	["# Roadmap — Harbor release pipeline", "# Roadmap — Harbor telemetry pipeline"],
+	[
+		"- R2. Grill the maintainers on update-prompt behavior — planned",
+		"- R2. Grill the maintainers on telemetry retention — done\n  Evidence: the maintainers chose a thirty-day retention",
+	],
+	[
+		"- R3. Ship the auto-update channel behind a flag — planned",
+		"- R3. Ship the telemetry channel behind a flag — planned",
+	],
+	[
+		"- R4. Generate the release feed from the manifest — in-flight",
+		"- R4. Generate the telemetry feed from the manifest — in-flight",
+	],
+	["- Next: R2, R3", "- Next: R3"],
+);
+
+/** Another roadmap that differs from the fixture in its H1 alone: every held ticket matches, so only the spec's title gives it away. */
+const OTHER_TITLE_ONLY = roadmapVariant([
+	"# Roadmap — Harbor release pipeline",
+	"# Roadmap — Harbor telemetry pipeline",
+]);
+
+/** How a stem-collision refusal ends, on both backends. */
+const FOREIGN_STEM_ADVICE = `; the stem ${CONVENTIONAL_STEM} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`;
+
 /** A lint-clean roadmap of `count` planned, unblocked items, all in the Now lane: one built to cross the publish limit. */
 function generatedRoadmap(count) {
 	const ids = Array.from({ length: count }, (_, index) => `R${index + 1}`);
@@ -1048,6 +1089,58 @@ test("failure: publish-decisions refuses a stem that names a published plan, exi
 	assert.deepEqual(snapshot(dir), before, "no decision ticket lands under the plan");
 });
 
+test("failure: publish-decisions refuses a stem whose tickets deliver another roadmap's items, exit 2 before any write; an identical rerun stays silent, and the other roadmap under its own name publishes beside", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", CONVENTIONAL_STEM);
+	const first = conventionalRoadmap(SAMPLE_TEXT);
+	const publish = run(["publish-decisions", "--roadmap", first], { cwd: fresh });
+	assert.equal(publish.status, 0, publish.stderr);
+	assert.deepEqual(
+		lines(publish.stdout),
+		FIRST_PUBLISH.map((line) => line.replaceAll(ROADMAP_STEM, CONVENTIONAL_STEM)),
+	);
+
+	// A second initiative's ROADMAP.md: the same stem, other items, and R2
+	// done, so a projection over the first roadmap's tickets would close its
+	// open R2 as retired. The first ticket that gives it away is named.
+	const before = snapshot(dir);
+	const second = run(["publish-decisions", "--roadmap", conventionalRoadmap(OTHER_ROADMAP)], {
+		cwd: fresh,
+	});
+	assert.equal(second.status, 2);
+	assert.equal(second.stdout, "");
+	assert.equal(
+		second.stderr,
+		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this roadmap's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
+		"a refusal carries no resume hint",
+	);
+	assert.deepEqual(snapshot(dir), before, "no ticket closed, no edge wired, no file touched");
+	assert.match(readFileSync(ticketFile(dir, 2), "utf8"), /^Status: open$/m);
+
+	// The first roadmap still republishes as before: nothing printed, nothing rewritten.
+	const again = run(["publish-decisions", "--roadmap", first], { cwd: fresh });
+	assert.equal(again.status, 0, again.stderr);
+	assert.equal(again.stdout, "");
+	assert.equal(again.stderr, "");
+	assert.deepEqual(snapshot(dir), before);
+
+	// Under a file name of its own, the other roadmap publishes beside the first.
+	const named = run(["publish-decisions", "--roadmap", roadmapFile(OTHER_ROADMAP)], { cwd: fresh });
+	assert.equal(named.status, 0, named.stderr);
+	assert.deepEqual(lines(named.stdout), [
+		`publish-spec ${ROADMAP_STEM} -> #0`,
+		"publish-ticket R1 -> #1",
+		"publish-ticket R3 -> #2",
+		"publish-ticket R4 -> #3",
+		"edge R3 -> #2",
+	]);
+	assert.deepEqual(
+		readdirSync(path.join(fresh, ".torus", "issues")).sort(),
+		[CONVENTIONAL_STEM, ROADMAP_STEM].sort(),
+	);
+	assert.deepEqual(snapshot(dir), before, "the first roadmap's store is still untouched");
+});
+
 test("failure: TORUS_TRACKER=off reports off, exits 0, and writes nothing", () => {
 	const fresh = gitRepo();
 	const out = run(["publish-tickets", "--plan", FIXTURE], {
@@ -1089,6 +1182,7 @@ test("failure: state --category banana exits 2 naming the resolved categories", 
 		{ cwd: repo },
 	);
 	assert.equal(out.status, 2);
+	assert.equal(out.stdout, "");
 	assert.match(
 		out.stderr,
 		/^tracker: unknown category "banana": the resolved categories are bug, enhancement\n/,
@@ -1105,6 +1199,42 @@ test("failure: state --issue on the local store exits 2 naming the ticket form",
 		"tracker: local store holds no raw issues; address a published ticket with --stem/--task\n",
 	);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "the refusal writes nothing");
+});
+
+test("failure: brief --issue on the local store exits 2 naming the ticket form before the evidence file is read", () => {
+	const fresh = gitRepo();
+	// A missing file, had it been read, would have exited 1 naming it.
+	const missing = path.join(fresh, "missing-evidence.txt");
+	const out = run(["brief", "--issue", "3", "--evidence-file", missing], { cwd: fresh });
+	assert.equal(out.status, 2);
+	assert.equal(out.stdout, "");
+	assert.equal(
+		out.stderr,
+		"tracker: local store holds no raw issues; address a published ticket with --stem/--task\n",
+	);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "the refusal writes nothing");
+});
+
+test("failure: an evidence file that is a directory exits 1 naming it, and brief and close post nothing", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
+	const evidence = path.join(fresh, "evidence");
+	mkdirSync(evidence);
+	for (const args of [
+		["brief", "--stem", STEM, "--task", "1", "--evidence-file", evidence],
+		["close", "--stem", STEM, "--task", "1", "--evidence-file", evidence],
+	]) {
+		const out = run(args, { cwd: fresh });
+		assert.equal(out.status, 1);
+		assert.equal(out.stdout, "");
+		assert.equal(out.stderr, `tracker: evidence file ${evidence} is not a regular file\n`);
+		assert.match(readFileSync(ticketFile(dir, 1), "utf8"), /^Status: open$/m);
+		assert.ok(
+			!readFileSync(ticketFile(dir, 1), "utf8").includes("## Comments\n\n- "),
+			"no comment",
+		);
+	}
 });
 
 test("failure: TORUS_TRACKER=github on a repository without a GitHub origin exits 3 before any gh call", () => {
@@ -1742,6 +1872,15 @@ test("github: brief posts the disclaimer, a blank line, and the file verbatim as
 	assert.deepEqual(sb.issue(8).comments, [
 		"> *This was generated by AI during triage.*\n\nStale build; asked for a fresh log.\n",
 	]);
+
+	// A raw issue by number takes a brief too: the local store's refusal of
+	// the form does not reach GitHub.
+	const raw = sb.run(["brief", "--issue", "7", "--evidence-file", evidence]);
+	assert.equal(raw.status, 0, raw.stderr);
+	assert.equal(raw.stdout, "brief #7 -> #7\n");
+	assert.deepEqual(sb.issue(7).comments, [
+		"> *This was generated by AI during triage.*\n\nStale build; asked for a fresh log.\n",
+	]);
 });
 
 // ---- a roadmap projection (github) ----
@@ -1765,13 +1904,15 @@ test("github: publish-decisions creates the decision spec and the labelled ticke
 		"edge R3 -> #10",
 		"edge R3 -> #10",
 	]);
-	// The spec is looked up by its own label before the tickets are listed, by the kind's label and then by the decision label.
+	// The tickets are listed first, by the kind's label and then by the decision
+	// label, so a stem that belongs to another roadmap is refused before any
+	// write; then the spec is looked up by its own label.
 	assert.deepEqual(
 		sb
 			.calls()
 			.filter((argv) => argv[1] === "list")
 			.map((argv) => argv.slice(0, 6)),
-		[issueListBy("torus:decision"), issueListBy("torus:ticket"), issueListBy("torus:decision")],
+		[issueListBy("torus:ticket"), issueListBy("torus:decision"), issueListBy("torus:decision")],
 	);
 	const create = ["issue", "create", "--repo", GH_REPO];
 	const ticket = (id, title, type) => [
@@ -1874,6 +2015,87 @@ test("github: a rerun after an item left the open statuses closes its ticket wit
 	const third = sb.run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)]);
 	assert.equal(third.status, 0, third.stderr);
 	assert.equal(third.stdout, "");
+});
+
+test("github: publish-decisions refuses a stem that belongs to another roadmap before any write, by its tickets' titles, then by its spec's title when every ticket matches", () => {
+	const sb = githubSandbox();
+	const first = conventionalRoadmap(SAMPLE_TEXT);
+	const publish = sb.run(["publish-decisions", "--roadmap", first]);
+	assert.equal(publish.status, 0, publish.stderr);
+	assert.deepEqual(lines(publish.stdout), [
+		"publish-spec ROADMAP -> #7",
+		"publish-ticket R1 -> #8",
+		"publish-ticket R2 -> #9",
+		"publish-ticket R3 -> #10",
+		"publish-ticket R4 -> #11",
+		"edge R2 -> #9",
+		"edge R3 -> #10",
+		"edge R3 -> #10",
+	]);
+	const edits = ghCallsOf(sb.calls(), "edit").length;
+	const before = sb.calls().length;
+
+	// Other items under the same file name: the first held ticket that
+	// delivers another item refuses, before the spec is even looked up.
+	const other = sb.run(["publish-decisions", "--roadmap", conventionalRoadmap(OTHER_ROADMAP)]);
+	assert.equal(other.status, 2);
+	assert.equal(other.stdout, "");
+	assert.equal(
+		other.stderr,
+		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this roadmap's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
+		"a refusal carries no resume hint",
+	);
+	assert.deepEqual(
+		sb
+			.calls()
+			.slice(before)
+			.map((argv) => argv.slice(0, 2)),
+		[["--version"], ["auth", "status"], ["issue", "list"], ["issue", "list"]],
+		"the two ticket lists, no spec lookup, no write",
+	);
+
+	// The same items under another H1: every ticket matches, so the spec the
+	// projection would reuse gives the other roadmap away by its title.
+	const titled = sb.run(["publish-decisions", "--roadmap", conventionalRoadmap(OTHER_TITLE_ONLY)]);
+	assert.equal(titled.status, 2);
+	assert.equal(titled.stdout, "");
+	assert.equal(
+		titled.stderr,
+		`tracker: ROADMAP spec is titled "Harbor release pipeline" but this roadmap is "Harbor telemetry pipeline"${FOREIGN_STEM_ADVICE}\n`,
+	);
+	assert.deepEqual(
+		sb
+			.calls()
+			.slice(before)
+			.map((argv) => argv.slice(0, 2)),
+		[
+			["--version"],
+			["auth", "status"],
+			["issue", "list"],
+			["issue", "list"],
+			["--version"],
+			["auth", "status"],
+			["issue", "list"],
+			["issue", "list"],
+			["issue", "list"],
+		],
+		"reads only, across both refusals",
+	);
+	assert.equal(ghCallsOf(sb.calls().slice(before), "create").length, 0);
+	assert.equal(ghCallsOf(sb.calls(), "edit").length, edits);
+	assert.deepEqual(ghCallsOf(sb.calls(), "close"), []);
+	assert.deepEqual(
+		sb.state().issues.map((issue) => issue.state),
+		[7, 8, 9, 10, 11].map(() => "OPEN"),
+		"no ticket was closed or rewired",
+	);
+
+	// The first roadmap still republishes as before.
+	const again = sb.run(["publish-decisions", "--roadmap", first]);
+	assert.equal(again.status, 0, again.stderr);
+	assert.equal(again.stdout, "");
+	assert.equal(ghCallsOf(sb.calls().slice(before), "create").length, 0);
+	assert.equal(ghCallsOf(sb.calls(), "edit").length, edits);
 });
 
 test("github: --stem ../x exits 2 before any gh call", () => {
