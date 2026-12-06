@@ -43,6 +43,31 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
 4. **review**: periodic drift check. Delegate to the `reviewer` agent with the roadmap path and the recent ledgers.
    Findings become decision-log entries, new items, or deferrals; never silent reordering.
    Run it every few synced plans, or whenever the user asks whether the roadmap still holds.
+5. **project**: publish the roadmap to the host repository's issue tracker through the torus-tracker CLI:
+
+   ```sh
+   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <host repo> publish-decisions --roadmap <absolute ROADMAP.md path>
+   ```
+
+   Run it after `create` and after every `sync`, where statuses change. The command closes the ticket of an item that left the planned or in-flight set. On GitHub, run `init` once per host repository first; it creates the labels.
+   The command lints first and exits 2 on a violation, writing nothing. It publishes one decision spec, titled from the H1, and one ticket per planned or in-flight item, task id `R<n>`. Each `Depends:` ref to a planned or in-flight item becomes a blocked-by edge. A rerun restates a missing edge; on an unchanged roadmap it prints nothing.
+   ROADMAP.md lives in torus state (`$TORUS_STATE_DIR/roadmaps/<slug>/`, see Location), never inside a repo. The projection lives in the host repository's tracker. The path you hand `--roadmap` is the ROADMAP.md path.
+   The tracker is a projection and a claim surface only. Set every status in ROADMAP.md and run `project` to carry it out; never read a status back from the tracker. ROADMAP.md stays the canonical source.
+   The stem is the roadmap file's basename without `.md`: `ROADMAP` for the file Location names, whatever the `<slug>` directory is called. The stem is the claim surface. Another session names it to see what is ready and to take a ticket:
+
+   ```sh
+   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <host repo> frontier --stem <stem>
+   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <host repo> claim --stem <stem> --task R<n>
+   ```
+
+   `frontier` lists the open, unclaimed, unblocked decision tickets; `claim` takes one.
+   A decision ticket wears `torus:decision`, plus `torus:decision/<type>` when its item carries a `Type:` line. `Type: research|prototype|grilling|task` is an optional detail line. The grammar counts it as free prose, so neither the lint nor the projection validates the value. The projection reads a known type for the per-type label.
+   The type says whether the session runs human-in-the-loop (HITL) or away from keyboard (AFK). One session resolves one decision ticket; research is the exception:
+
+   - `research`: AFK. A subagent reads the external sources.
+   - `prototype`: HITL.
+   - `grilling`: HITL. You never answer your own questions.
+   - `task`: manual work that unblocks a decision, HITL or AFK.
 
 ## Rules
 
