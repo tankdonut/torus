@@ -7,7 +7,7 @@
  *
  * | Command | Options | Does |
  * |---|---|---|
- * | `init` | none | ensures the labels; prints the kind, the repo, and the count |
+ * | `init` | none | ensures the labels; writes the pointer `docs/agents/tracker.md` when the repository lacks it; prints the kind, the repo, and the count |
  * | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec |
  * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks |
  * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
@@ -36,7 +36,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
@@ -232,7 +232,7 @@ async function run(
 	};
 	switch (invocation.command) {
 		case "init":
-			return await init(ctx);
+			return await init(ctx, invocation);
 		case "publish-spec":
 			return await publishSpec(ctx, invocation);
 		case "publish-tickets":
@@ -487,7 +487,7 @@ function countingGh(created: { issues: number }): RunGh {
 	};
 }
 
-async function init({ config, io, open }: Context): Promise<number> {
+async function init({ config, io, open }: Context, inv: Of<"init">): Promise<number> {
 	io.stdout(`kind ${config.kind}\n`);
 	if (config.repo !== null) io.stdout(`repo ${config.repo}\n`);
 	const labels = [
@@ -501,7 +501,108 @@ async function init({ config, io, open }: Context): Promise<number> {
 	await open().backend.ensureLabels(unique);
 	// ensureLabels ends with every requested label in place; the local backend keeps no labels.
 	io.stdout(`labels ensured ${config.kind === "github" ? unique.length : 0}\n`);
+	writeTrackerPointer(inv.repo, config, io);
 	return 0;
+}
+
+/** The tracker pointer `init` leaves under a repository: a file for agents to read first, where the torus-triage skill expects it. */
+const POINTER_PATH = "docs/agents/tracker.md";
+
+/**
+ * Leave the pointer in `repo` when the repository lacks it. A file that
+ * exists stays byte-identical, whoever wrote it: the pointer is a starting
+ * point for the repository's own conventions. `init` says nothing about the
+ * pointer on success, so its stdout stays the kind, the repo, and the count
+ * the skills read. A write that fails, on a read-only checkout or under a
+ * `docs` that is a file, warns once on stderr and `init` still exits 0:
+ * the labels are in place, and nothing depends on the pointer.
+ */
+function writeTrackerPointer(repo: string, config: TrackerConfig, io: CliIo): void {
+	const file = path.join(repo, POINTER_PATH);
+	if (existsSync(file)) return;
+	const warn = (error: unknown) =>
+		io.stderr(`tracker: could not write ${POINTER_PATH}: ${describe(error)}\n`);
+	try {
+		mkdirSync(path.dirname(file), { recursive: true });
+	} catch (error) {
+		warn(error);
+		return;
+	}
+	try {
+		// "wx" creates only an absent file: one that a concurrent init wrote first stays as it is.
+		writeFileSync(file, trackerPointer(config), { flag: "wx" });
+	} catch (error) {
+		if (!hasCode(error, "EEXIST")) warn(error);
+	}
+}
+
+function hasCode(error: unknown, code: string): boolean {
+	return error instanceof Error && "code" in error && error.code === code;
+}
+
+/**
+ * The text of the pointer, from the resolved config: what the tracker is
+ * here and on which backend, where the label vocabulary lives (a copy of it
+ * never lands here), who decides scope, the conventions, the two skills to
+ * start from, and the `AGENTS.md` reference that lets a harness find all
+ * of it.
+ */
+function trackerPointer(config: TrackerConfig): string {
+	const github = config.kind === "github";
+	const tracker = "`init` from the tracker CLI (`skills/torus-tracker/bin/tracker.mjs`)";
+	return [
+		"# Tracker",
+		"",
+		github
+			? "The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one ticket per wave task. Raw issues and external pull requests go through triage on the same tracker."
+			: "The tracker keeps torus plans as committed markdown under `.torus/issues/`: one spec per plan, one ticket per wave task. Triage applies to those tickets; the store holds no raw issues.",
+		"",
+		"This file points at the backend, the label vocabulary, and the conventions without copying any of them. `init` wrote it and leaves it alone from then on, so edit it freely.",
+		"",
+		"## Backend",
+		"",
+		github
+			? `Kind \`github\`: \`${config.repo ?? "the GitHub repository"}\` on GitHub, through \`gh\`.`
+			: "Kind `local`: committed markdown under `.torus/issues/`. Commit the directory with the work.",
+		"",
+		"## Label vocabulary",
+		"",
+		"This file lists no labels. The vocabulary in use lives in two places:",
+		"",
+		github
+			? `- Run ${tracker}. It creates every label the tracker lacks, so the repository's labels are the vocabulary in use.`
+			: `- Run ${tracker}. The store keeps no labels: the \`State:\` and \`Category:\` lines of each ticket file are the vocabulary in use.`,
+		"- Read `skills/torus-tracker/SKILL.md` for the role names and their defaults.",
+		"",
+		"`tracker.labels` in the torus config renames a role per repository, so resolve the vocabulary before you query by label.",
+		"",
+		"## Scope",
+		"",
+		"The `torus-triage` skill decides what enters the tracker's triage flow. It consults `docs/out-of-scope/` before it recommends.",
+		"",
+		"## Conventions",
+		"",
+		"- Refer to an issue by its title, so the reader learns what you mean without opening the tracker.",
+		"- Open every AI comment with the disclaimer below. `brief` adds it for you.",
+		"- Keep file paths and code snippets out of text bound for a ticket, because they go stale.",
+		"",
+		"The disclaimer:",
+		"",
+		"```text",
+		BRIEF_DISCLAIMER,
+		"```",
+		"",
+		"## Skills",
+		"",
+		"- `torus-triage` (`skills/torus-triage/SKILL.md`) is the entry point for triage.",
+		"- `torus-tracker` (`skills/torus-tracker/SKILL.md`) holds the command reference.",
+		"",
+		"## Reference this file",
+		"",
+		"Reference this file from the repository's `AGENTS.md`, as `@docs/agents/tracker.md`. An agent harness that follows `AGENTS.md` conventions then finds the tracker workflow without torus-specific state.",
+	]
+		.join("\n")
+		.concat("\n");
 }
 
 async function publishSpec({ io, open }: Context, inv: PublishInvocation): Promise<number> {
