@@ -53,7 +53,7 @@ An unlabeled issue normally enters at `needs-triage`. From there it moves to `ne
 
 Role names are what you pass to the CLI. Label strings are what the tracker carries, and `tracker.labels` can rename them per repository. Resolve the mapping before your first query. Never assume a role's label is its own name.
 
-1. Run `init` for the repository. It reads the resolved vocabulary and creates any label the tracker lacks. It prints the backend, the repository, and the count:
+1. Run `init` for the repository once. It reads the resolved vocabulary and creates any label the tracker lacks. It prints the backend, the repository, and the count:
 
    ```sh
    node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> init
@@ -61,9 +61,13 @@ Role names are what you pass to the CLI. Label strings are what the tracker carr
 
    `tracker: off` means the repository has no tracker: stop and tell the maintainer. `kind local` means the tracker keeps no labels; the `State:` and `Category:` lines of each ticket file are the vocabulary in use.
 
-2. Read `tracker.labels` where the CLI reads it: `config.json` under the torus home (`$TORUS_HOME`, default `~/.torus`), then `.torus/config.json` in the repository. Each group resolves on its own. A group present in the user file wins whole over the project file. A state or category override may name a subset of its roles, and the rest keep their defaults. A group with an invalid or duplicated name falls back to the defaults with a warning on stderr.
+2. Run `labels`. It prints the resolved vocabulary, one `group role label` line per role, read from the same resolution the CLI itself uses:
 
-3. Fill each role the config leaves unnamed with its default. Under the torus defaults, every state and category role wears its own name as its label.
+   ```sh
+   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels
+   ```
+
+   The third column of each line is the string to query by; the second is the role you pass to `state`. Never read the config files for this: `tracker.labels` renames a role per repository (a group present in the user file wins whole over the project file, a state or category override may name a subset of its roles, an invalid or duplicated name falls back to the defaults with a warning on stderr), and `labels` has already applied all of it.
 
 When the repository carries `docs/agents/tracker.md`, read it first. It names the backend, where the vocabulary lives, and the conventions the repository holds.
 
@@ -117,10 +121,11 @@ Issues born from a published plan carry a `torus:` label. `gh issue list` return
 
 1. **Gather context.** Read the whole item: body, comments, labels, author, and dates. On GitHub that is `gh issue view <n> --json body,comments,labels,author,createdAt`; for a PR, `gh pr view <n>` with the same fields, plus the diff (`gh pr diff <n>`). Parse any prior triage notes, so you never re-ask a resolved question. Explore the codebase through the project's own terms: `GLOSSARY.md` at the repo root and the ADRs under `docs/adr/`, when the repository carries them. Then run two checks against the codebase:
 
+   - **Scope bar**: read `docs/SCOPE.md` when the repository carries one. It states what the project does and does not accept, in a few lines, and it is the arbiter a rejection is held against: an enhancement past the bar is a rejected enhancement whatever its merit, and a bug inside the bar is never rejected on scope. When the file is absent, the destination and scope of the repository's own docs stand in, and you say which you used.
    - **Redundancy**: search for an existing implementation of the requested behavior by its domain concept, not by the request's wording, and report where you looked. A hit makes the item an already-implemented `wontfix` (step 5).
    - **Prior rejection**: read every file under `docs/out-of-scope/` and surface any that resembles the request.
 
-2. **Recommend.** Tell the maintainer the category and state you recommend, with your reasoning and a short codebase summary that bears on the request, including whether it is already implemented. Then wait for the maintainer's direction.
+2. **Recommend.** Tell the maintainer the category and state you recommend, with your reasoning and a short codebase summary that bears on the request, including whether it is already implemented and whether the request sits inside the scope bar (quote the line that decides it). Then wait for the maintainer's direction.
 
 3. **Verify the claim.** Before any grilling, check that the claim holds. For a bug, reproduce it from the reporter's steps. For a PR, confirm the diff does what it claims: check it out (`gh pr checkout <n>`, or in a scratch worktree to leave the current branch alone), run the tests it touches, and read the CI result (`gh pr checks <n>`). Report what happened: confirmed, with the code path; failed; or short on detail, which is a strong `needs-info` signal. A confirmed verification makes a stronger brief.
 
@@ -136,7 +141,7 @@ Issues born from a published plan carry a `torus:` label. `gh issue list` return
 
      - **Already implemented**: the change already exists in the codebase. Point to where it lives, and write nothing under `docs/out-of-scope/`, which holds rejected requests, not built ones.
      - **Rejected bug**: give a polite explanation, then close.
-     - **Rejected enhancement**: write `docs/out-of-scope/<concept>.md`, link to it from the comment, then close.
+     - **Rejected enhancement**: write `docs/out-of-scope/<concept>.md`, link to it from the comment, then close. When the rejection rests on the scope bar, quote the deciding line of `docs/SCOPE.md` in the comment, so the reporter sees the rule and not a verdict.
 
 The tracker CLI takes role names, never label strings:
 
@@ -179,6 +184,10 @@ When the item carries prior triage notes, read them first. Check which outstandi
 ## Override by direction
 
 When the maintainer names a state ("move #42 to ready-for-agent"), the maintainer's word wins. Skip grilling. Confirm what you are about to do (the label changes, any comment, any close), then act. When the move is to `ready-for-agent` and no brief is attached, offer to write one.
+
+## The scope bar
+
+`docs/SCOPE.md` in the host repository is the scope bar: what the project accepts and what it does not, in a few lines a maintainer can rewrite in one sitting. It is the input to every scope judgment and never a record of individual requests: a rejected request goes under `docs/out-of-scope/`, which cites the bar. When a repository has no `docs/SCOPE.md`, say so in your recommendation rather than inventing a bar, and offer to draft one from the project's README and the out-of-scope files. A repository whose bar is wrong is the maintainer's call to fix, never the triage session's.
 
 ## The out-of-scope knowledge base
 

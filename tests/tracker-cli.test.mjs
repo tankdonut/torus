@@ -172,6 +172,14 @@ function assertPointerShape(text) {
 	assert.match(text, /^# Tracker\n\nThe tracker /);
 	assert.ok(text.includes("skills/torus-tracker/bin/tracker.mjs"), "names the tracker CLI");
 	assert.ok(text.includes("skills/torus-tracker/SKILL.md"), "points at the command reference");
+	assert.ok(
+		text.includes("node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels"),
+		"points at the read-only labels verb instead of copying a table",
+	);
+	assert.ok(
+		!/torus:decision\/grilling/.test(text),
+		"no label table: a copied vocabulary would go stale",
+	);
 	assert.ok(text.includes("skills/torus-triage/SKILL.md"), "points at the triage entry point");
 	assert.match(text, /^The `torus-triage` skill decides what enters the tracker's triage flow\. /m);
 	assert.ok(text.includes("`docs/out-of-scope/`"), "names the out-of-scope knowledge base");
@@ -1683,7 +1691,7 @@ test("github: the pointer names the github backend, the repository, and where it
 	assert.match(text, /^Kind `github`: `acme\/widgets` on GitHub, through `gh`\.$/m);
 	assert.match(
 		text,
-		/^- Run `init` from the tracker CLI \(`skills\/torus-tracker\/bin\/tracker\.mjs`\)\. It creates every label the tracker lacks, so the repository's labels are the vocabulary in use\.$/m,
+		/^`init` from the same CLI creates every label the repository lacks, so the repository's own labels are the vocabulary in use\.$/m,
 	);
 	assertPointerShape(text);
 });
@@ -2584,4 +2592,76 @@ test("the CLI's import closure stays under extensions/ and node:, and the launch
 	const segments = [...target[1].matchAll(/["']([^"']+)["']/g)].map((match) => match[1]);
 	assert.deepEqual(segments, ["..", "..", "..", "extensions", "tracker", "cli.ts"]);
 	assert.equal(path.resolve(path.dirname(CLI), ...segments), entry);
+});
+
+test("labels prints the resolved vocabulary, one group role label line per role, in vocabulary order", () => {
+	const fresh = gitRepo();
+	const out = run(["labels"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(out.stderr, "");
+	assert.deepEqual(
+		lines(out.stdout),
+		[
+			"kind spec torus:spec",
+			"kind ticket torus:ticket",
+			"execution gap torus:gap",
+			"state needs-triage needs-triage",
+			"state needs-info needs-info",
+			"state ready-for-agent ready-for-agent",
+			"state ready-for-human ready-for-human",
+			"state wontfix wontfix",
+			"category bug bug",
+			"category enhancement enhancement",
+			"decision decision torus:decision",
+			"decision research torus:decision/research",
+			"decision prototype torus:decision/prototype",
+			"decision grilling torus:decision/grilling",
+			"decision task torus:decision/task",
+		],
+		"fifteen roles under the defaults, each role wearing its own name",
+	);
+});
+
+test("labels prints the names a project override resolved, and leaves the rest at their defaults", () => {
+	const fresh = gitRepo();
+	mkdirSync(path.join(fresh, ".torus"), { recursive: true });
+	writeFileSync(
+		path.join(fresh, ".torus", "config.json"),
+		JSON.stringify({
+			tracker: {
+				kind: "local",
+				labels: {
+					state: { "needs-triage": "triage:new" },
+					decision: { research: "torus:decision/spike" },
+				},
+			},
+		}),
+	);
+	const out = run(["labels"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	const printed = lines(out.stdout);
+	assert.equal(printed.filter((line) => line.startsWith("state needs-triage ")).length, 1);
+	assert.ok(
+		printed.includes("state needs-triage triage:new"),
+		"the renamed role prints its resolved name",
+	);
+	assert.ok(printed.includes("decision research torus:decision/spike"));
+	assert.ok(
+		printed.includes("state needs-info needs-info"),
+		"a role the override leaves out keeps its default",
+	);
+	assert.ok(
+		printed.includes("kind spec torus:spec"),
+		"a group the override never names keeps its defaults",
+	);
+});
+
+test("labels reads only: no .torus directory, no pointer, and no new file in the repository root", () => {
+	const fresh = gitRepo();
+	const before = readdirSync(fresh).sort();
+	const out = run(["labels"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(readdirSync(fresh).sort(), before, "the repository root gains no file");
+	assert.equal(existsSync(path.join(fresh, ".torus")), false, "no store and no config");
+	assert.equal(existsSync(path.join(fresh, "docs")), false, "no pointer: only init writes it");
 });

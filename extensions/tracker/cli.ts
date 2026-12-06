@@ -12,6 +12,7 @@
  * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks |
  * | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one labelled ticket per planned or in-flight item, the `Depends` edges, and the retirement of an item that left those statuses |
  * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
+ * | `labels` | none | prints the resolved label vocabulary, one `group role label` line per role: the mapping every query and `state` call uses |
  * | `edge` | `--task <id> --blocked-by <id>` | makes one ticket wait on another |
  * | `close` | `--task <id> [--evidence-file <path>]` | closes a ticket with a dated `Done:` comment and a file as evidence |
  * | `block` | `--task <id> [--reason <text>]` | marks a ticket a gap |
@@ -75,6 +76,7 @@ import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
 import { assertDecisionLimits, assertPublishLimits, createGithubBackend } from "./github.ts";
 import type { ResolvedLabels } from "./labels.ts";
+import { LABEL_VOCABULARY } from "./labels.ts";
 import { createLocalBackend, validateStem } from "./local.ts";
 import type { Roadmap, RoadmapItem } from "./roadmap.ts";
 import { parseRoadmap } from "./roadmap.ts";
@@ -122,6 +124,7 @@ const USAGE = {
 	"publish-tickets": "tracker publish-tickets --plan <file> [--cwd <dir>]",
 	"publish-decisions": "tracker publish-decisions --roadmap <file> [--cwd <dir>]",
 	frontier: "tracker frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
+	labels: "tracker labels [--cwd <dir>]",
 	edge: "tracker edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
 	close:
 		"tracker close (--plan <file> | --stem <name>) --task <id> [--evidence-file <path>] [--cwd <dir>]",
@@ -145,6 +148,7 @@ const COMMANDS_USAGE = `usage: tracker <${Object.keys(USAGE).join(" | ")}> ...`;
 type Invocation =
 	| { command: "init"; repo: string; stem: null }
 	| { command: "frontier"; repo: string; stem: string | null }
+	| { command: "labels"; repo: string; stem: null }
 	| { command: "publish-spec"; repo: string; stem: string; planFile: string }
 	| { command: "publish-tickets"; repo: string; stem: string; planFile: string }
 	| { command: "publish-decisions"; repo: string; stem: string; roadmapFile: string }
@@ -276,6 +280,8 @@ async function run(
 			return await sync(ctx, invocation);
 		case "frontier":
 			return await frontier(ctx, invocation.stem);
+		case "labels":
+			return await labels(ctx);
 		case "edge":
 			return await edge(ctx, invocation);
 		case "close":
@@ -328,6 +334,8 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 			return { command: name, repo, stem: null };
 		case "frontier":
 			return { command: name, repo, stem: values.stem ?? fromPlan ?? null };
+		case "labels":
+			return { command: name, repo, stem: null };
 		case "publish-spec":
 			return planInvocation(name, values, planFile, repo, hint);
 		case "publish-tickets":
@@ -589,7 +597,6 @@ function hasCode(error: unknown, code: string): boolean {
  */
 function trackerPointer(config: TrackerConfig): string {
 	const github = config.kind === "github";
-	const tracker = "`init` from the tracker CLI (`skills/torus-tracker/bin/tracker.mjs`)";
 	return [
 		"# Tracker",
 		"",
@@ -607,18 +614,23 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		"## Label vocabulary",
 		"",
-		"This file lists no labels. The vocabulary in use lives in two places:",
+		"This file lists no labels: a table here would go stale the moment `tracker.labels` renamed a role. The vocabulary in use is one command away:",
 		"",
+		"```sh",
+		`node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels`,
+		"```",
+		"",
+		"The CLI is `skills/torus-tracker/bin/tracker.mjs` (`<skill dir of torus-tracker>` above is its directory, wherever the harness installed the skill). The command prints one `group role label` line per role, the mapping every query and every `state` call uses, resolved from the torus config exactly as the CLI resolves it.",
 		github
-			? `- Run ${tracker}. It creates every label the tracker lacks, so the repository's labels are the vocabulary in use.`
-			: `- Run ${tracker}. The store keeps no labels: the \`State:\` and \`Category:\` lines of each ticket file are the vocabulary in use.`,
-		"- Read `skills/torus-tracker/SKILL.md` for the role names and their defaults.",
+			? "`init` from the same CLI creates every label the repository lacks, so the repository's own labels are the vocabulary in use."
+			: "The local store keeps no labels: the `State:` and `Category:` lines of each ticket file carry these names.",
+		"- Read `skills/torus-tracker/SKILL.md` for what each role means.",
 		"",
 		"`tracker.labels` in the torus config renames a role per repository, so resolve the vocabulary before you query by label.",
 		"",
 		"## Scope",
 		"",
-		"The `torus-triage` skill decides what enters the tracker's triage flow. It consults `docs/out-of-scope/` before it recommends.",
+		"The `torus-triage` skill decides what enters the tracker's triage flow. It holds every request against the scope bar, `docs/SCOPE.md` (what this project accepts and what it does not, in a few lines; write it when the repository lacks one), and it consults `docs/out-of-scope/`, the records of rejected requests, before it recommends.",
 		"",
 		"## Conventions",
 		"",
@@ -951,6 +963,22 @@ async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
 	for (const change of changes) {
 		await change.write();
 		io.stdout(`${change.line}\n`);
+	}
+	return 0;
+}
+
+/**
+ * Print the resolved label vocabulary: one line per role, `group role label`,
+ * in vocabulary order. This is the mapping every query and every `state`
+ * call uses, read from the same resolution `init` ensures, so a session
+ * never assumes a role's label is its own name. Reads only: no backend is
+ * opened, nothing is written, and the local backend answers the same way
+ * (its `State:` and `Category:` lines carry these names).
+ */
+async function labels({ config, io }: Context): Promise<number> {
+	for (const entry of LABEL_VOCABULARY) {
+		const group = config.labels[entry.group] as Record<string, string>;
+		io.stdout(`${entry.group} ${entry.role} ${group[entry.role]}\n`);
 	}
 	return 0;
 }

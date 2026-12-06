@@ -16,6 +16,8 @@
  *                                         planned or in-flight item
  *   frontier [--plan <file> | --stem <name>]
  *                                         open, unclaimed, unblocked tickets, per plan
+ *   labels                                print the resolved label vocabulary,
+ *                                         one `group role label` line per role
  *   edge --task <id> --blocked-by <id>    make one ticket wait on another
  *   close --task <id> [--evidence-file <path>]
  *                                         close with a dated Done comment and the evidence
