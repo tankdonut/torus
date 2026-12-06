@@ -1,11 +1,11 @@
 ---
 name: torus-tracker
-description: "Publish a torus plan to the host repository's issue tracker and read execution state back: the plan as a spec issue with one ticket per wave task, sync of checkbox state onto those tickets, the frontier of open unclaimed tickets, and claims. Use when the user says 'publish the plan', 'sync the tracker', 'what is on the frontier', or 'claim a ticket', or when a second session, another user, or a serve run picks up work from the tracker. Works on GitHub through gh, or on local markdown under .torus/issues/."
+description: "Publish a torus plan to the host repository's issue tracker and read execution state back: the plan as a spec issue with one ticket per wave task, the label vocabulary torus issues carry, sync of checkbox state onto those tickets, the frontier of open unclaimed tickets, and claims. Use when the user says 'publish the plan', 'sync the tracker', 'what is on the frontier', or 'claim a ticket', or when a second session, another user, or a serve run picks up work from the tracker, or to look up a tracker CLI command: triage labels, briefs, and a roadmap's decision tickets run through the same CLI. Works on GitHub through gh, or on local markdown under .torus/issues/."
 ---
 
 # torus-tracker
 
-You project plans onto the host repository's issue tracker and read execution state back from it. The tracker is a projection of a plan plus a claim surface. A second session, another user, or a scheduled `serve` trigger reads what is ready and takes it without the lead's plan file. You do not plan (torus-plan's job), execute (torus-execute's job), or triage raw issues. Every write goes through one CLI, `bin/tracker.mjs` in this skill's directory.
+You project plans onto the host repository's issue tracker and read execution state back from it. The tracker is a projection of a plan plus a claim surface. A second session, another user, or a scheduled `serve` trigger reads what is ready and takes it without the lead's plan file. You do not plan (torus-plan's job), execute (torus-execute's job), triage raw issues (torus-triage's job), or sequence initiatives (torus-roadmap's job). Every write goes through one CLI, `bin/tracker.mjs` in this skill's directory.
 
 ## Invocation
 
@@ -15,36 +15,46 @@ pi tells you where this skill lives. Resolve `bin/tracker.mjs` against that dire
 node <skill dir>/bin/tracker.mjs <command> [options]
 ```
 
-The CLI exits 0 on success and when the tracker is off; every other status is a refusal or a failure, with the cause on stderr.
+The CLI exits 0 on success and when the tracker is off; every other status is a refusal or a failure, with the cause on stderr. [torus-triage](../torus-triage/SKILL.md) runs `state` and `brief` through this launcher, and [torus-roadmap](../torus-roadmap/SKILL.md)'s `project` verb runs `publish-decisions`; this page is the reference for those commands too.
 
 ## What becomes an issue
 
 - **Spec**: one issue per plan, titled after the plan, with `Plan: <stem>` and the plan's sections in its body and an open checklist of its wave tasks.
 - **Tickets**: one per wave task, on GitHub a sub-issue of its spec, blocked by every ticket of the wave before it. The final verification tasks are never published: they verify the range and are not pickable work.
 - **Gaps**: a task closed with a gap (`[~]`) keeps its ticket open, marked with the gap label and its reason, because a human decides what follows. It stays off the frontier and blocks nothing.
-- **Decision tickets**: once a later skill publishes them.
+- **Decision tickets**: one per planned or in-flight roadmap item, published by torus-roadmap's `project` verb. They sit under a decision spec of their own and wear the decision labels in place of the kind labels. A changed roadmap is published again; `sync` reads no roadmap.
 
 Never publish torus-execute's work ledger, the plan-review gate report, research journals, review verdicts, a glossary, or ADRs. They are session artifacts or documentation, and the tracker is neither.
 
 ## Labels
 
-Every published issue carries exactly one kind label and zero or one `torus:gap`. This skill applies three labels, and `init` creates any that are missing:
+The vocabulary holds fifteen labels in five groups. `tracker.labels` can rename them per repository, so the names below are the defaults; `init` creates on GitHub any that the repository lacks:
 
-- `torus:spec`: a torus plan published as the parent issue.
-- `torus:ticket`: one wave task of a published plan.
-- `torus:gap`: closed with a gap. A human decides; the ticket is never on the frontier and does not block its dependents.
+| Group | Role | Label | Meaning |
+| --- | --- | --- | --- |
+| Kind | `spec` | `torus:spec` | Marks a torus plan published as the parent issue. |
+| Kind | `ticket` | `torus:ticket` | Marks one wave task of a published plan. |
+| Execution | `gap` | `torus:gap` | Marks a task closed with a gap. A human decides; the ticket never sits on the frontier or blocks its dependents. |
+| State | `needs-triage` | `needs-triage` | Says a maintainer has yet to evaluate the issue. |
+| State | `needs-info` | `needs-info` | Says the issue waits on the reporter for more information. |
+| State | `ready-for-agent` | `ready-for-agent` | Says the issue is fully specified, so an agent can pick it up. |
+| State | `ready-for-human` | `ready-for-human` | Says the issue needs a human to implement. |
+| State | `wontfix` | `wontfix` | Says the issue will not be actioned. |
+| Category | `bug` | `bug` | Says something is broken or behaves wrongly. |
+| Category | `enhancement` | `enhancement` | Says the work is a new feature or an improvement. |
+| Decision | `decision` | `torus:decision` | Marks a roadmap's decision spec and each decision ticket projected from it. |
+| Decision | `research` | `torus:decision/research` | Marks a decision ticket of type `research`: a research spike. |
+| Decision | `prototype` | `torus:decision/prototype` | Marks a decision ticket of type `prototype`: a throwaway prototype. |
+| Decision | `grilling` | `torus:decision/grilling` | Marks a decision ticket of type `grilling`: a grilling interview that fleshed out a request. |
+| Decision | `task` | `torus:decision/task` | Marks a decision ticket of type `task`: a task carved out of a decision. |
 
-Three further groups are reserved for skills that ship later. This skill never adds or removes them:
+Each issue a plan publishes carries exactly one kind label and zero or one execution label. Each triaged issue carries exactly one state label and one category label. A decision ticket whose item carries a `Type:` line adds that type's label.
 
-- **State**, one per triaged issue: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
-- **Category**, one per triaged issue: `bug`, `enhancement`.
-- **Decision**: the kind label `torus:decision`, plus one `torus:decision/<type>` per decision ticket.
-
-State and category use the repository's own vocabulary; the names above are GitHub's defaults. The assignee is the claim, and no label marks it.
+The commands this skill runs itself, `publish-spec`, `publish-tickets`, `block`, and `sync`, apply the kind and execution labels and nothing else. [torus-triage](../torus-triage/SKILL.md) applies the state and category labels through `state`, and [torus-roadmap](../torus-roadmap/SKILL.md)'s `project` verb applies the decision labels through `publish-decisions`. The local store keeps no labels: a ticket file's `State:` and `Category:` header lines hold its triage labels. State and category use the repository's own vocabulary; the names above are the defaults. The assignee is the claim, and no label marks it.
 
 ## Configuration
 
-`tracker.kind` selects the backend: `github`, `local`, `off`, or empty to detect from the `origin` remote (a GitHub remote needs zero configuration). Set it in the user config (`config.json` under the torus home) or the project config (`.torus/config.json`); `TORUS_TRACKER` overrides both. `tracker.labels` renames the three labels one group at a time, through the keys `kind.spec`, `kind.ticket`, and `execution.gap`:
+`tracker.kind` selects the backend: `github`, `local`, `off`, or empty to detect from the `origin` remote (a GitHub remote needs zero configuration). Set it in the user config (`config.json` under the torus home) or the project config (`.torus/config.json`); `TORUS_TRACKER` overrides both. `tracker.labels` renames the labels one group at a time, by role: `kind.spec`, `kind.ticket`, and `execution.gap`, then `state.<role>`, `category.<role>`, and `decision.<role>` for each role in the table above:
 
 ```json
 {
@@ -52,37 +62,61 @@ State and category use the repository's own vocabulary; the names above are GitH
     "kind": "local",
     "labels": {
       "kind": { "spec": "torus:spec", "ticket": "torus:ticket" },
-      "execution": { "gap": "torus:gap" }
+      "execution": { "gap": "torus:gap" },
+      "state": {
+        "needs-triage": "needs-triage",
+        "needs-info": "needs-info",
+        "ready-for-agent": "ready-for-agent",
+        "ready-for-human": "ready-for-human",
+        "wontfix": "wontfix"
+      },
+      "category": { "bug": "bug", "enhancement": "enhancement" },
+      "decision": {
+        "decision": "torus:decision",
+        "research": "torus:decision/research",
+        "prototype": "torus:decision/prototype",
+        "grilling": "torus:decision/grilling",
+        "task": "torus:decision/task"
+      }
     }
   }
 }
 ```
 
-A group present in the user file wins whole over the project file; a group with a missing, empty, or duplicated name falls back to the defaults with a warning on stderr. `docs/configuration.md` in the torus checkout holds the full table.
+A group present in the user file wins whole over the project file. A `state`, `category`, or `decision` override may name a subset of its roles, and the roles it leaves out keep their defaults; a `kind` or `execution` override must name each role of its group. A `kind` or `execution` group with a role missing, or any group with an empty, leading-dash, or duplicated name, falls back to the defaults with a warning on stderr. `docs/configuration.md` in the torus checkout holds the full table.
 
 ## Commands
 
-Every command but `init` and `frontier` names its plan. `publish-spec`, `publish-tickets`, and `sync` read the plan file (`--plan <file>`); the others take `--plan <file>` or `--stem <name>` for its stem. The stem is the plan file's basename without `.md`. `--cwd <dir>` names the repository the config, git, and the local store read (default: the working directory). `--plan` and `--evidence-file` resolve against the invoking directory.
+`init` names no plan, and `frontier` names one optionally. `publish-spec`, `publish-tickets`, and `sync` read the plan file (`--plan <file>`), `publish-decisions` reads the roadmap file (`--roadmap <file>`), and `edge`, `close`, `block`, and `claim` take `--plan <file>` or `--stem <name>`. The stem is the file's basename without `.md`, the plan's or the roadmap's. `state` and `brief` address a raw issue with `--issue <n>`, or a published ticket with `--plan <file>` or `--stem <name>` plus `--task <id>`; the two forms never mix.
+
+`--cwd <dir>` names the repository the config, git, and the local store read (default: the working directory). `--plan`, `--roadmap`, and `--evidence-file` resolve against the invoking directory, never against `--cwd`.
 
 | Command | Options | Does | Prints |
 | --- | --- | --- | --- |
-| `init` | none | ensures the three labels on GitHub | `kind <k>`, `repo <owner/name>` on GitHub, `labels ensured <n>` |
+| `init` | none | ensures the labels on GitHub and writes `docs/agents/tracker.md` when the repository lacks it | `kind <k>`, `repo <owner/name>` on GitHub, `labels ensured <n>` |
 | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec | `publish-spec <stem> -> #<ref>` |
 | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks | the `publish-spec` line when the spec was created, then `publish-ticket <id> -> #<ref>` per new ticket, and `edge <id> -> #<ref>` or `parent <id> -> #<ref>` per blocker or parent restated on a resumed run |
+| `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one ticket per planned or in-flight item, the `Depends:` edges, and the closing of a ticket whose item left those statuses | the `publish-spec` line when it created the spec, then `publish-ticket <R<n>> -> #<ref>` per new ticket, `edge <R<n>> -> #<ref>` per wired edge or `parent <R<n>> -> #<ref>` restated on a rerun, and `close <R<n>> -> #<ref>` per retired ticket; a rerun on an unchanged roadmap prints nothing |
 | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets in wave order | `<stem>:`, then `#<ref>\t<id>\t<title>` per ticket, or `frontier: none` |
 | `edge` | `--task <id> --blocked-by <id>` | makes the task's ticket wait on the other | `edge <id> -> #<ref>` |
 | `close` | `--task <id> [--evidence-file <path>]` | closes with `Done: task <id> closed <date>` and the file's content as evidence | `close <id> -> #<ref>` |
 | `block` | `--task <id> [--reason <text>]` | marks the ticket a gap with the reason | `block <id> -> #<ref>` |
 | `claim` | `--task <id> [--as <login>]` | assigns the ticket: `@me` on GitHub, else the repository's `git config user.name`, else `$USER`, else `unknown` | `claim <id> -> #<ref>` |
+| `state` | `(--issue <n> \| (--plan <file> \| --stem <name>) --task <id>) --state <name> [--category <name>]` | sets the state label and, with `--category`, the category label, each named by role; the other labels of that group come off | `state <target> -> <label>` per applied label, where `<target>` is `#<n>` or the task id |
+| `brief` | `(--issue <n> \| (--plan <file> \| --stem <name>) --task <id>) --evidence-file <path>` | posts one comment: the disclaimer line, a blank line, then the file verbatim | `brief <target> -> #<ref>` on GitHub, `brief <target>` on local |
 | `sync` | `--plan <file>` | pushes checkbox state: `[x]` closes its ticket, `[~]` marks the gap with its `blocked by:` reason | `close <id> -> #<ref>`, `block <id> -> #<ref>`, or `sync: no changes` |
 
-Publishing is idempotent: a spec or ticket the tracker already holds is reused, so an interrupted `publish-tickets` resumes where it stopped, and a rerun after a complete publish prints nothing. A ticket whose create landed without its parent or blockers (gh creates the issue, then wires it) has them restated on the next run: one `edge <id> -> #<ref>` line per blocker and a `parent <id> -> #<ref>` line. A plan of more than 100 wave tasks, or a wave of more than 50, is refused on every backend before anything is written. A task id no ticket carries fails with `task <id> is not published; run publish-tickets`.
+Publishing is idempotent: a spec or ticket the tracker already holds is reused, so an interrupted `publish-tickets` or `publish-decisions` resumes where it stopped, and a rerun after a complete publish prints nothing. A ticket whose create landed without its parent or blockers (gh creates the issue, then wires it) has them restated on the next run: one `edge <id> -> #<ref>` line per blocker and a `parent <id> -> #<ref>` line. A plan of more than 100 wave tasks, or a wave of more than 50, is refused on every backend before anything is written; the same two limits hold a roadmap's open items and the `Depends:` refs of one item. A task id no ticket carries fails with `task <id> is not published; run publish-tickets`.
+
+`init` says nothing about the pointer on success. `labels ensured <n>` counts the distinct labels of the resolved vocabulary: 15 under the defaults, and 0 on the local store, which keeps none. A pointer write that fails warns once on stderr, and `init` still exits 0.
+
+The `--issue <n>` form addresses a raw issue or pull request on GitHub; the local store holds no raw issues, so `state` refuses the form. `--state` and `--category` take role names (`ready-for-agent`, `bug`), and each applied label prints the name the tracker carries, which `tracker.labels` may have renamed. `brief` reads the evidence file before it posts, so an unreadable file changes nothing. `publish-decisions` lints the roadmap before it writes, takes its stem from the roadmap file's basename, and on the local store refuses a stem whose spec was published under another label.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Done, or `tracker: off` because the kind is `off`. |
-| 1 | A failed command, an unknown task, a repeated task id, an unreadable plan or evidence file, or a plan over the publish limits. |
-| 2 | Usage, a plan that fails the lint (one `<file>:<line>: <message>` line per violation), an invalid stem, or a symlink at the store, a plan directory, or a spec or ticket file the local store refuses to write through. |
+| 1 | A failed command, an unknown task, a repeated task id, an unreadable plan, roadmap, or evidence file, or a plan or roadmap over the publish limits. |
+| 2 | Usage; a `--state` or `--category` value that is not a role of the resolved vocabulary, with the resolved names in the message; `--issue` on the local store, which holds no raw issues; a plan or roadmap that fails the lint (one `<file>:<line>: <message>` line per violation); a roadmap stem whose local spec was published under another label; an invalid stem; or a symlink at the store, a plan directory, or a spec or ticket file the local store refuses to write through. |
 | 3 | `gh` missing, below 2.104.0, or not authenticated; or the kind forced to `github` without a GitHub origin. |
 
 ## Backends
@@ -94,9 +128,10 @@ The smoke checklist (`docs/smoke-checklist.md`, row 18) exercises the GitHub pat
 
 ## Flow
 
-1. **Publish**: once a plan is approved, run `init` (on GitHub, once per repository: it creates the labels), then `publish-tickets --plan <file>`. The publish prints the ref of everything it created, and a run that fails inside the tracker ends with a line saying the rerun resumes; a rerun after a complete publish prints nothing.
+1. **Publish**: once a plan is approved, run `init`, then `publish-tickets --plan <file>`. On GitHub, `init` runs once per repository and creates the labels. On both backends it writes `docs/agents/tracker.md` when the repository lacks it, a pointer for agents to the backend, the vocabulary, and the conventions; a file that exists stays as it is. The publish prints the ref of everything it created, and a run that fails inside the tracker ends with a line saying the rerun resumes; a rerun after a complete publish prints nothing.
 2. **Sync**: after checkboxes change, run `sync --plan <file>`. It reads every row before the first write, so a row whose ticket is missing changes nothing; then it closes the tickets of `[x]` rows and marks the gaps of `[~]` rows with their recorded reason. `sync: no changes` means the tracker already agrees.
 3. **Pick up**: from any checkout, run `frontier` to see what is ready, then `claim --stem <name> --task <id>` to take a ticket. Name the plan by its stem: the plan file belongs to the session that wrote it.
+4. **Triage and decide**: hand raw issues and pull requests to [torus-triage](../torus-triage/SKILL.md), which resolves the vocabulary above from `tracker.labels`, applies state and category labels with `state`, and posts briefs with `brief`. Publish a roadmap through [torus-roadmap](../torus-roadmap/SKILL.md)'s `project` verb, which runs `publish-decisions --roadmap <file>`; the decision tickets then appear on `frontier` and take claims like any plan's.
 
 ## Credit
 

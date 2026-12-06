@@ -5,9 +5,15 @@
  * `.torus/issues/`), read the frontier back, and claim tickets.
  *
  * Subcommands (one line per result on stdout):
- *   init                                 ensure the labels; print kind, repo, and the count
+ *   init                                 ensure the labels; write the pointer
+ *                                         docs/agents/tracker.md when the
+ *                                         repository lacks it; print kind,
+ *                                         repo, and the label count
  *   publish-spec --plan <file>            lint the plan, publish it as the spec
  *   publish-tickets --plan <file>         publish every wave task the tracker lacks
+ *   publish-decisions --roadmap <file>    project a roadmap: the spec under
+ *                                         the decision label, one ticket per
+ *                                         planned or in-flight item
  *   frontier [--plan <file> | --stem <name>]
  *                                         open, unclaimed, unblocked tickets, per plan
  *   edge --task <id> --blocked-by <id>    make one ticket wait on another
@@ -15,11 +21,18 @@
  *                                         close with a dated Done comment and the evidence
  *   block --task <id> [--reason <text>]   mark the ticket a gap
  *   claim --task <id> [--as <login>]      assign the ticket
+ *   state --state <role> [--category <role>]
+ *                                         set a raw issue's or a ticket's triage
+ *                                         state and category labels
+ *   brief --evidence-file <path>          post the file as one comment under
+ *                                         the AI disclaimer
  *   sync --plan <file>                    push the plan's checkbox state onto its tickets
  *
- * Every command but init and frontier takes --plan <file> or --stem <name>;
- * --cwd <dir> names the repository (default: the working directory). Exit 0
- * ok or tracker off; 1 failure, unknown task, refused limit; 2 usage, lint,
+ * A command names its plan by --plan <file> or --stem <name>, a roadmap by
+ * --roadmap <file>, and a triage target by --issue <n> or by a plan plus
+ * --task <id>; --cwd <dir> names the repository (default: the working
+ * directory). Exit 0 ok or tracker off; 1 failure, unknown task, refused
+ * limit; 2 usage, lint, unknown triage role, a raw issue on the local store,
  * invalid stem; 3 gh missing, too old, or not authenticated.
  *
  * Tested invocation, from any directory under plain node (no npm scripts,
