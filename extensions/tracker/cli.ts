@@ -810,7 +810,7 @@ function refuseForeignTickets(held: Map<string, Ticket>, roadmap: Roadmap, stem:
 	for (const [id, ticket] of held) {
 		const item = items.get(id);
 		if (item === undefined) continue;
-		const title = redactPathLines(item.title);
+		const title = redactPathLines(item.title).trim();
 		if (ticket.title === title) continue;
 		throw new TrackerError(
 			`${stem} ticket ${ticket.task} delivers ${JSON.stringify(ticket.title)} but this roadmap's ${ticket.task} is ${JSON.stringify(title)}; the stem ${stem} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,

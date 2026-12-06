@@ -1141,6 +1141,28 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another ro
 	assert.deepEqual(snapshot(dir), before, "the first roadmap's store is still untouched");
 });
 
+test("publish-decisions: an item title with surrounding whitespace republishes silently, because the title check compares the trimmed title both backends read back", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", CONVENTIONAL_STEM);
+	// One stray space before the em dash: the grammar's title capture keeps it,
+	// and every backend trims the `Delivers:` line when reading it back.
+	const padded = conventionalRoadmap(
+		roadmapVariant(["- R2. Grill the maintainers on update-prompt behavior — planned", "- R2. Grill the maintainers on update-prompt behavior  — planned"]),
+	);
+	const first = run(["publish-decisions", "--roadmap", padded], { cwd: fresh });
+	assert.equal(first.status, 0, first.stderr);
+	const before = snapshot(dir);
+	// The writer keeps the padded title verbatim; every backend trims the line on read.
+	assert.match(readFileSync(ticketFile(dir, 2), "utf8"), /^Delivers: Grill the maintainers on update-prompt behavior $/m);
+
+	const again = run(["publish-decisions", "--roadmap", padded], { cwd: fresh });
+	assert.equal(again.status, 0, again.stderr);
+	assert.equal(again.stdout, "", "a byte-identical rerun prints nothing");
+	assert.equal(again.stderr, "", "a title the backends trim on read never refuses its own rerun");
+	assert.deepEqual(snapshot(dir), before, "nothing rewritten");
+});
+
+
 test("failure: TORUS_TRACKER=off reports off, exits 0, and writes nothing", () => {
 	const fresh = gitRepo();
 	const out = run(["publish-tickets", "--plan", FIXTURE], {
