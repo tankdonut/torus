@@ -84,7 +84,7 @@ The maintainer invokes the skill and speaks in natural language. Interpret the r
 
 GitHub shares one number space across issues and PRs, so a bare number may be either. Resolve it with `gh pr view <n>` and fall back to `gh issue view <n>`.
 
-"What's ready for agents to pick up?" has two answers. Among raw issues and PRs, it is the items carrying the `ready-for-agent` label, each with its brief. Among published plans, run `frontier`: it lists the open, unclaimed, unblocked tickets of every plan in wave order, or of one plan with `--stem <name>`.
+"What's ready for agents to pick up?" has two answers. Among raw issues and PRs, it is the items carrying the `ready-for-agent` label, each with its brief. Among published plans, run `frontier`: it lists the open, unclaimed, unblocked tickets of every plan in wave order, or of one plan with `--stem <name>`. A plan ticket carries `ready-for-agent` from its publish, but a claimed or gapped one keeps it while leaving the frontier, so the label answers the triage side and the frontier answers the plan side.
 
 ## Show what needs attention
 
@@ -115,7 +115,7 @@ To learn when the `needs-info` label went on, read the issue's events (`gh api r
 
 On the local backend, list `.torus/issues/*/` and read each ticket file's header block, the `Key: value` lines above the first blank line. `State:` and `Category:` are the triage labels. A missing `State:` line means unlabeled, and `Status:` says open, closed, or gap. The `## Comments` log at the end of the file is the comment thread.
 
-Issues born from a published plan carry a `torus:` label. `gh issue list` returns them with the rest, unlabeled until someone triages them.
+Issues born from a published plan carry `torus:ticket` and `ready-for-agent` from publish and sit in no bucket; triage applies to raw issues and PRs.
 
 ## Triage one issue or PR
 
