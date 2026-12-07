@@ -1203,6 +1203,41 @@ test("core: ticketBody renders bullet-style detail keys under their normalized n
 	);
 });
 
+// Built through parsePlan so the detail keys are spelled as a plan file's rows spell them; the fixture carries no Seams row.
+const SEAMS_TASK = parsePlan(
+	[
+		"# Plan — Seams",
+		"## Waves",
+		"### Wave 1 — Build",
+		"",
+		"- [ ] 1. Mind the seams",
+		"  Seams: where the publish path meets applyState",
+		"  Acceptance: the ticket carries both lines",
+		"",
+	].join("\n"),
+).waves[0].tasks[0];
+
+test("core: a plan row whose only detail lines are Seams and Acceptance publishes both, in written order, after Delivers, and no Files or Executor line", () => {
+	assert.deepEqual(Object.keys(SEAMS_TASK.detail), ["Seams", "Acceptance"]);
+	const lines = ticketBody(SEAMS_TASK, STEM).split("\n");
+	assert.deepEqual(lines, [
+		"Plan: tracker-plan",
+		"Task: 1",
+		"Wave: 1",
+		"Delivers: Mind the seams",
+		"Seams: where the publish path meets applyState",
+		"Acceptance: the ticket carries both lines",
+		"",
+	]);
+	for (const key of ["Files", "Executor"]) {
+		assert.equal(
+			lines.some((line) => line.startsWith(`${key}:`)),
+			false,
+			key,
+		);
+	}
+});
+
 test("core: gapReason reads the plain blocked by key, then the bullet key, else says no reason was recorded", () => {
 	const gapRow = (detail) => ({ id: "5", line: 3, wave: 2, title: "t", state: "gap", detail });
 	assert.equal(
@@ -1315,6 +1350,50 @@ test("local: publishing the fixture writes spec.md and five ticket files numbere
 	);
 	assert.equal(first.includes("Blocked by:"), false);
 	assert.ok(first.endsWith(`${ticketBody(FIXTURE_TASKS[0], STEM)}\n## Comments\n\n`), first);
+});
+
+test("local: a ticket published with a state opens with its State line after Assignee under the resolved name of the role, and a later applyState replaces that line in place", async () => {
+	const cwd = tmpDir("torus-tracker-local-");
+	const backend = localBackend(cwd, STEM);
+	const input = {
+		plan: STEM,
+		task: "1",
+		wave: 1,
+		title: "First",
+		body: ticketBody(FIXTURE_TASKS[0], STEM),
+		state: "ready-for-agent",
+	};
+	assert.equal(await backend.publishTicket(input, []), 1);
+	assert.equal(
+		readFileSync(ticketFile(cwd, STEM, 1), "utf8"),
+		`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent\n\n${input.body}\n## Comments\n\n`,
+	);
+	assert.deepEqual(await backend.listTickets(), [AS_PUBLISHED[0]]);
+
+	await backend.applyState(1, { state: "needs-info" });
+	const retriaged = readFileSync(ticketFile(cwd, STEM, 1), "utf8");
+	assert.ok(
+		retriaged.startsWith(
+			`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: needs-info\n\n`,
+		),
+		retriaged,
+	);
+	assert.equal(retriaged.split("\n").filter((line) => line.startsWith("State:")).length, 1);
+
+	const labels = {
+		...DEFAULT_LABELS,
+		state: { ...DEFAULT_LABELS.state, "ready-for-agent": "grab-it" },
+	};
+	const other = tmpDir("torus-tracker-local-");
+	await createLocalBackend({ cwd: other, stem: STEM, labels }).publishTicket(input, []);
+	const renamed = readFileSync(ticketFile(other, STEM, 1), "utf8");
+	assert.ok(
+		renamed.startsWith(
+			`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: grab-it\n\n`,
+		),
+		renamed,
+	);
+	assert.equal(renamed.includes("ready-for-agent"), false);
 });
 
 test("local: listTickets reads every field back as published", async () => {

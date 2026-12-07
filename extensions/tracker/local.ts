@@ -9,8 +9,9 @@
  * block, and a `## Comments` log of dated bullets. The spec records its one
  * label on a `Labels:` line, and so does a ticket published with labels of
  * its own. The triage `State:` and `Category:` lines are header lines
- * `applyState` sets; a file that predates them parses exactly as before. Every write reparses the
- * file and rewrites it from its parts, so a file nothing changed in renders
+ * `applyState` sets, and a ticket published with a state opens with its
+ * `State:` line; a file that predates them parses exactly as before. Every
+ * write reparses the file and rewrites it from its parts, so a file nothing changed in renders
  * byte for byte and a hand edit elsewhere in it survives. Reads normalize a
  * leading BOM and CRLF or CR line endings away (a store committed with no
  * `.gitattributes` comes back from a Windows checkout with CRLF) and trim the
@@ -257,6 +258,9 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 				doc.header.push(headerLine("Labels", ticket.labels.join(", ")));
 			}
 			doc.header.push(headerLine("Status", "open"), headerLine("Assignee", ""));
+			if (ticket.state !== undefined) {
+				doc.header.push(headerLine("State", triageName(input.labels, "state", ticket.state)));
+			}
 			if (blockers.length > 0) setBlockedBy(doc, blockers);
 			const file = path.join(dir, name);
 			// The store refuses to follow a symlink at a file it creates: the name

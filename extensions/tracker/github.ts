@@ -11,7 +11,7 @@
  * |---|---|---|
  * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Plan:` line, so a resumed publish creates nothing |
  * | Spec issue of a roadmap, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec; one titled after another roadmap is refused (exit 2), since every ROADMAP.md yields the stem ROADMAP |
- * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label |
+ * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label, and a ticket with a state (`TicketInput.state`) carries its resolved name as one more `--label`, after the ticket label |
  * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
  * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`blockedBy.nodes[].number`, a connection gh prints whole; `parent.number`, a plain field), once per label that marks a ticket: the kind's ticket label, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
@@ -342,6 +342,9 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			const own = ticket.labels;
 			for (const label of own !== undefined && own.length > 0 ? own : [labels.kind.ticket]) {
 				create.push("--label", label);
+			}
+			if (ticket.state !== undefined) {
+				create.push("--label", triageName(labels, "state", ticket.state));
 			}
 			create.push("--body-file", bodyFile(ticket.body), "--parent", String(parent));
 			const blockedBy = [...new Set(blockers)].sort((a, b) => a - b);

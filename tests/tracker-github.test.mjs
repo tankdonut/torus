@@ -811,6 +811,60 @@ test("github: publishTicket creates a sub-issue of the spec, blocked by the dedu
 	assert.equal(rec.calls.at(-1).args.includes("--blocked-by"), false);
 });
 
+test("github: a ticket with a state carries the resolved state name as one more --label, after the ticket label, and a renamed role under its new name", async () => {
+	const { tracker, rec } = backend();
+	await tracker.publishSpec(specInput());
+	assert.equal(await tracker.publishTicket({ ...ticketInput(), state: "ready-for-agent" }, []), 8);
+	const create = rec.calls.at(-1);
+	assert.deepEqual(shape(create.args), [
+		"issue",
+		"create",
+		"--repo",
+		REPO,
+		"--title",
+		"2. Parse the plan once",
+		"--label",
+		"torus:ticket",
+		"--label",
+		"ready-for-agent",
+		"--body-file",
+		"<body-file>",
+		"--parent",
+		"7",
+	]);
+	assert.equal(create.body, ticketBody(TASK_2, STEM));
+
+	const labels = {
+		...DEFAULT_LABELS,
+		state: { ...DEFAULT_LABELS.state, "ready-for-agent": "grab-it" },
+	};
+	const renamed = backend({}, { labels });
+	await renamed.tracker.publishSpec(specInput());
+	await renamed.tracker.publishTicket({ ...ticketInput(), state: "ready-for-agent" }, []);
+	assert.deepEqual(shape(renamed.rec.calls.at(-1).args).slice(6, 10), [
+		"--label",
+		"torus:ticket",
+		"--label",
+		"grab-it",
+	]);
+	assert.equal(renamed.rec.calls.at(-1).args.includes("ready-for-agent"), false);
+});
+
+test("github: a ticket with a state outside the state group is refused before any gh call, with the message applyState gives", async () => {
+	const { tracker, rec } = backend();
+	await tracker.publishSpec(specInput());
+	rec.calls.length = 0;
+	await assert.rejects(
+		() => tracker.publishTicket({ ...ticketInput(), state: "bug" }, [7]),
+		(error) => {
+			assert.match(error.message, /is not a state role/);
+			assert.equal(error.message, 'applyState: "bug" is not a state role of the resolved labels');
+			return true;
+		},
+	);
+	assert.equal(rec.calls.length, 0);
+});
+
 test("github: a ticket from a task without an id is titled by its title alone", async () => {
 	const { tracker, rec } = backend();
 	await tracker.publishSpec(specInput());

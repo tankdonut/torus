@@ -70,6 +70,13 @@ export interface TicketInput {
 	 * an empty list is no override either.
 	 */
 	labels?: string[];
+	/**
+	 * The triage state the ticket opens with, named by its role in the
+	 * vocabulary (`ready-for-agent`): the backend applies the name its
+	 * resolved vocabulary gives that role, as `applyState` would. Absent on
+	 * a decision ticket.
+	 */
+	state?: string;
 }
 
 /**
