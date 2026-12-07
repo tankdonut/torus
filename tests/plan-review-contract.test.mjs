@@ -38,6 +38,37 @@ test("lens protocol sentences cannot drift", () => {
 	);
 });
 
+test("comprehension glossary step cannot drift", () => {
+	assert.ok(
+		skill.includes("the root `GLOSSARY.md` path when the checkout has one"),
+		"torus-plan-review lost the glossary-reading step of the Comprehension lens",
+	);
+	assert.ok(
+		skill.includes("A term the plan defines or the glossary defines raises no finding"),
+		"torus-plan-review lost the glossary-defined-terms rule",
+	);
+	assert.ok(
+		skill.includes("a term neither defines raises the finding above"),
+		"torus-plan-review lost the undefined-term rule",
+	);
+	assert.ok(
+		skill.includes("the glossary lists under _Avoid_"),
+		"torus-plan-review lost the Avoid-list check",
+	);
+	assert.ok(
+		skill.includes("is a Major that quotes both texts"),
+		"torus-plan-review lost the contradiction severity",
+	);
+	assert.ok(
+		skill.includes("Judge each occurrence by its sense, not its spelling"),
+		"torus-plan-review lost the sense-over-spelling rule",
+	);
+	assert.ok(
+		skill.includes("its absence is not a finding"),
+		"torus-plan-review lost the no-glossary passthrough",
+	);
+});
+
 test("triage contest rule cannot drift", () => {
 	assert.ok(
 		skill.includes('"this was intentional" is not evidence'),
