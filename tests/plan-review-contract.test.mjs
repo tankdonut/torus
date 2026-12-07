@@ -67,6 +67,24 @@ test("comprehension glossary step cannot drift", () => {
 		skill.includes("its absence is not a finding"),
 		"torus-plan-review lost the no-glossary passthrough",
 	);
+	assert.ok(
+		skill.includes("the lens reads it before classifying each project-specific term"),
+		"torus-plan-review lost the instruction to read the glossary the dispatch names",
+	);
+	assert.ok(
+		skill.includes("or a term the plan defines contrary to the glossary"),
+		"torus-plan-review lost the contrary-to-glossary trigger",
+	);
+	assert.ok(
+		skill.includes(
+			"a word that is itself a glossary entry is classified as that entry wherever it carries that entry's sense, and is an _Avoid_ finding only where it stands in for the entry that rejects it",
+		),
+		"torus-plan-review lost the sense-over-spelling elaboration",
+	);
+	assert.ok(
+		skill.includes("A dispatch that names no glossary file is reviewed as before"),
+		"torus-plan-review lost the reviewed-as-before clause",
+	);
 });
 
 test("triage contest rule cannot drift", () => {
