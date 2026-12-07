@@ -4,12 +4,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-// pi loads every manifest entry through its own jiti instance, and jiti's
-// resolver treats "./x.js" as an extensionless path: it stats 19 nonexistent
-// candidates (x.js.js, x.js/index.ctsx, ...) before swapping to x.ts. Naming
-// the .ts file directly resolves on the first stat. With 36 entries re-resolving
-// a shared graph, that spelling difference was the bulk of torus's startup cost
-// (npm run bench:startup), so the convention is mechanical and enforced here.
+// Relative imports name the .ts file directly; the tests below enforce the spelling.
+// Decision record: docs/adr/0002-name-the-ts-file-in-relative-imports.md
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RELATIVE_JS = /(["'])(\.{1,2}\/[^"'\n]+?)\.js\1/g;

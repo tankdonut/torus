@@ -26,10 +26,10 @@ rm -rf "$ROOT/dist"
 mkdir -p "$ROOT/$DIST/bin"
 
 # pack the payload dependency tree (pinned engine included) into one
-# deterministic tar.gz — this step first generates the payload-native lock
-# (npm resolves the payload manifest against the registry so installs on user
-# machines never re-resolve), then npm ci's the tree inside a staging dir;
-# requires network and fails loudly without it
+# deterministic tar.gz: generate the payload-native lock, then npm ci the tree
+# inside a staging dir; requires network and fails loudly without it.
+# Decision records: docs/adr/0003-ship-a-self-contained-payload.md and
+# docs/adr/0005-generate-a-payload-native-lock.md
 node "$ROOT/scripts/pack-payload-tree.mjs"
 
 # embed the payload (extensions, agents, skills, runtime package.json,

@@ -15,10 +15,10 @@ export const PAYLOAD_DIRS = ["extensions", "agents", "skills"];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * The engine pin is deliberately a devDependency toolchain pin in the repo
- * manifest (a prod dep would nest duplicate engine copies downstream); the
- * payload manifest promotes it into dependencies so `npm install --omit=dev`
- * in the payload root installs it.
+ * The engine pin is a devDependency in the repo manifest by design; the payload
+ * manifest promotes it into dependencies so `npm install --omit=dev` in the
+ * payload root installs it. Decision record:
+ * docs/adr/0004-promote-the-engine-pin-at-payload-build-time.md
  */
 export function payloadManifest(pkg) {
 	return {
@@ -33,8 +33,8 @@ export function payloadManifest(pkg) {
 			...pkg.dependencies,
 			"@earendil-works/pi-coding-agent": pkg.devDependencies["@earendil-works/pi-coding-agent"],
 		},
-		// carried through verbatim — without it npm re-resolves override-forced
-		// edges (zod, undici) at install time on user machines
+		// carried through verbatim. Decision record:
+		// docs/adr/0005-generate-a-payload-native-lock.md
 		...(pkg.overrides === undefined ? {} : { overrides: pkg.overrides }),
 	};
 }
@@ -45,9 +45,9 @@ export function payloadPackageJson(pkg) {
 }
 
 /**
- * Repo package-lock.json contents, or null when absent. This file is only a
- * resolution SEED for payload-lock generation (scripts/generate-payload-lock.mjs);
- * what ships in the payload is the generated lock, never this file verbatim.
+ * Repo package-lock.json contents, or null when absent. It is only a
+ * resolution seed for payload-lock generation (scripts/generate-payload-lock.mjs).
+ * Decision record: docs/adr/0005-generate-a-payload-native-lock.md
  */
 export function payloadPackageLock() {
 	try {
