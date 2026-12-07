@@ -250,6 +250,7 @@ async function run(
 		io.stdout("tracker: off\n");
 		return 0;
 	}
+	const spacingMs = config.kind === "github" ? spacingOverride() : undefined;
 	/** The stem the invocation scopes to: the plan and ticket commands name one, and a triage command's ticket target does. */
 	const stem =
 		"stem" in invocation
@@ -262,7 +263,7 @@ async function run(
 		io,
 		config,
 		open: (plan) => {
-			const tracker = buildTracker(config, invocation.repo, stem, plan);
+			const tracker = buildTracker(config, invocation.repo, stem, plan, spacingMs);
 			held.backend = tracker.backend;
 			return tracker;
 		},
@@ -475,14 +476,37 @@ function describe(error: unknown): string {
 }
 
 /**
+ * `TORUS_TRACKER_SPACING_MS` pins the wait between two GitHub writes when
+ * set, in whole milliseconds: the built-in spacing is a real one-second
+ * pause for GitHub's content-creation rate limit, which a stand-in `gh`
+ * does not need. Unset keeps the backend's own spacing; anything but a
+ * whole number of milliseconds, 0 or more, is refused (exit 2) before the
+ * command prints or calls gh.
+ */
+function spacingOverride(): number | undefined {
+	const raw = process.env["TORUS_TRACKER_SPACING_MS"];
+	if (raw === undefined) return undefined;
+	const ms = Number(raw);
+	if (!Number.isInteger(ms) || ms < 0) {
+		throw new TrackerError(
+			`TORUS_TRACKER_SPACING_MS must be a whole number of milliseconds, 0 or more; got ${JSON.stringify(raw)}`,
+			2,
+		);
+	}
+	return ms;
+}
+
+/**
  * The backend for the resolved config. The stem is null for the commands
- * that need none: `init`, or `frontier` with no plan named.
+ * that need none: `init`, or `frontier` with no plan named; `spacingMs` is
+ * the environment's pin, undefined for the backend's own.
  */
 function buildTracker(
 	config: TrackerConfig,
 	repo: string,
 	stem: string | null,
 	plan: ParsedPlan | undefined,
+	spacingMs: number | undefined,
 ): Tracker {
 	if (config.kind === "github") {
 		if (config.repo === null)
@@ -493,6 +517,7 @@ function buildTracker(
 			labels: config.labels,
 			plan,
 			runGh: countingGh(created),
+			spacingMs,
 		});
 		return {
 			backend,

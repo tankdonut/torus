@@ -91,6 +91,9 @@ function cliEnv(extra) {
 		delete env[name];
 	}
 	env.TORUS_HOME = HOME;
+	// The wait between two GitHub writes is a real one-second pause for
+	// GitHub's rate limit; the shim has none, so every run here pins it to 0.
+	env.TORUS_TRACKER_SPACING_MS = "0";
 	for (const [name, value] of Object.entries(extra)) {
 		if (value === undefined) delete env[name];
 		else env[name] = value;
@@ -997,6 +1000,22 @@ test("failure: a flag parseArgs refuses exits 2 with its message", () => {
 	const out = run(["init", "--nope"], { cwd: repo });
 	assert.equal(out.status, 2);
 	assert.match(out.stderr, /^tracker: Unknown option '--nope'\./);
+});
+
+test("failure: TORUS_TRACKER_SPACING_MS that is not a whole number of milliseconds exits 2 before any gh call", () => {
+	const dir = gitRepo(`https://github.com/${GH_REPO}.git`);
+	const log = path.join(tmpDir("torus-tracker-cli-gh-refused-"), "gh-calls.log");
+	const out = run(["init"], {
+		cwd: dir,
+		env: ghEnv({ GH_SHIM_LOG: log, TORUS_TRACKER_SPACING_MS: "1.5" }),
+	});
+	assert.equal(out.status, 2);
+	assert.equal(out.stdout, "");
+	assert.match(
+		out.stderr,
+		/^tracker: TORUS_TRACKER_SPACING_MS must be a whole number of milliseconds, 0 or more; got "1\.5"\n$/,
+	);
+	assert.deepEqual(ghCalls(log), []);
 });
 
 test("failure: a plan without its Stopping condition fails the lint and nothing is written", () => {

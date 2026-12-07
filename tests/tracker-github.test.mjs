@@ -1602,6 +1602,30 @@ test("github: a write after the first waits the spacing; reads never do", async 
 	);
 });
 
+test("github: without spacingMs the wait is 1000 without a plan and spacingFor with one", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const settle = () => new Promise((resolve) => setImmediate(resolve));
+	for (const [plan, wait] of [
+		[undefined, 1000],
+		[{ waves: [wave(1, 51)] }, 2000],
+	]) {
+		const named = plan === undefined ? "without a plan" : "with 51 wave tasks";
+		const { tracker, rec } = backend({}, { spacingMs: undefined, plan });
+		const both = (async () => {
+			await tracker.claim(9, "@me");
+			await tracker.reparent(9, 7);
+		})();
+		await settle();
+		assert.equal(rec.calls.length, 3, `${named}: the first write does not wait`);
+		t.mock.timers.tick(wait - 1);
+		await settle();
+		assert.equal(rec.calls.length, 3, `${named}: the second write waits the whole spacing`);
+		t.mock.timers.tick(1);
+		await both;
+		assert.equal(rec.calls.length, 4, `${named}: the second write lands at ${wait} ms`);
+	}
+});
+
 // ---- limits ----
 
 test("github: assertPublishLimits refuses more than 100 wave tasks and a wave of more than 50, and passes a plan at both limits", () => {
