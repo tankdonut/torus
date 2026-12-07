@@ -9,7 +9,7 @@
  * |---|---|---|
  * | `init` | none | ensures the labels; writes the pointer `docs/agents/tracker.md` when the repository lacks it; prints the kind, the repo, and the count |
  * | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec |
- * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks |
+ * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks, each under the kind label and the ready-for-agent state |
  * | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one labelled ticket per planned or in-flight item, the `Depends` edges, and the retirement of an item that left those statuses |
  * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
  * | `labels` | none | prints the resolved label vocabulary, one `group role label` line per role: the mapping every query and `state` call uses |
@@ -862,6 +862,15 @@ function decisionLabels(decision: ResolvedLabels["decision"], item: RoadmapItem)
 }
 
 /**
+ * The one state a published plan ticket opens with: its plan row specifies
+ * it, so an agent may take the ticket from the frontier. A decision ticket
+ * opens with none, its type labels say what it is. A rerun never relabels a
+ * ticket the tracker already holds, since `rewire` restates edges and parent
+ * only.
+ */
+const PUBLISHED_TICKET_STATE = "ready-for-agent";
+
+/**
  * The parsed roadmap once it passes its lint. Otherwise one TrackerError
  * (exit 2) whose message is one `<file>:<line>: <message>` line per
  * violation, the file resolved against the invoking directory; nothing is
@@ -921,6 +930,7 @@ async function publishPlan(
 					wave: wave.id,
 					title: task.title,
 					body: ticketBody(task, stem),
+					state: PUBLISHED_TICKET_STATE,
 				},
 				previousWave,
 			);

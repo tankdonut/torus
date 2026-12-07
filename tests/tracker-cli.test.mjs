@@ -688,7 +688,7 @@ test("local: a ticket file is the header lines plus ticketBody, and the plan-onl
 	const dir = path.join(fresh, ".torus", "issues", STEM);
 	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
 	assert.equal(published.status, 0, published.stderr);
-	const header = `Plan: ${STEM}\nTask: 2\nWave: 1\nStatus: open\nAssignee:`;
+	const header = `Plan: ${STEM}\nTask: 2\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent`;
 	assert.equal(
 		readFileSync(ticketFile(dir, 2), "utf8"),
 		`${header}\n\n${ticketBody(fixtureTask("2"), STEM)}\n## Comments\n\n`,
@@ -1996,6 +1996,64 @@ test("github: publish-tickets creates the spec, then tickets under it that the w
 	);
 });
 
+test("github: publish-tickets labels every new ticket torus:ticket and ready-for-agent, and publish-decisions leaves the state off decision tickets", () => {
+	const sb = githubSandbox();
+	const published = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(published.status, 0, published.stderr);
+	assert.deepEqual(lines(published.stdout), [
+		`publish-spec ${STEM} -> #7`,
+		...[1, 2, 3, 4, 5].map((id) => `publish-ticket ${id} -> #${id + 7}`),
+	]);
+	// The state rides on the create, as one more label after the kind's; the
+	// spec wears its kind label alone.
+	assert.deepEqual(sb.issue(7).labels, ["torus:spec"]);
+	const labelsOf = (argv) =>
+		argv.flatMap((arg, index) => (argv[index - 1] === "--label" ? arg : []));
+	const created = ghCallsOf(sb.calls(), "create");
+	assert.deepEqual(labelsOf(created[0]), ["torus:spec"]);
+	assert.deepEqual(
+		created.slice(1).map(labelsOf),
+		[8, 9, 10, 11, 12].map(() => ["torus:ticket", "ready-for-agent"]),
+	);
+	for (const number of [8, 9, 10, 11, 12]) {
+		assert.deepEqual(sb.issue(number).labels, ["torus:ticket", "ready-for-agent"]);
+	}
+	assert.deepEqual(ghCallsOf(sb.calls(), "edit"), [], "the state is no edit after the create");
+
+	// A decision ticket opens with its decision and type labels alone: no
+	// state says it is ready for an agent, and the plan's tickets keep theirs.
+	const decided = sb.run(["publish-decisions", "--roadmap", ROADMAP]);
+	assert.equal(decided.status, 0, decided.stderr);
+	assert.deepEqual(lines(decided.stdout), [
+		`publish-spec ${ROADMAP_STEM} -> #13`,
+		"publish-ticket R1 -> #14",
+		"publish-ticket R2 -> #15",
+		"publish-ticket R3 -> #16",
+		"publish-ticket R4 -> #17",
+		"edge R2 -> #15",
+		"edge R3 -> #16",
+		"edge R3 -> #16",
+	]);
+	assert.deepEqual(sb.issue(13).labels, ["torus:decision"]);
+	assert.deepEqual(
+		[14, 15, 16, 17].map((number) => sb.issue(number).labels),
+		[
+			["torus:decision", "torus:decision/research"],
+			["torus:decision", "torus:decision/grilling"],
+			["torus:decision", "torus:decision/task"],
+			["torus:decision", "torus:decision/prototype"],
+		],
+		"no decision ticket carries a state",
+	);
+	for (const number of [8, 9, 10, 11, 12]) {
+		assert.deepEqual(
+			sb.issue(number).labels,
+			["torus:ticket", "ready-for-agent"],
+			`the projection left plan ticket #${number} as it was`,
+		);
+	}
+});
+
 test("github: frontier reads the tickets and their edges back through gh", () => {
 	const out = ghRun(["frontier"], { cwd: ghRepo });
 	assert.equal(out.status, 0, out.stderr);
@@ -2053,7 +2111,7 @@ test("github: sync closes the done task with a dated comment and labels the gap"
 	);
 	assert.equal(ghIssue(11).state, "CLOSED");
 	assert.deepEqual(ghIssue(11).comments, [`Done: task 4 closed ${today()}`]);
-	assert.deepEqual(ghIssue(12).labels, ["torus:ticket", "torus:gap"]);
+	assert.deepEqual(ghIssue(12).labels, ["torus:ticket", "ready-for-agent", "torus:gap"]);
 	assert.deepEqual(ghIssue(12).comments, ["Gap: fixture gap"]);
 	const frontier = ghRun(["frontier", "--stem", STEM], { cwd: ghRepo });
 	assert.deepEqual(
@@ -2131,7 +2189,7 @@ test("github: edge, close with an evidence file, and block go through gh", () =>
 		`Done: task 2 closed ${today()}`,
 	]);
 	assert.deepEqual(ghIssue(10).comments, ["Gap: waiting on review"]);
-	assert.deepEqual(ghIssue(10).labels, ["torus:ticket", "torus:gap"]);
+	assert.deepEqual(ghIssue(10).labels, ["torus:ticket", "ready-for-agent", "torus:gap"]);
 });
 
 test("github: state addresses a raw issue by number and a ticket by its task id, reading the labels then editing once", () => {
@@ -2145,11 +2203,12 @@ test("github: state addresses a raw issue by number and a ticket by its task id,
 	assert.equal(raw.stdout, "state #7 -> needs-triage\nstate #7 -> bug\n");
 	assert.deepEqual(sb.issue(7).labels, ["torus:spec", "needs-triage", "bug"]);
 
-	// A published ticket through its task id.
-	const ticket = sb.run(["state", "--stem", STEM, "--task", "1", "--state", "ready-for-agent"]);
+	// A published ticket through its task id. It opened ready-for-agent, so
+	// the change takes that label off and puts needs-info on, in one edit.
+	const ticket = sb.run(["state", "--stem", STEM, "--task", "1", "--state", "needs-info"]);
 	assert.equal(ticket.status, 0, ticket.stderr);
-	assert.equal(ticket.stdout, "state 1 -> ready-for-agent\n");
-	assert.deepEqual(sb.issue(8).labels, ["torus:ticket", "ready-for-agent"]);
+	assert.equal(ticket.stdout, "state 1 -> needs-info\n");
+	assert.deepEqual(sb.issue(8).labels, ["torus:ticket", "needs-info"]);
 
 	const calls = sb.calls().slice(before);
 	assert.ok(
@@ -2168,7 +2227,17 @@ test("github: state addresses a raw issue by number and a ticket by its task id,
 	);
 	assert.ok(
 		calls.some((argv) =>
-			same(argv, ["issue", "edit", "8", "--repo", GH_REPO, "--add-label", "ready-for-agent"]),
+			same(argv, [
+				"issue",
+				"edit",
+				"8",
+				"--repo",
+				GH_REPO,
+				"--remove-label",
+				"ready-for-agent",
+				"--add-label",
+				"needs-info",
+			]),
 		),
 		JSON.stringify(calls),
 	);
