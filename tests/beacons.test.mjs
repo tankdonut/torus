@@ -34,8 +34,9 @@ after(() => {
 	rmSync(HOME, { recursive: true, force: true });
 });
 
-// Scan results are TTL-cached for ~1s; tests that plant/remove beacons let it expire.
-const expireCache = () => new Promise((r) => setTimeout(r, 1050));
+// Scan results are TTL-cached; the registry's seam drops the cache so a freshly
+// planted or removed beacon is visible at once.
+const expireCache = async () => registry.expireBeaconCacheForTesting();
 
 const stamp = Date.now().toString(36);
 
@@ -165,20 +166,31 @@ test("foreign beacons expose sessionId, model, and logFile for the fleet detail 
 	}
 });
 
-test("external-run scan is TTL-cached to protect the 80ms render tick", async () => {
+test("external-run scan is TTL-cached to protect the 80ms render tick", async (t) => {
 	mkdirSync(RUNS, { recursive: true });
 	const foreign = spawnLiveProbe(); // alive pid: immune to pre-merge hosts' dead-pid rewrites
 	const id = `probe-${stamp}-ttl`;
 	const file = path.join(RUNS, `${id}.json`);
+	const beacon = { id, agent: "probe", status: "running", pid: foreign.pid };
 	try {
 		await expireCache();
-		plant(id, { id, agent: "probe", status: "running", pid: foreign.pid });
+		plant(id, beacon);
 		await expireCache();
 		assert.ok(probeStates().has(id), "beacon visible after a fresh scan");
 		rmSync(file); // remove on disk — the unexpired cache must keep serving the old scan
 		assert.ok(probeStates().has(id), "within the TTL the stale scan is served (no rescan)");
 		await expireCache();
-		assert.ok(!probeStates().has(id), "after the TTL the rescan drops the removed beacon");
+		assert.ok(!probeStates().has(id), "a dropped cache rescans and misses the removed beacon");
+
+		t.mock.timers.enable({ apis: ["Date"] });
+		plant(id, beacon);
+		await expireCache();
+		assert.ok(probeStates().has(id), "a fresh scan sees the replanted beacon");
+		rmSync(file);
+		t.mock.timers.tick(999);
+		assert.ok(probeStates().has(id), "one millisecond short of the TTL the stale scan is served");
+		t.mock.timers.tick(1);
+		assert.ok(!probeStates().has(id), "past the TTL the rescan drops the removed beacon");
 	} finally {
 		rmSync(file, { force: true });
 		foreign.kill();
