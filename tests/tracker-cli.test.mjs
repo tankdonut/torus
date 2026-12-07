@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
@@ -1580,14 +1580,206 @@ if (noun === "issue" && verb === "close" && words.length === 3) {
 unknown();
 `;
 
+/**
+ * The `gh` on PATH: one connection to the shim daemon per call, carrying the
+ * argv and the GH_SHIM_* settings, answered with the exit code and the two
+ * streams. The daemon announces its port in a file beside this script. A
+ * node start per call cost about 20ms and the CLI makes about six hundred
+ * calls across this suite, so the client is bash and the node side is one
+ * daemon.
+ */
+const GH_SHIM_CLIENT = `#!/usr/bin/env bash
+set -u
+shopt -s execfail
+LC_ALL=C
+port_file="\${0%/*}/gh-shim.port"
+deadline=$((SECONDS + 10))
+port=
+while :; do
+	{ read -r port < "$port_file"; } 2>/dev/null
+	case "$port" in
+	"") ;;
+	dead*) echo "gh shim: the daemon exited before listening ($port)" >&2; exit 127 ;;
+	*[!0-9]*) ;;
+	*) break ;;
+	esac
+	if [ "$SECONDS" -ge "$deadline" ]; then
+		echo "gh shim: the daemon announced no port within 10s ($port_file)" >&2
+		exit 127
+	fi
+	sleep 0.02
+done
+if ! { exec 3<>"/dev/tcp/127.0.0.1/$port"; } 2>/dev/null; then
+	echo "gh shim: no daemon on 127.0.0.1/$port" >&2
+	exit 127
+fi
+envs=()
+for name in \${!GH_SHIM_@}; do envs+=("$name=\${!name}"); done
+{ printf '%s %s\\n' "\${#envs[@]}" "$#"; for entry in \${envs[@]+"\${envs[@]}"} "$@"; do printf '%s:%s' "\${#entry}" "$entry"; done; } >&3
+read -r -t 20 -u 3 code || { echo "gh shim: the daemon did not answer" >&2; exit 70; }
+read -r -t 20 -u 3 outLen || exit 70
+read -r -t 20 -u 3 errLen || exit 70
+[ "$outLen" -gt 0 ] && IFS= read -r -N "$outLen" -u 3 out
+[ "$errLen" -gt 0 ] && IFS= read -r -N "$errLen" -u 3 err
+printf '%s' "\${out-}"
+printf '%s' "\${err-}" >&2
+exit "$code"
+`;
+
+/**
+ * The daemon behind the client: each connection is one call. The request is
+ * "<env count> <argc>" and then that many "<byte length>:<bytes>" entries,
+ * the GH_SHIM_* settings first and the argv after; the answer is the exit
+ * code, the stdout and stderr byte counts, and the bytes. Every call runs the
+ * shim script from its first line, as the process-per-call shim did, so
+ * nothing carries over between calls. The port goes to the file named as the
+ * third argument once the listener is up; the daemon ends with the test
+ * process, whose stdin it reads for that purpose alone.
+ */
+const GH_SHIM_DAEMON = String.raw`#!/usr/bin/env node
+"use strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import vm from "node:vm";
+
+const shimPath = process.argv[2];
+const portFile = process.argv[3];
+const source = readFileSync(shimPath, "utf8").replace(/^#!.*\n/, "");
+const script = new vm.Script(
+	"(function (require, module, exports) {" + source + "\n})\n",
+	{ filename: shimPath },
+);
+const EXIT = Symbol("exit");
+const context = vm.createContext({ Buffer, console });
+
+function run(argv, env) {
+	const out = [];
+	const err = [];
+	const flushes = [];
+	let exitCode;
+	const stream = (chunks) => ({
+		write(chunk, callback) {
+			chunks.push(String(chunk));
+			if (callback) flushes.push(callback);
+			return true;
+		},
+	});
+	context.process = {
+		argv: ["node", shimPath, ...argv],
+		env,
+		stdout: stream(out),
+		stderr: stream(err),
+		exit(code) {
+			exitCode = code ?? 0;
+			throw EXIT;
+		},
+	};
+	let failure;
+	try {
+		script.runInContext(context)(createRequire(shimPath), { exports: {} }, {});
+	} catch (error) {
+		if (error !== EXIT) failure = error;
+	}
+	// A write that asked for a callback gets it once the script has returned,
+	// the way a real stream flushes; the shim exits from inside that callback.
+	for (let callback = flushes.shift(); callback !== undefined; callback = flushes.shift()) {
+		try {
+			callback();
+		} catch (error) {
+			if (error !== EXIT) failure = error;
+		}
+	}
+	if (failure !== undefined)
+		err.push(
+			"gh shim: " +
+				(failure !== null && typeof failure === "object" && typeof failure.stack === "string"
+					? failure.stack
+					: String(failure)) +
+				"\n",
+		);
+	return {
+		code: failure !== undefined ? 1 : (exitCode ?? 0),
+		stdout: out.join(""),
+		stderr: err.join(""),
+	};
+}
+
+/** The whole request once its last byte is in, else null. Offsets are bytes: the entries are UTF-8. */
+function parse(buffer) {
+	const newline = buffer.indexOf(10);
+	if (newline === -1) return null;
+	const [envCount, argc] = buffer
+		.toString("latin1", 0, newline)
+		.split(" ")
+		.map(Number);
+	const entries = [];
+	let at = newline + 1;
+	for (let index = 0; index < envCount + argc; index += 1) {
+		const colon = buffer.indexOf(58, at);
+		if (colon === -1) return null;
+		const length = Number(buffer.toString("latin1", at, colon));
+		const start = colon + 1;
+		if (buffer.length < start + length) return null;
+		entries.push(buffer.toString("utf8", start, start + length));
+		at = start + length;
+	}
+	return { env: entries.slice(0, envCount), argv: entries.slice(envCount) };
+}
+
+const server = net.createServer((socket) => {
+	let buffer = Buffer.alloc(0);
+	socket.on("data", (chunk) => {
+		buffer = Buffer.concat([buffer, chunk]);
+		const request = parse(buffer);
+		if (request === null) return;
+		const env = {};
+		for (const entry of request.env) {
+			const at = entry.indexOf("=");
+			env[entry.slice(0, at)] = entry.slice(at + 1);
+		}
+		const result = run(request.argv, env);
+		socket.end(
+			result.code +
+				"\n" +
+				Buffer.byteLength(result.stdout) +
+				"\n" +
+				Buffer.byteLength(result.stderr) +
+				"\n" +
+				result.stdout +
+				result.stderr,
+		);
+	});
+});
+process.stdin.on("end", () => process.exit(0));
+process.stdin.resume();
+server.listen(0, "127.0.0.1", () => {
+	writeFileSync(portFile, String(server.address().port));
+});
+`;
+
 const GH_REPO = "acme/widgets";
 const shimDir = tmpDir("torus-tracker-cli-gh-");
-writeFileSync(path.join(shimDir, "gh"), GH_SHIM);
+writeFileSync(path.join(shimDir, "gh-shim.cjs"), GH_SHIM);
+writeFileSync(path.join(shimDir, "gh-shim-daemon.mjs"), GH_SHIM_DAEMON);
+writeFileSync(path.join(shimDir, "gh"), GH_SHIM_CLIENT);
 chmodSync(path.join(shimDir, "gh"), 0o755);
-// The shim has no extension, so node reads it as CommonJS unless a nearer package.json says otherwise.
-writeFileSync(path.join(shimDir, "package.json"), '{ "type": "commonjs" }\n');
 const GH_LOG = path.join(shimDir, "gh-calls.log");
 const GH_STATE = path.join(shimDir, "gh-state.json");
+const GH_SHIM_PORT_FILE = path.join(shimDir, "gh-shim.port");
+const shimDaemon = spawn(
+	process.execPath,
+	[path.join(shimDir, "gh-shim-daemon.mjs"), path.join(shimDir, "gh-shim.cjs"), GH_SHIM_PORT_FILE],
+	{ stdio: ["pipe", "ignore", "inherit"] },
+);
+// A daemon that dies before listening leaves the reason in the port file, so
+// a client fails at once instead of waiting out its deadline on every call.
+shimDaemon.once("exit", (code, signal) => {
+	if (!existsSync(GH_SHIM_PORT_FILE) && existsSync(shimDir)) {
+		writeFileSync(GH_SHIM_PORT_FILE, `dead: exit ${code ?? signal}`);
+	}
+});
+after(() => shimDaemon.kill());
 
 /** The shim first on PATH, so the spawned CLI's `gh` is never the real one. */
 function ghEnv(extra) {
