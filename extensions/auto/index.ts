@@ -106,6 +106,12 @@ export interface StageContext {
 	/** The driver's coordination state root (plans/, work/, scratch/ here). */
 	stateDir: string;
 	stageTimeoutMs: number;
+	/**
+	 * How long the plan stage keeps polling for the plan file after the
+	 * delegation settles, before failing named; defaults to 30s, and a stage
+	 * timeout with less left caps it.
+	 */
+	planSettleGraceMs?: number;
 	skills: string[];
 	/**
 	 * The driver process's own cwd, captured before any stage fires. A
@@ -491,7 +497,8 @@ export function defaultStageRunner(stateDir: string) {
 			// moment). Past the grace with no artifact the stage fails named
 			// instead of spinning to the stage timeout; the timeout stays the
 			// backstop for a delegation that never settles.
-			const graceEnds = Date.now() + Math.min(PLAN_SETTLE_GRACE_MS, deadline.left());
+			const graceEnds =
+				Date.now() + Math.min(ctx.planSettleGraceMs ?? PLAN_SETTLE_GRACE_MS, deadline.left());
 			while (Date.now() < graceEnds) {
 				const files = (await listDir(plansDir))
 					.filter((f) => PLAN_FILE_PATTERN.test(f) && !before.has(f))

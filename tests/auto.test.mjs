@@ -553,6 +553,7 @@ test("a settled delegation without a plan artifact fails named before the stage 
 		invocationDir: process.cwd(),
 		stateDir,
 		stageTimeoutMs: 60_000,
+		planSettleGraceMs: 300,
 		skills: [],
 		planStem: "",
 		abort: () => {},
@@ -563,7 +564,7 @@ test("a settled delegation without a plan artifact fails named before the stage 
 	assert.equal(result.ok, false);
 	assert.equal(result.error, "plan-artifact-missing");
 	assert.ok(
-		durationMs < 45_000,
+		durationMs < 10_000,
 		`settled-without-artifact must fail well under the 60s timeout, took ${durationMs}ms`,
 	);
 });
