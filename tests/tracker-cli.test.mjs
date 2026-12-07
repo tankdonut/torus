@@ -2210,6 +2210,15 @@ test("github: state addresses a raw issue by number and a ticket by its task id,
 	assert.equal(ticket.stdout, "state 1 -> needs-info\n");
 	assert.deepEqual(sb.issue(8).labels, ["torus:ticket", "needs-info"]);
 
+	// A rerun never relabels a ticket the tracker already holds: the state is
+	// applied at create only, so a ticket a maintainer moved stays moved.
+	const mark = sb.calls().length;
+	const rerun = sb.run(["publish-tickets", "--plan", FIXTURE]);
+	assert.equal(rerun.status, 0, rerun.stderr);
+	assert.equal(rerun.stdout, "", "a complete rerun prints nothing");
+	assert.deepEqual(sb.issue(8).labels, ["torus:ticket", "needs-info"], "no relabel on rerun");
+	assert.deepEqual(ghCallsOf(sb.calls().slice(mark), "edit"), [], "no issue edit reaches gh");
+
 	const calls = sb.calls().slice(before);
 	assert.ok(
 		calls.some((argv) => same(argv, ["issue", "view", "7", "--repo", GH_REPO, "--json", "labels"])),
