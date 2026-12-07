@@ -154,7 +154,7 @@ test("status dropped removes an item explicitly and the tracked count never shri
 		]);
 		const after = todo.readTodoState("sess-drop");
 		assert.equal(after.stats.tracked, 3);
-		assert.equal(after.stats.donePeak, 1);
+		assert.deepEqual(after.stats.completedIds, ["t1"]);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -198,7 +198,7 @@ test("empty write clears the list but keeps the monotone counters", () => {
 		assert.deepEqual(state.todos, []);
 		const after = todo.readTodoState("sess-clear");
 		assert.equal(after.stats.tracked, 3);
-		assert.equal(after.stats.donePeak, 2);
+		assert.deepEqual(after.stats.completedIds, ["t1", "t2"]);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -230,7 +230,7 @@ test("a fully-completed list closes: the next write starts a fresh list", () => 
 		assert.deepEqual(state.todos, [{ id: "t3", content: "new work", status: "in_progress" }]);
 		const after = todo.readTodoState("sess-close");
 		assert.equal(after.stats.tracked, 3);
-		assert.equal(after.stats.donePeak, 2);
+		assert.deepEqual(after.stats.completedIds, ["t1", "t2"]);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -262,6 +262,66 @@ test("a closed list reopens when a stored item is written back to a live status"
 			{ id: "t1", content: "reopen me", status: "in_progress" },
 		]);
 		assert.deepEqual(state.todos, [{ id: "t1", content: "reopen me", status: "in_progress" }]);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("a fresh list after a closed one counts only itself; completed ids bank across lists", () => {
+	try {
+		todo.writeTodos("sess-multi", [
+			{ content: "old one", status: "completed" },
+			{ content: "old two", status: "completed" },
+		]);
+		const fresh = todo.writeTodos("sess-multi", [
+			{ content: "new one", status: "in_progress" },
+			{ content: "new two", status: "pending" },
+		]);
+		assert.equal(fresh.done, 0);
+		assert.equal(fresh.pending, 2);
+		assert.equal(fresh.todos.length, 2);
+		assert.equal(fresh.stats.tracked, 4);
+		todo.writeTodos("sess-multi", [
+			{ id: "t3", content: "new one", status: "completed" },
+			{ id: "t4", content: "new two", status: "pending" },
+		]);
+		const cleared = todo.writeTodos("sess-multi", []);
+		assert.equal(cleared.stats.tracked, 4);
+		assert.deepEqual(cleared.stats.completedIds, ["t1", "t2", "t3"]);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("the tool block and result text count the current list, not every list in the session", async () => {
+	const tools = [];
+	todo.registerTodo({ registerTool: (t) => tools.push(t), on: () => {} });
+	const tool = tools.find((t) => t.name === "torus_todowrite");
+	const theme = { fg: (_color, text) => text, bold: (text) => text };
+	const ctx = { sessionManager: { getSessionId: () => "sess-render" } };
+	try {
+		todo.writeTodos("sess-render", [
+			{ content: "old one", status: "completed" },
+			{ content: "old two", status: "completed" },
+		]);
+		const result = await tool.execute(
+			"c1",
+			{
+				todos: [
+					{ content: "new one", status: "in_progress" },
+					{ content: "new two", status: "pending" },
+				],
+			},
+			undefined,
+			undefined,
+			ctx,
+		);
+		assert.equal(result.content[0].text, "2 pending · 0/2 done");
+		const rendered = tool
+			.renderResult(result, { expanded: true, isPartial: false }, theme, { isError: false })
+			.render(200)
+			.join("\n");
+		assert.ok(rendered.startsWith("todos ● 0 / 2"), rendered);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -301,7 +361,7 @@ test("context block collapses to one closed line when every item is completed", 
 		]);
 		const block = todo.todoContextBlock("sess-block-closed");
 		assert.ok(block.startsWith("[torus todos"));
-		assert.ok(block.includes("●2 of 2 done"));
+		assert.ok(block.includes("● 2 of 2 done"));
 		assert.ok(block.includes("closed"));
 		assert.ok(!block.includes("first done"));
 		assert.ok(!block.includes("second done"));

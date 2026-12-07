@@ -34,10 +34,10 @@ export interface TodoItem {
 export type TodoInput = Omit<TodoItem, "status"> & { status: TodoItem["status"] | "dropped" };
 
 export interface TodoStats {
-	/** Distinct items ever assigned an id: the progress denominator never shrinks. */
+	/** Distinct items ever assigned an id, across every list in the session. */
 	tracked: number;
-	/** High-water mark of completed items; survives removals and clears. */
-	donePeak: number;
+	/** Ids of the items that ever reached completed, across every list in the session, in completion order. */
+	completedIds: string[];
 	nextId: number;
 }
 
@@ -50,7 +50,7 @@ export interface TodoState {
 
 interface TodoFile {
 	todos?: TodoItem[];
-	stats?: Partial<TodoStats>;
+	stats?: Partial<Omit<TodoStats, "completedIds">> & { completedIds?: unknown };
 }
 
 function todoDir(): string {
@@ -68,7 +68,9 @@ export function readTodoState(sessionId: string): TodoState {
 	const raw = parsed.stats ?? {};
 	const stats: TodoStats = {
 		tracked: Math.max(0, Number(raw.tracked) || 0),
-		donePeak: Math.max(0, Number(raw.donePeak) || 0),
+		completedIds: Array.isArray(raw.completedIds)
+			? [...new Set(raw.completedIds.filter((id): id is string => typeof id === "string"))]
+			: [],
 		nextId: Math.max(1, Number(raw.nextId) || 1),
 	};
 	const done = todos.filter((t) => t.status === "completed").length;
@@ -100,6 +102,10 @@ function containment(a: string[], b: string[]): number {
 	const setB = new Set(b);
 	const hits = a.filter((t) => setB.has(t)).length;
 	return hits / Math.min(a.length, b.length);
+}
+
+function completedIdsOf(items: TodoItem[]): string[] {
+	return items.flatMap((t) => (t.status === "completed" && t.id ? [t.id] : []));
 }
 
 /**
@@ -153,16 +159,12 @@ export function writeTodos(sessionId: string, incoming: TodoInput[]): TodoState 
 	};
 
 	const merged: TodoItem[] = [];
-	let droppedCompleted = 0;
 
 	for (const input of incoming) {
 		const idx = findMatch(input);
 		const match = idx >= 0 ? pool[idx] : null;
 		if (match) match.used = true;
-		if (input.status === "dropped") {
-			if (match?.item.status === "completed") droppedCompleted++;
-			continue;
-		}
+		if (input.status === "dropped") continue;
 		if (match) {
 			const priority = input.priority ?? match.item.priority;
 			merged.push({
@@ -189,7 +191,11 @@ export function writeTodos(sessionId: string, incoming: TodoInput[]): TodoState 
 	const done = merged.filter((t) => t.status === "completed").length;
 	const stats: TodoStats = {
 		tracked: Math.max(state.stats.tracked, nextId - 1),
-		donePeak: Math.max(state.stats.donePeak, done + droppedCompleted),
+		// Stored completed items can leave the list in this write (dropped, omitted at the
+		// close boundary, cleared), so the stored list banks into the all-time set too.
+		completedIds: [
+			...new Set([...state.stats.completedIds, ...completedIdsOf(prev), ...completedIdsOf(merged)]),
+		],
 		nextId,
 	};
 	persistTodos(sessionId, merged, stats);
@@ -221,12 +227,12 @@ export function todoTitleLines(sessionId: string | null): string[] {
 
 export function todoContextBlock(sessionId: string | null): string {
 	if (!sessionId) return "";
-	const { todos, stats } = readTodoState(sessionId);
+	const { todos } = readTodoState(sessionId);
 	if (todos.length === 0) return "";
 	const active = todos.filter((t) => t.status !== "completed");
 	const doneItems = todos.filter((t) => t.status === "completed");
 	if (active.length === 0) {
-		return `[torus todos — every item complete (●${doneItems.length} of ${stats.tracked} done): the list is closed and the next torus_todowrite starts a fresh list]`;
+		return `[torus todos — every item complete (● ${todos.length} of ${todos.length} done): the list is closed and the next torus_todowrite starts a fresh list]`;
 	}
 	const lines = [...active, ...doneItems].map((t) => {
 		return `- ${statusIcon(t.status)} ${t.id ?? "?"} (${t.priority ?? "medium"}) ${t.content}`;
@@ -284,7 +290,7 @@ const todoWriteTool = defineTool({
 		if (!state || state.todos.length === 0) {
 			return new Text(theme.fg("dim", "todos cleared ●"), 0, 0);
 		}
-		const summary = `${theme.bold("todos")} ${theme.fg("success", `●${state.done}`)} ${theme.fg("dim", `/ ${state.stats.tracked}`)}`;
+		const summary = `${theme.bold("todos")} ${theme.fg("success", `● ${state.done}`)} ${theme.fg("dim", `/ ${state.todos.length}`)}`;
 		if (!expanded && state.todos.length > 6) {
 			return new Text(`${summary} ${theme.fg("dim", "(expand for the list)")}`, 0, 0);
 		}
@@ -322,8 +328,8 @@ const todoWriteTool = defineTool({
 					type: "text",
 					text:
 						state.todos.length === 0
-							? `cleared · ${state.stats.donePeak}/${state.stats.tracked} done all-time`
-							: `${state.pending} pending · ${state.done}/${state.stats.tracked} done`,
+							? `cleared · ${state.stats.completedIds.length}/${state.stats.tracked} done all-time`
+							: `${state.pending} pending · ${state.done}/${state.todos.length} done`,
 				},
 			],
 			details: { state },
