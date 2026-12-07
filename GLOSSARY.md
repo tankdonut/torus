@@ -47,11 +47,11 @@ The complete set of torus **extensions**, loadable into a stock **engine** as on
 _Avoid_: the payload, the extension set
 
 **skill**:
-A directory following the Agent Skills standard whose instructions teach one procedure. Agents load it when a **task** matches its description.
+A directory following the Agent Skills standard whose instructions teach one procedure. **Agents** load it when a **task** matches its description.
 _Avoid_: prompt, command, macro
 
 **discovered skill**:
-A **skill** the **engine** finds in a user or project skill directory, as opposed to one torus ships.
+A **skill** the **engine** finds in a user or project **skill** directory, as opposed to one torus ships.
 _Avoid_: imported skill, external skill, host-project skill
 
 **tool**:
@@ -73,19 +73,19 @@ One **engine** conversation with its own transcript and state; a **lead** or a *
 _Avoid_: conversation, context, chat
 
 **state directory**:
-The per-project root where **sessions** keep plans, **work ledgers**, todo lists, and logs.
+The per-project root where **sessions** keep **plans**, **work ledgers**, todo lists, and logs.
 _Avoid_: bare state (a tracker's **state label** or a runtime status is something else)
 
 **lead**:
-The **session** that owns work: it delegates, verifies, lands, and reports. As a **plan**'s **executor** it names the **session** itself.
+The **session** that owns work: it delegates, verifies, **lands**, and reports. As a **plan**'s **executor** it names the **session** itself.
 _Avoid_: orchestrator, main agent
 
 **delegated child**:
-The **session** a **delegation** spawns: an **engine** process with its own transcript that runs one **task** on a roster **agent**. It loads the **extensions** children load and cannot call the tools that create worktrees.
+The **session** a **delegation** spawns: an **engine** process with its own transcript that runs one **task** on a **roster** **agent**. It loads the **extensions** children load and cannot call the **tools** that create worktrees.
 _Avoid_: child session, subagent, sub-session
 
 **roster**:
-The set of **agent** definitions torus parses from its agent files: the specialists a **session** can delegate to.
+The set of **agent** definitions torus parses from its **agent** files: the specialists a **session** can delegate to.
 _Avoid_: the team, the agents list
 
 **persona**:
@@ -147,7 +147,7 @@ One checkbox row of a **plan**: an implementation with its test, sized for one w
 _Avoid_: step, story, issue, ticket, item
 
 **wave**:
-An ordered group of **tasks** that lands and verifies together, before the next **wave** starts.
+An ordered group of **tasks** that **lands** and verifies together, before the next **wave** starts.
 _Avoid_: phase, stage, milestone
 
 **final verification wave**:
@@ -175,7 +175,7 @@ A **plan** question only the repository's owner can settle: irreversible, public
 _Avoid_: decision alone, open question
 
 **Seams**:
-The interfaces a **task**'s tests are written against, agreed at plan time. They are carried verbatim into **dispatches** and **tickets**.
+The interfaces a **task**'s tests are written against, agreed at **plan** time. They are carried verbatim into **dispatches** and **tickets**.
 _Avoid_: contract, interface spec
 
 **plan coordinates**:
@@ -225,7 +225,7 @@ The record of a **review gate**: each **lens**'s **verdict** per **round**, the 
 _Avoid_: report alone, review notes
 
 **wave gate**:
-The verification command run on main after a **wave**'s **tasks** land, recorded with its exit code.
+The verification command run on main after a **wave**'s **tasks** **land**, recorded with its exit code.
 _Avoid_: gate alone, CI
 
 **findings triage**:
@@ -259,7 +259,7 @@ A **roadmap**'s append-only list of initiative decisions with dates; a supersede
 _Avoid_: changelog, the ADRs
 
 **stamp**:
-A line in a **plan**'s Destination tying it to its **tracker** surface: a Roadmap **stamp** names the **roadmap** and its **items**, a Ticket **stamp** the **plan stem** and **task** id.
+A line in a **plan**'s Destination tying it to its **tracker** surface: a **Roadmap** **stamp** names the **roadmap** and its **items**, a **Ticket** **stamp** the **plan stem** and **task** id.
 _Avoid_: reference, link, tag
 
 ### Tracker
@@ -269,7 +269,7 @@ The **host repository**'s issue tracker as torus uses it, on GitHub or local mar
 _Avoid_: the board, the backlog
 
 **host repository**:
-The repository whose **tracker** torus publishes to and whose conventions its **sessions** follow.
+The repository whose **tracker** torus **publishes** to and whose conventions its **sessions** follow.
 _Avoid_: the project (when it means the repository), the target
 
 **spec**:
@@ -285,11 +285,11 @@ A **ticket** projected from one **item** of a **roadmap**, whose resolution is a
 _Avoid_: spike, decision task
 
 **label**:
-A **tracker** label from torus's vocabulary, in groups: kind (what a torus-created issue is), execution (how a ticket stands), state (where an issue sits in triage), category (what sort of work it is), and decision (which kind of decision it is). The **host repository** may rename each role.
+A **tracker** label from torus's vocabulary, in groups: kind (what a torus-created issue is), execution (how a **ticket** stands), state (where an issue sits in triage), category (what sort of work it is), and decision (which kind of decision it is). The **host repository** may rename each role.
 _Avoid_: tag, badge
 
 **kind label**:
-The **label** saying what a torus-created plan issue is: a **spec** or a **ticket**. A **decision ticket** wears the decision group's labels instead.
+The **label** saying what a torus-created **plan** issue is: a **spec** or a **ticket**. A **decision ticket** wears the decision group's **labels** instead.
 _Avoid_: type, category
 
 **state label**:
