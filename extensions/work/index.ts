@@ -3,7 +3,8 @@
  *
  * Binds an active torus-plan plan file to the session so execution survives
  * compaction and restarts: progress is parsed live from the plan's column-zero
- * checkboxes (the plan stays the single source of truth), a per-session cache
+ * checkboxes (the plan stays the single source of truth). Decision record:
+ * docs/adr/0007-keep-the-plan-file-the-source-of-truth.md. A per-session cache
  * holds the binding between mutations, an append-only JSONL ledger records
  * evidence, and an active-work context block is injected into every turn until
  * work_complete succeeds.

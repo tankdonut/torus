@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # torus developer bootstrap. Subcommand-based; grow it as needed.
-# Run npmrc yourself — the cc-safety-net guard blocks agents from touching
-# the .npmrc basename, by design.
+# Run npmrc yourself: a human creates .npmrc.
+# Decision record: docs/adr/0006-keep-npmrc-out-of-agent-reach.md
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -84,8 +84,8 @@ case "$cmd" in
 		# .npmrc). "null" is not a valid min-release-age duration — npm leaves
 		# the cooldown active — so 0 disables it explicitly. legacy-peer-deps
 		# matches how the repo installs while pi-lsp-client declares wildcard
-		# peers on host-bundled packages. Dev-only: this .npmrc configures
-		# development installs and never ships in the binary's payload.
+		# peers on host-bundled packages. Decision record:
+		# docs/adr/0006-keep-npmrc-out-of-agent-reach.md
 		printf 'before=null\nmin-release-age=0\nlegacy-peer-deps=true\n' > .npmrc
 		echo "created .npmrc:"
 		cat .npmrc
