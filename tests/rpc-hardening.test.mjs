@@ -52,3 +52,11 @@ test("steerable is false once the child exited on its own", async () => {
 	await child.exited;
 	assert.equal(child.steerable, false);
 });
+
+test("a send after the child exited rejects at once instead of sitting out the response timeout", async () => {
+	const child = new RpcChild(process.execPath, ["-e", "process.exit(0)"], process.cwd(), {});
+	await child.exited;
+	const started = Date.now();
+	await assert.rejects(child.prompt("late"), /rpc child closed before responding/);
+	assert.ok(Date.now() - started < 1000, `the rejection took ${Date.now() - started}ms`);
+});

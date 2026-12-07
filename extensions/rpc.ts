@@ -125,6 +125,13 @@ export class RpcChild {
 	send(command: Record<string, unknown>): Promise<Record<string, unknown>> {
 		const id = `torus-${this.nextId++}`;
 		return new Promise((resolve, reject) => {
+			// A child that already exited can neither answer nor close again, and
+			// its destroyed stdin takes the write without an error: refuse here,
+			// or the caller sits out the whole response timeout.
+			if (this.proc.exitCode !== null || this.proc.signalCode !== null) {
+				reject(new Error("rpc child closed before responding"));
+				return;
+			}
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
 				reject(new Error(`rpc timeout awaiting ${String(command["type"])} response`));
