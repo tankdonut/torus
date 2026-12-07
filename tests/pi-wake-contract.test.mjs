@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 
 // Pins the wake-up contract torus relies on against the pinned pi engine:
 // a followUp user message on an idle session must start a turn, a triggerTurn
@@ -53,6 +53,24 @@ const server = http.createServer((req, res) => {
 let session;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function until(what, predicate, timeoutMs = 10_000) {
+	const deadline = Date.now() + timeoutMs;
+	while (!predicate()) {
+		if (Date.now() > deadline) assert.fail(`${what} never happened within ${timeoutMs}ms`);
+		await sleep(10);
+	}
+}
+
+/** Let the turn that just began finish, then hold still long enough for a wrong extra turn to have begun. */
+async function settledThenQuiet(quietMs = 300) {
+	await until("the turn to settle", () => session.isStreaming === false);
+	await sleep(quietMs);
+}
+
+beforeEach(async () => {
+	await until("the session to go idle", () => session.isStreaming === false);
+});
+
 before(async () => {
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	writeFileSync(
@@ -100,12 +118,10 @@ after(() => {
 
 test("idle session: a followUp user message starts a turn", async () => {
 	await session.prompt("turn one");
-	await sleep(300);
-	assert.equal(session.isStreaming, false);
+	await until("the first turn to settle", () => session.isStreaming === false);
 	const before = bodies.length;
 	void session.sendUserMessage("[torus] wake", { deliverAs: "followUp" });
-	await sleep(1500);
-	assert.ok(bodies.length > before, "expected a new model request for the queued follow-up");
+	await until("a new model request for the queued follow-up", () => bodies.length > before);
 });
 
 test("idle session: a triggerTurn custom marker starts a turn and reaches the model", async () => {
@@ -119,8 +135,7 @@ test("idle session: a triggerTurn custom marker starts a turn and reaches the mo
 		},
 		{ triggerTurn: true, deliverAs: "followUp" },
 	);
-	await sleep(1500);
-	assert.ok(bodies.length > before, "expected a new model request for the wake marker");
+	await until("a new model request for the wake marker", () => bodies.length > before);
 	assert.ok(
 		bodies.slice(before).some((body) => body.includes("WAKE-MARKER-PAYLOAD")),
 		"wake marker text must reach the model context",
@@ -128,18 +143,13 @@ test("idle session: a triggerTurn custom marker starts a turn and reaches the mo
 });
 
 test("streaming session: a queued followUp drains once the run settles", async () => {
-	delayMs = 800;
+	delayMs = 500;
 	const before = bodies.length;
 	const run = session.prompt("slow turn");
-	await sleep(300);
-	assert.equal(session.isStreaming, true);
+	await until("the slow turn to start streaming", () => session.isStreaming === true);
 	void session.sendUserMessage("[torus] queued while streaming", { deliverAs: "followUp" });
 	await run;
-	await sleep(1500);
-	assert.ok(
-		bodies.length - before >= 2,
-		`queued follow-up must drain into its own turn (delta ${bodies.length - before})`,
-	);
+	await until("the queued follow-up to drain into its own turn", () => bodies.length - before >= 2);
 	delayMs = 0;
 });
 
@@ -157,9 +167,10 @@ test("wake gate: entries queued mid-run settle into exactly ONE model request", 
 		session.sendCustomMessage(message, options);
 	});
 
-	delayMs = 800;
+	delayMs = 500;
+	const startCount = bodies.length;
 	const run = session.prompt("slow gate turn");
-	await sleep(300);
+	await until("the slow gate turn to reach the model", () => bodies.length > startCount);
 	assert.equal(session.isStreaming, true);
 
 	gate.wakeGateAgentStart();
@@ -179,12 +190,16 @@ test("wake gate: entries queued mid-run settle into exactly ONE model request", 
 		text: "GATE-ENTRY-THREE: monitor ci failed",
 		details: { name: "ci" },
 	});
-	await sleep(300);
-	assert.equal(bodies.length, before, "nothing may reach the model while the run is active");
+	while (session.isStreaming) {
+		assert.equal(bodies.length, before, "nothing may reach the model while the run is active");
+		await sleep(10);
+	}
+	assert.equal(bodies.length, before, "nothing reached the model while the run was active");
 
 	await run;
 	gate.wakeGateAgentSettled();
-	await sleep(1500);
+	await until("the held backlog to drain", () => bodies.length - before >= 1);
+	await settledThenQuiet();
 	assert.equal(
 		bodies.length - before,
 		1,
@@ -213,7 +228,8 @@ test("wake gate: a single entry on an idle session flushes as one marker, one tu
 		text: "GATE-IDLE-ONLY: @builder is idle",
 		details: { team: "t" },
 	});
-	await sleep(1500);
+	await until("the idle queue to flush", () => bodies.length - before >= 1);
+	await settledThenQuiet();
 	assert.equal(bodies.length - before, 1, "idle queue flushes immediately as exactly one request");
 	assert.ok(
 		bodies.slice(before).some((body) => body.includes("GATE-IDLE-ONLY")),
