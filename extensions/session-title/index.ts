@@ -303,6 +303,13 @@ async function generateTitle(ctx: ExtensionContext, request: TitleRequest): Prom
 		let failureText: string | undefined;
 		const abortController = new AbortController();
 		let idleTimer: ReturnType<typeof setTimeout> | undefined;
+		// An event the iterator delivers after result() settled must not re-arm
+		// the cap: the attempt is over and nothing would clear that timer.
+		let armed = true;
+		const disarm = () => {
+			armed = false;
+			clearTimeout(idleTimer);
+		};
 		try {
 			// stream() instead of complete(): the event stream is AsyncIterable,
 			// so each arriving event proves the model is alive and resets the
@@ -326,6 +333,7 @@ async function generateTitle(ctx: ExtensionContext, request: TitleRequest): Prom
 				},
 			);
 			const bump = () => {
+				if (!armed) return;
 				clearTimeout(idleTimer);
 				idleTimer = setTimeout(() => abortController.abort(), TITLE_IDLE_TIMEOUT_MS);
 			};
@@ -336,7 +344,7 @@ async function generateTitle(ctx: ExtensionContext, request: TitleRequest): Prom
 				for await (const _event of stream) bump();
 			})().catch(() => {});
 			const response = await stream.result();
-			clearTimeout(idleTimer);
+			disarm();
 			if (response.stopReason === "error" || response.stopReason === "aborted") {
 				failureText = response.errorMessage;
 			} else {
@@ -345,7 +353,7 @@ async function generateTitle(ctx: ExtensionContext, request: TitleRequest): Prom
 				continue;
 			}
 		} catch (error) {
-			clearTimeout(idleTimer);
+			disarm();
 			failureText = error instanceof Error ? error.message : String(error);
 		}
 		// Durable failures sit the model out in the shared cooldown so every

@@ -542,3 +542,45 @@ test("a trickling stream outlives the idle cap; a silent one is aborted and mark
 		setTitleIdleTimeoutForTesting(15_000);
 	}
 });
+
+test("a stream still trickling after the title landed re-arms no idle timer", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	setTitleIdleTimeoutForTesting(50);
+	try {
+		const pi = fakePi();
+		registerSessionTitle(pi);
+		const ctx = fakeCtx([msgEntry(USER("fix bug")), msgEntry(ASSISTANT("fixed"))]);
+		let signal;
+		let drained = false;
+		ctx.modelRegistry.stream = (_model, _context, options) => {
+			signal = options.signal;
+			return {
+				async *[Symbol.asyncIterator]() {
+					for (let i = 0; i < 5; i++) {
+						await new Promise((r) => setTimeout(r, 30));
+						yield { type: "message_start" };
+					}
+					drained = true;
+				},
+				result: async () => ASSISTANT("Early title"),
+			};
+		};
+		const settle = () => new Promise((resolve) => setImmediate(resolve));
+		await pi.commands.rename.handler("", ctx);
+		assert.equal(pi.state.name, "Early title");
+		for (let i = 0; i < 5; i += 1) {
+			t.mock.timers.tick(30);
+			await settle();
+		}
+		assert.ok(drained, "every late event was consumed");
+		t.mock.timers.tick(50);
+		await settle();
+		assert.equal(
+			signal?.aborted,
+			false,
+			"a late event re-arms nothing: the idle cap never aborts a landed title",
+		);
+	} finally {
+		setTitleIdleTimeoutForTesting(15_000);
+	}
+});
