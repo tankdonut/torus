@@ -722,11 +722,11 @@ test("updateTasksFile throws a bounded error when the lock can never be created"
 	try {
 		const began = Date.now();
 		await assert.rejects(
-			runtime.updateTasksFile(teamId, () => {}),
+			runtime.updateTasksFile(teamId, () => {}, { staleLockMs: 200 }),
 			/tasklist lock not acquirable at .* after \d+ms — check the team directory exists and is writable/,
 		);
 		const elapsed = Date.now() - began;
-		assert.ok(elapsed < 15_000, `lock bound must be seconds, took ${elapsed}ms`);
+		assert.ok(elapsed < 2_000, `lock bound must be seconds, took ${elapsed}ms`);
 	} finally {
 		rmSync(impostor, { force: true });
 	}

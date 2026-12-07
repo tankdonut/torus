@@ -500,10 +500,13 @@ export async function updateTasksFile(
 	teamId: string,
 	// biome-ignore lint/suspicious/noConfusingVoidType: mutator returns a replacement or mutates in place
 	mutate: (file: TasksFile) => TasksFile | void,
+	/** `staleLockMs` bounds the wait for a lock nobody releases and ages out a dead holder's lock: 5000 by default, and tests shrink it. */
+	options: { staleLockMs?: number } = {},
 ): Promise<TasksFile> {
 	const lockDir = `${tasksFile(teamId)}.lock`;
+	const staleLockMs = options.staleLockMs ?? STALE_LOCK_MS;
 	const start = Date.now();
-	const deadline = start + STALE_LOCK_MS;
+	const deadline = start + staleLockMs;
 	let tail = 0;
 	for (;;) {
 		try {
@@ -512,7 +515,7 @@ export async function updateTasksFile(
 		} catch {
 			try {
 				const stat = statSync(lockDir);
-				if (Date.now() - stat.mtimeMs > STALE_LOCK_MS)
+				if (Date.now() - stat.mtimeMs > staleLockMs)
 					rmSync(lockDir, { recursive: true, force: true });
 			} catch {
 				// lock vanished between stat and now — retry immediately
@@ -613,12 +616,15 @@ export function spawnMember(
 		/** Last child text snapshot; feeds the delegation-registry turn log. */
 		text: string;
 	}) => void,
+	/** `pollMs` paces the mailbox and outbox polls: two seconds by default, and tests shrink it to run the cadence in real time. */
+	options?: { pollMs?: number },
 ): MemberHandle {
 	const mailboxDir = memberMailbox(teamId, spec.name);
 	const inboxFile = path.join(mailboxDir, "inbox.md");
 	const outboxFile = path.join(mailboxDir, "outbox.md");
 	const logFile = path.join(teamDir(teamId), `${spec.name}.log`);
 	mkdirSync(teamDir(teamId), { recursive: true });
+	const pollMs = options?.pollMs ?? POLL_MS;
 
 	const root = repoRoot();
 	const modelCandidates = memberModelCandidates(spec);
@@ -770,9 +776,9 @@ export function spawnMember(
 		const exitedSignal = child.exited.then(() => "exited" as const);
 		// One timer per invocation: the settle/exit signals are built once, and
 		// each poll cycle re-arms this single timer instead of allocating a fresh
-		// Timeout per wake. Every race still gets a full POLL_MS window.
+		// Timeout per wake. Every race still gets a full poll window.
 		let firePoll: (value: null) => void = () => {};
-		const pollTimer = setTimeout(() => firePoll(null), POLL_MS);
+		const pollTimer = setTimeout(() => firePoll(null), pollMs);
 		try {
 			for (;;) {
 				const start = Date.now();
@@ -960,7 +966,7 @@ export function spawnMember(
 					continue;
 				}
 				emitState("idle");
-				await sleep(POLL_MS);
+				await sleep(pollMs);
 				drainOutbox();
 			}
 		} catch (error) {

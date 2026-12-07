@@ -24,6 +24,8 @@ process.env["TORUS_TMUX"] = "0";
 const runtime = await import("../extensions/team/team-runtime.ts");
 
 const STAMP = "[2026-10-29T00:00:00.000Z]";
+// A short mailbox poll lets each cadence wait (receipt, shrink, the quiet window after) play out in real time.
+const POLL_MS = 50;
 
 // Minimal RPC-mode engine double: answers every command, settles after each
 // prompt, and records received prompt texts so tests can assert exactly what
@@ -110,6 +112,8 @@ function spawnProbe(teamId) {
 		"test objective",
 		() => {},
 		() => {},
+		undefined,
+		{ pollMs: POLL_MS },
 	);
 	if (previousBin === undefined) delete process.env["TORUS_ENGINE_BIN"];
 	else process.env["TORUS_ENGINE_BIN"] = previousBin;
@@ -247,7 +251,7 @@ test("a mid-run inbox shrink warns exactly once and re-delivers nothing", async 
 		await waitFor("the shrink warning", () =>
 			readOrEmpty(logFile).includes(`inbox shrank unexpectedly: skipped ${second.length} bytes`),
 		);
-		await sleep(2600);
+		await sleep(POLL_MS * 5);
 		let log = readFileSync(logFile, "utf8");
 		assert.equal(
 			countMatches(log, /inbox shrank unexpectedly/g),
@@ -271,7 +275,7 @@ test("a mid-run inbox shrink warns exactly once and re-delivers nothing", async 
 		await waitFor("the second shrink warning", () =>
 			readOrEmpty(logFile).includes(`skipped ${first.length + third.length} bytes`),
 		);
-		await sleep(2600);
+		await sleep(POLL_MS * 5);
 		log = readFileSync(logFile, "utf8");
 		assert.equal(
 			countMatches(log, /inbox shrank unexpectedly/g),
