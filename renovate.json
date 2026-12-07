@@ -23,6 +23,13 @@
       "commitMessagePrefix": "chore(deps): "
     },
     {
+      "description": "The Node.js pin and the container base image move in one PR: the container test requires the Dockerfile FROM tag to equal the .tool-versions pin, so two separate PRs leave main red between them. Renovate resolves the base image digest from its own registry lookup, the only source that reproduces the pinned identity.",
+      "groupName": "Node.js and container base image",
+      "groupSlug": "nodejs",
+      "matchDatasources": ["node-version", "docker"],
+      "matchPackageNames": ["node", "mirror.gcr.io/library/node", "docker.io/library/node"]
+    },
+    {
       "matchPackageNames": [
         "@earendil-works/pi-ai",
         "@earendil-works/pi-coding-agent",
