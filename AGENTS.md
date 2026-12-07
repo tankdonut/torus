@@ -47,6 +47,7 @@
 |------|------|
 | Install, env config, extension composition, personas | `README.md` |
 | Releases, versioning, bump rules, changelog semantics | `docs/release-workflow.md` |
+| Project vocabulary, and the reasons behind its hard-to-reverse decisions | `GLOSSARY.md`, `docs/adr/` |
 
 ## Conventions
 

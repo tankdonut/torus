@@ -16,7 +16,7 @@ Generated files are exempt where the machine owns the bytes: `CHANGELOG.md` (rel
 ## Terminology
 
 - One concept, one name. Once you've named a component, do not rename it mid-document; renaming a term halfway through breaks the reader the way renaming a variable breaks the compiler. Introduce a short form once ("the catalog") and stick to it.
-- Define unfamiliar terms at first use: link to an existing explanation if one exists, define inline if this page is introducing the term, collect many new definitions into a glossary.
+- Define unfamiliar terms at first use: link to an existing explanation if one exists, define inline if this page is introducing the term, collect many new definitions into a glossary. The repository's own vocabulary is [GLOSSARY.md](../GLOSSARY.md): link to it instead of redefining a repository term.
 - Spell out an acronym on first use, with the acronym in parentheses. Only do this for acronyms that are much shorter and appear many times; never cycle between the full term and the acronym.
 - Replace ambiguous pronouns (it, they, this, that) with the noun, or put a noun directly after "this"/"that". If the referent is more than a handful of words away, repeat the noun.
 

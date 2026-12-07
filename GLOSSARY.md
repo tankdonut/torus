@@ -1,0 +1,343 @@
+# torus
+
+torus is a multi-agent coding harness on a pinned engine, and this glossary holds the words its repository uses for the product and for the way it plans, reviews, and executes work. It exists so that plans, skills, and docs mean one thing by each word.
+
+## Language
+
+### What torus is
+
+**torus**:
+This project: a multi-agent coding **harness** built on a pinned, unmodified **engine**.
+_Avoid_: the agent, the assistant, the npm package of the same name
+
+**harness**:
+The layer around the **engine** that owns the **roster**, **delegation**, the terminal interface, and **memory**; torus is one. The Harness of the kagent integration is another system's object and keeps that qualifier.
+_Avoid_: framework, bare Harness for the kagent resource
+
+**engine**:
+The pi coding agent as torus pins it: the dependency that runs every **session**, replaced only by moving the **engine pin**.
+_Avoid_: runtime, binary, the language runtime
+
+**engine pin**:
+The exact **engine** version the repository manifest locks; every **launcher** build and image ships it, and only a release moves it.
+_Avoid_: the engine version, the dependency
+
+**launcher**:
+The torus program itself: it finds or extracts the **payload**, then spawns the **engine**. A released build of it is the binary.
+_Avoid_: the CLI, the binary (as a name for the engine)
+
+**payload**:
+What a **launcher** build or image carries and extracts into the **runtime**. It is the **extensions**, **agent** files, and **skills** with their installed dependencies.
+_Avoid_: bundle, extension pack, the repo
+
+**runtime**:
+The directory under the **torus home** that holds the extracted **payload** and its dependency tree.
+_Avoid_: the language runtime, the engine
+
+**torus home**:
+The user-level directory torus keeps the **runtime**, user configuration, **memory**, and run records in.
+_Avoid_: the torus directory, the config dir
+
+**extension**:
+A module that adds **tools**, hooks, or commands to the **engine**. torus's own load only after they are added to the repository manifest's extension list.
+_Avoid_: plugin, add-on
+
+**extension pack**:
+The complete set of torus **extensions**, loadable into a stock **engine** as one package.
+_Avoid_: the payload, the extension set
+
+**skill**:
+A directory following the Agent Skills standard whose instructions teach one procedure. Agents load it when a **task** matches its description.
+_Avoid_: prompt, command, macro
+
+**discovered skill**:
+A **skill** the **engine** finds in a user or project skill directory, as opposed to one torus ships.
+_Avoid_: imported skill, external skill, host-project skill
+
+**tool**:
+A named capability an **extension** registers with the **engine** so the model can call it.
+_Avoid_: command, utility, program
+
+**memory**:
+Notes a **session** writes for later **sessions**, kept outside the transcript and injected when they bear on the work.
+_Avoid_: notes, cache, the transcript
+
+**permission mode**:
+How a **session** decides whether a **tool** call needs approval: the default prompt, automode, or bypass.
+_Avoid_: mode alone (a persona, keyword, or executor mode is something else)
+
+### Sessions and delegation
+
+**session**:
+One **engine** conversation with its own transcript and state; a **lead** or a **delegated child**.
+_Avoid_: conversation, context, chat
+
+**state directory**:
+The per-project root where **sessions** keep plans, **work ledgers**, todo lists, and logs.
+_Avoid_: bare state (a tracker's **state label** or a runtime status is something else)
+
+**lead**:
+The **session** that owns work: it delegates, verifies, lands, and reports. As a **plan**'s **executor** it names the **session** itself.
+_Avoid_: orchestrator, main agent
+
+**delegated child**:
+The **session** a **delegation** spawns: an **engine** process with its own transcript that runs one **task** on a roster **agent**. It loads the **extensions** children load and cannot call the tools that create worktrees.
+_Avoid_: child session, subagent, sub-session
+
+**roster**:
+The set of **agent** definitions torus parses from its agent files: the specialists a **session** can delegate to.
+_Avoid_: the team, the agents list
+
+**persona**:
+The identity a **session** wears: one per **agent** file, carried into every prompt it sends.
+_Avoid_: role, character
+
+**agent**:
+One **roster** definition: a **persona**, plus the **model chain** a **delegation** runs it on as a **delegated child**. Not another system's resource of the same name.
+_Avoid_: bot, assistant, the model
+
+**delegation**:
+One run of an **agent** on a **dispatch**, as a **delegated child** with its own transcript.
+_Avoid_: subtask, call
+
+**dispatch**:
+The self-contained **task** text a **delegation** carries, written for an **agent** that sees nothing else. It holds the goal, the files, the constraints, the acceptance, and the QA.
+_Avoid_: prompt, instruction, brief
+
+**fanout**:
+**Delegations** started in parallel, one per independent **task** or **lens**.
+_Avoid_: parallel chain, batch
+
+**pipeline**:
+**Delegations** run in sequence, each receiving the previous step's output.
+_Avoid_: chain (reserved for model chains)
+
+**model chain**:
+The ordered **model tiers** a **delegation** tries, falling to the next when one fails.
+_Avoid_: chain alone, pipeline, fallback list
+
+**model tier**:
+A named level a **model chain** or **delegation** can start at: primary or fast.
+_Avoid_: tier alone (bench difficulty tiers are not models), level
+
+**team**:
+A persistent group of **sessions** with mailboxes and one shared task list that survives restarts.
+_Avoid_: swarm, fleet, the roster
+
+**handle**:
+The short at-prefixed name shown for a live **delegation** or **team** member, typed to steer it.
+_Avoid_: alias, tag, label
+
+**wake marker**:
+The message a finished **delegation** or background task sends to wake the **session** that waited for it.
+_Avoid_: callback, notification
+
+### Plans and work
+
+**plan**:
+The decision-complete work plan file an **executor** runs unaided: the source of truth for its **tasks** and their state.
+_Avoid_: blueprint, proposal, spec
+
+**plan stem**:
+A **plan** file's name without its extension: the key the **tracker**, the **work ledger**, and the **gate report** share.
+_Avoid_: slug, plan id
+
+**task**:
+One checkbox row of a **plan**: an implementation with its test, sized for one worker in one run. Once published it is one **ticket**.
+_Avoid_: step, story, issue, ticket, item
+
+**wave**:
+An ordered group of **tasks** that lands and verifies together, before the next **wave** starts.
+_Avoid_: phase, stage, milestone
+
+**final verification wave**:
+The last **wave** of every **plan**: plan-compliance review, stopping-condition QA, and ideal-state fidelity. Its **tasks** are never published as **tickets**.
+_Avoid_: QA phase, sign-off
+
+**executor**:
+Who runs a **task**: the **lead**, a **builder**, or a **fanout** of **builders**.
+_Avoid_: assignee, owner, worker
+
+**builder**:
+A **roster** **agent** that implements one self-contained **task** in its own worktree and commits there.
+_Avoid_: worker, implementer, subagent
+
+**IS row**:
+A line of a **plan**'s ideal-state table naming one property of the done state for one kind of user.
+_Avoid_: requirement, acceptance criterion
+
+**GAP row**:
+A line of a **plan**'s table naming one difference between today and the ideal state. Every **task** closes at least one.
+_Avoid_: gap (a **task** closed incomplete), problem
+
+**owner-decision**:
+A **plan** question only the repository's owner can settle: irreversible, public-surface, dependency, schema, budget, scale, or audience choices.
+_Avoid_: decision alone, open question
+
+**Seams**:
+The interfaces a **task**'s tests are written against, agreed at plan time. They are carried verbatim into **dispatches** and **tickets**.
+_Avoid_: contract, interface spec
+
+**plan coordinates**:
+The **wave** and **task** numbers, **plan stem**, **IS row** and **GAP row** references, and **work ledger** paths that coordination needs. They stay out of commits, comments, and branch names.
+_Avoid_: metadata, plan info
+
+**work ledger**:
+The append-only record of typed evidence rows for one **plan**. Its rows cover each done **task**, **verdict**, blocker, **wave gate**, note, convergence, and completion.
+_Avoid_: journal, log, bare ledger
+
+**land**:
+To merge a verified **task**'s branch into main as one commit.
+_Avoid_: deploy, release, push
+
+### Review
+
+**lens**:
+One independent review pass over a change-set or a **plan**, returning a **verdict**. A fresh **agent** runs it against one checklist.
+_Avoid_: reviewer and critic (the agents), check
+
+**verdict**:
+A **lens**'s result: OKAY or REJECT with numbered **findings**.
+_Avoid_: result, judgment; not a bench label
+
+**finding**:
+One numbered **lens** observation with a severity (Blocker, Major, or Nit), a location, a fix, and a stable ID.
+_Avoid_: issue, comment, remark
+
+**round**:
+One **dispatch** of every **lens** over one version of the target. A **round** is clean when every **lens** ran and no Blocker or Major is unsettled.
+_Avoid_: pass, iteration
+
+**cap**:
+The hard limit on review **rounds**; what remains after it is named accepted trade-offs.
+_Avoid_: budget, limit
+
+**converge**:
+To pass a **review gate** with two consecutive clean **rounds**.
+_Avoid_: pass, close
+
+**review gate**:
+The pass of fresh **lenses** over a saved **plan** before approval, ending in a **gate report**.
+_Avoid_: gate alone, peer review
+
+**gate report**:
+The record of a **review gate**: each **lens**'s **verdict** per **round**, the dispositions, the trade-offs, and GATE PASS or GATE BLOCKED.
+_Avoid_: report alone, review notes
+
+**wave gate**:
+The verification command run on main after a **wave**'s **tasks** land, recorded with its exit code.
+_Avoid_: gate alone, CI
+
+**findings triage**:
+The author **session**'s answer to each **finding**: FIX, CONTEST, ESCALATE, or DECLINE.
+_Avoid_: triage alone, resolution
+
+**issue triage**:
+Sorting a raw issue or external pull request into one **state label** and one category **label**.
+_Avoid_: triage alone, grooming
+
+**grilling**:
+An interview that fleshes out a request by asking the maintainer one **round** of questions at a time. The interviewer never answers their own questions.
+_Avoid_: interrogation, Q&A
+
+### Roadmap
+
+**roadmap**:
+The file holding one initiative's **items**, **lanes**, and **decision log**. It lives in the **state directory**, never in a repository.
+_Avoid_: plan of record, project plan
+
+**item**:
+One row of a **roadmap**: an outcome sized as one **plan** run.
+_Avoid_: task, epic, feature
+
+**lane**:
+One of a **roadmap**'s sequencing rows, Now, Next, or Later; every open **item** sits in exactly one.
+_Avoid_: stage, column, phase
+
+**decision log**:
+A **roadmap**'s append-only list of initiative decisions with dates; a superseded decision gets a new row, never an edit.
+_Avoid_: changelog, the ADRs
+
+**stamp**:
+A line in a **plan**'s Destination tying it to its **tracker** surface: a Roadmap **stamp** names the **roadmap** and its **items**, a Ticket **stamp** the **plan stem** and **task** id.
+_Avoid_: reference, link, tag
+
+### Tracker
+
+**tracker**:
+The **host repository**'s issue tracker as torus uses it, on GitHub or local markdown. It holds a projection of **plans** and **roadmaps** plus a **claim** surface.
+_Avoid_: the board, the backlog
+
+**host repository**:
+The repository whose **tracker** torus publishes to and whose conventions its **sessions** follow.
+_Avoid_: the project (when it means the repository), the target
+
+**spec**:
+The one **tracker** issue that carries a whole **plan**. It holds the **plan**'s title, its **plan stem**, its sections, and the open checklist of its **tasks**.
+_Avoid_: the plan (the file), protocol spec
+
+**ticket**:
+A **tracker** issue torus creates for one **task** of a **plan**, or a **decision ticket** for one **item** of a **roadmap**. Its body carries the **task**'s contract lines and never its file lists.
+_Avoid_: issue, card, story, task
+
+**decision ticket**:
+A **ticket** projected from one **item** of a **roadmap**, whose resolution is a new row of the **roadmap**'s **decision log**. It is never **pickup** work.
+_Avoid_: spike, decision task
+
+**label**:
+A **tracker** label from torus's vocabulary, in groups: kind (what a torus-created issue is), execution (how a ticket stands), state (where an issue sits in triage), category (what sort of work it is), and decision (which kind of decision it is). The **host repository** may rename each role.
+_Avoid_: tag, badge
+
+**kind label**:
+The **label** saying what a torus-created plan issue is: a **spec** or a **ticket**. A **decision ticket** wears the decision group's labels instead.
+_Avoid_: type, category
+
+**state label**:
+The **label** saying where an issue sits in **issue triage**, in the **host repository**'s own names.
+_Avoid_: status
+
+**frontier**:
+The open, unclaimed, unblocked **tickets** of published **plans** and **roadmap** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**.
+_Avoid_: queue, ready list
+
+**claim**:
+Taking a **ticket** by becoming its assignee. No **label** marks it.
+_Avoid_: assign, allocation
+
+**pickup**:
+Taking work from the **tracker** as a **session**'s own. Interactive, the **session** re-plans the claimed **ticket**; unattended, it implements the **ticket** from its body.
+_Avoid_: claim (the act that precedes it), grab
+
+**gap**:
+A **task** closed incomplete after the escalation ladder: its row is ticked with a blocked-by reason and its **ticket** stays open with the gap **label**. It stays off the **frontier**, blocks nothing, and waits for a human to decide what follows.
+_Avoid_: blocked (the superseded label name), deferred, GAP row
+
+**sync**:
+Pushing a **plan**'s checkbox state onto its **tickets**. It closes done **tasks** with a dated Done line and marks **gaps** with their reason.
+_Avoid_: update, publish, close
+
+**publish**:
+Creating or updating a **plan**'s or **roadmap**'s projection on the **tracker**; opted into after approval, never automatic.
+_Avoid_: release, ship, sync, post
+
+**agent brief**:
+The structured comment posted on an issue or pull request when it becomes ready-for-agent. It says what to do, with the evidence behind it.
+_Avoid_: brief alone (a handoff, research, or roadmap brief is something else)
+
+**scope bar**:
+The **host repository**'s statement of what it accepts and rejects; every scope rejection in **issue triage** cites it.
+_Avoid_: policy, charter
+
+**out-of-scope knowledge base**:
+The **host repository**'s directory of records of rejected feature requests, each citing the **scope bar** clause that rejected it.
+_Avoid_: wiki, archive, the KB alone
+
+### Domain docs
+
+**ADR**:
+A one-decision record of a hard-to-reverse, surprising, deliberate choice: the context, the decision, and why. A changed decision gets a new record, never an edit.
+_Avoid_: design doc, RFC, decision log
+
+**three-condition bar**:
+The test an **ADR** must pass: hard to reverse, surprising without context, and the result of a real trade-off.
+_Avoid_: bar alone, criteria
