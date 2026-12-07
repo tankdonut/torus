@@ -48,6 +48,12 @@ export interface TodoState {
 	pending: number;
 }
 
+/** What a write returns: the stored state plus whether the write changed it. */
+export type TodoWriteResult = TodoState & {
+	/** False when the write leaves the stored list as it was: open items equal in order, completed items as a set. */
+	changed: boolean;
+};
+
 interface TodoFile {
 	todos?: TodoItem[];
 	stats?: Partial<Omit<TodoStats, "completedIds">> & { completedIds?: unknown };
@@ -109,17 +115,42 @@ function completedIdsOf(items: TodoItem[]): string[] {
 }
 
 /**
- * Merge a full-list write against the stored list. Matching is by id first,
+ * Whether two stored lists describe the same state: open items equal in order,
+ * completed items equal as a set. Retained completed items are appended in
+ * stored order, so their position carries no state.
+ */
+function sameList(a: readonly TodoItem[], b: readonly TodoItem[]): boolean {
+	const key = (t: TodoItem): string =>
+		JSON.stringify([t.id ?? "?", t.status, t.priority ?? "", t.content]);
+	const same = (x: string[], y: string[]) => x.length === y.length && x.every((v, i) => v === y[i]);
+	const isOpen = (t: TodoItem) => t.status !== "completed";
+	return (
+		same(a.filter(isOpen).map(key), b.filter(isOpen).map(key)) &&
+		same(
+			a
+				.filter((t) => !isOpen(t))
+				.map(key)
+				.sort(),
+			b
+				.filter((t) => !isOpen(t))
+				.map(key)
+				.sort(),
+		)
+	);
+}
+
+/**
+ * Merge a write against the stored list. Matching is by id first,
  * then exact normalized content, then containment similarity, so a paraphrase
  * updates the original item instead of forking a duplicate. Omitted completed
- * items are retained while the list has open items (the model cannot lose
- * finished work by dropping it from a rewrite); once every stored item is
- * completed the list is closed and omitted items are no longer re-attached,
- * so the next write starts a fresh list. Omitted pending items are removed as
- * intentional; status "dropped" removes explicitly; an empty write clears
- * everything.
+ * items are retained while the list has open items (writes carry the open items
+ * only, so finished work survives a rewrite that leaves it out); once every
+ * stored item is completed the list is closed and omitted items are no longer
+ * re-attached, so the next write starts a fresh list. Omitted pending items are
+ * removed as intentional; status "dropped" removes explicitly; an empty write
+ * clears everything.
  */
-export function writeTodos(sessionId: string, incoming: TodoInput[]): TodoState {
+export function writeTodos(sessionId: string, incoming: TodoInput[]): TodoWriteResult {
 	const state = readTodoState(sessionId);
 	let nextId = state.stats.nextId;
 	const clearing = incoming.length === 0;
@@ -199,7 +230,13 @@ export function writeTodos(sessionId: string, incoming: TodoInput[]): TodoState 
 		nextId,
 	};
 	persistTodos(sessionId, merged, stats);
-	return { todos: merged, stats, done, pending: merged.length - done };
+	return {
+		todos: merged,
+		stats,
+		done,
+		pending: merged.length - done,
+		changed: !sameList(prev, merged),
+	};
 }
 
 /** Orphan-only GC: never age-prune. */
@@ -209,43 +246,56 @@ export function pruneTodoOrphans(
 	return pruneOrphanSessionFiles(todoDir(), exists, ORPHAN_MIN_AGE_MS);
 }
 
-function statusIcon(status: TodoItem["status"]): string {
-	return status === "completed" ? "●" : status === "in_progress" ? "◐" : "○";
+/** Sort key for stored ids (`t1`, `t2`, ...): numeric, so `t10` follows `t9`. */
+function idOrder(a: string, b: string): number {
+	return Number(a.slice(1)) - Number(b.slice(1)) || a.localeCompare(b);
 }
 
 /**
- * Data-only todo lines for session titling: items in list order with status
- * icons and no agent instructions — the context block's header would steer
+ * Model-facing list body, shared by the context block and the tool's text result
+ * so a write reads back in the form the next turn shows it: open items in list
+ * order with the status spelled out as the enum the write takes (a bare glyph
+ * has no legend), then the completed items collapsed to their ids.
+ */
+export function todoLines(todos: readonly TodoItem[]): string[] {
+	const lines = todos
+		.filter((t) => t.status !== "completed")
+		.map((t) => `- ${t.status} ${t.id ?? "?"} (${t.priority ?? "medium"}) ${t.content}`);
+	const done = todos
+		.filter((t) => t.status === "completed")
+		.map((t) => t.id ?? "?")
+		.sort(idOrder);
+	if (done.length > 0) lines.push(`completed: ${done.join(", ")}`);
+	return lines;
+}
+
+/**
+ * Data-only todo lines for session titling: items in list order with the status
+ * spelled out and no agent instructions — the context block's header would steer
  * a titler instead of informing it.
  */
 export function todoTitleLines(sessionId: string | null): string[] {
 	if (!sessionId) return [];
-	return readTodoState(sessionId).todos.map(
-		(t) => `- ${statusIcon(t.status)} ${t.id ?? "?"} ${t.content}`,
-	);
+	return readTodoState(sessionId).todos.map((t) => `- ${t.status} ${t.id ?? "?"} ${t.content}`);
 }
+
+const BLOCK_HEADER = [
+	"[torus todos — snapshot of the session's task list, re-sent every turn: a status report, not a",
+	"request. Open items come first in list order (work them top-down, one in_progress at a time);",
+	"completed items collapse to their ids. A write replaces the open items: send only the pending and",
+	"in_progress items with their ids. Completed items are kept across writes, omitted pending items are",
+	'removed, status "dropped" removes one explicitly, and once every item is completed the list closes',
+	"and the next write starts fresh.]",
+].join("\n");
 
 export function todoContextBlock(sessionId: string | null): string {
 	if (!sessionId) return "";
 	const { todos } = readTodoState(sessionId);
 	if (todos.length === 0) return "";
-	const active = todos.filter((t) => t.status !== "completed");
-	const doneItems = todos.filter((t) => t.status === "completed");
-	if (active.length === 0) {
-		return `[torus todos — every item complete (● ${todos.length} of ${todos.length} done): the list is closed and the next torus_todowrite starts a fresh list]`;
+	if (todos.every((t) => t.status === "completed")) {
+		return `[torus todos — every item completed (${todos.length} of ${todos.length}): the list is closed and the next torus_todowrite starts a fresh list]`;
 	}
-	const lines = [...active, ...doneItems].map((t) => {
-		return `- ${statusIcon(t.status)} ${t.id ?? "?"} (${t.priority ?? "medium"}) ${t.content}`;
-	});
-	const header = [
-		"[torus todos — the live task list; work it top-down, keep exactly one in_progress,",
-		"update via torus_todowrite after each change. Re-include every item in each write,",
-		"completed ones too (same id, status completed): completed items omitted from a write are",
-		"kept while open items remain, pending ones omitted are removed; mark an item status",
-		'"dropped" to remove it explicitly; once every item is completed the list closes and',
-		"the next write starts a fresh list]",
-	].join("\n");
-	return `${header}\n${lines.join("\n")}`;
+	return `${BLOCK_HEADER}\n${todoLines(todos).join("\n")}`;
 }
 
 function currentSession(ctx?: ExtensionContext): string | null {
@@ -266,7 +316,7 @@ const todoWriteTool = defineTool({
 	name: "torus_todowrite",
 	label: "Torus TodoWrite",
 	description:
-		'Update the session todo list (full list every call). Items match prior ones by id, then by content, so paraphrases update instead of duplicating. Completed items omitted from the write are kept while the list has open items; pending items omitted are removed; status "dropped" removes an item explicitly. Always re-include completed items (same id, status "completed") while work continues; once every item is completed the list closes and the next write starts fresh (re-including a completed item by id still carries it across). An empty list clears everything immediately.',
+		'Replace the open items of the session todo list: send the pending and in_progress items with their ids. Completed items are kept while the list has open items, so leave them out; items match prior ones by id, then content, so paraphrases update instead of duplicating. Omitted pending items are removed; status "dropped" removes one explicitly; an empty list clears everything. Once every item is completed the list closes and the next write starts fresh (re-including one by id carries it across). The result reads "no change" when the write leaves the list as it was.',
 	parameters: Type.Object({
 		todos: Type.Array(
 			Type.Object({
@@ -328,8 +378,10 @@ const todoWriteTool = defineTool({
 					type: "text",
 					text:
 						state.todos.length === 0
-							? `cleared · ${state.stats.completedIds.length}/${state.stats.tracked} done all-time`
-							: `${state.pending} pending · ${state.done}/${state.todos.length} done`,
+							? `cleared · ${state.stats.completedIds.length}/${state.stats.tracked} completed all-time`
+							: state.changed
+								? `${state.pending} pending · ${state.done}/${state.todos.length} completed\n${todoLines(state.todos).join("\n")}`
+								: `no change · ${state.pending} pending · ${state.done}/${state.todos.length} completed`,
 				},
 			],
 			details: { state },

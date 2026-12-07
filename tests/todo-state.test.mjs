@@ -316,7 +316,14 @@ test("the tool block and result text count the current list, not every list in t
 			undefined,
 			ctx,
 		);
-		assert.equal(result.content[0].text, "2 pending · 0/2 done");
+		assert.equal(
+			result.content[0].text,
+			[
+				"2 pending · 0/2 completed",
+				"- in_progress t3 (medium) new one",
+				"- pending t4 (medium) new two",
+			].join("\n"),
+		);
 		const rendered = tool
 			.renderResult(result, { expanded: true, isPartial: false }, theme, { isError: false })
 			.render(200)
@@ -327,27 +334,33 @@ test("the tool block and result text count the current list, not every list in t
 	}
 });
 
-test("title lines: data-only items with status icons, empty when untracked", () => {
+test("title lines: data-only items with their status spelled out, empty when untracked", () => {
 	todo.writeTodos("sess-title", [
 		{ content: "first task", status: "completed", priority: "high" },
 		{ content: "second task", status: "in_progress", priority: "medium" },
 	]);
-	assert.deepEqual(todo.todoTitleLines("sess-title"), ["- ● t1 first task", "- ◐ t2 second task"]);
+	assert.deepEqual(todo.todoTitleLines("sess-title"), [
+		"- completed t1 first task",
+		"- in_progress t2 second task",
+	]);
 	assert.deepEqual(todo.todoTitleLines(null), []);
 	assert.deepEqual(todo.todoTitleLines("no-such-session"), []);
 });
 
-test("context block shows completed items with their ids", () => {
+test("context block spells out open statuses and collapses completed items to their ids", () => {
 	try {
 		todo.writeTodos("sess-block", [
 			{ content: "shipped feature", status: "completed" },
 			{ content: "polish docs", status: "in_progress" },
 		]);
 		const block = todo.todoContextBlock("sess-block");
-		assert.ok(block.includes("◐ t2 (medium) polish docs"));
-		assert.ok(block.includes("● t1 (medium) shipped feature"));
-		assert.ok(block.includes("completed items omitted from a write are"));
-		assert.ok(block.indexOf("polish docs") < block.indexOf("shipped feature"));
+		assert.ok(block.startsWith("[torus todos — snapshot of the session's task list"));
+		assert.ok(block.includes("re-sent every turn: a status report, not a"));
+		assert.ok(block.includes("send only the pending and"));
+		assert.ok(block.includes("\n- in_progress t2 (medium) polish docs"));
+		assert.ok(block.endsWith("\ncompleted: t1"));
+		assert.equal(block.includes("shipped feature"), false, "completed content collapses to the id");
+		assert.equal(/[●◐○]/.test(block), false, "no unlabeled status glyph reaches the model");
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -361,10 +374,72 @@ test("context block collapses to one closed line when every item is completed", 
 		]);
 		const block = todo.todoContextBlock("sess-block-closed");
 		assert.ok(block.startsWith("[torus todos"));
-		assert.ok(block.includes("● 2 of 2 done"));
-		assert.ok(block.includes("closed"));
+		assert.ok(block.includes("every item completed (2 of 2)"));
+		assert.equal(/[●◐○]/.test(block), false, "no unlabeled status glyph reaches the model");
 		assert.ok(!block.includes("first done"));
 		assert.ok(!block.includes("second done"));
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("todoLines sorts completed ids numerically, so t10 follows t9", () => {
+	const items = [1, 2, 10, 9].map((n) => ({
+		id: `t${n}`,
+		content: `item ${n}`,
+		status: "completed",
+	}));
+	assert.deepEqual(todo.todoLines(items), ["completed: t1, t2, t9, t10"]);
+});
+
+test("an identical rewrite reports no change; a real change echoes the list lines", async () => {
+	const tools = [];
+	todo.registerTodo({ registerTool: (t) => tools.push(t), on: () => {} });
+	const tool = tools.find((t) => t.name === "torus_todowrite");
+	const ctx = { sessionManager: { getSessionId: () => "sess-noop" } };
+	const run = (todos) => tool.execute("c", { todos }, undefined, undefined, ctx);
+	try {
+		const first = await run([
+			{ content: "land task 1", status: "completed" },
+			{ content: "verify task 2", status: "in_progress" },
+			{ content: "gate the wave", status: "pending" },
+		]);
+		assert.equal(first.details.state.changed, true);
+		assert.equal(
+			first.content[0].text,
+			[
+				"2 pending · 1/3 completed",
+				"- in_progress t2 (medium) verify task 2",
+				"- pending t3 (medium) gate the wave",
+				"completed: t1",
+			].join("\n"),
+		);
+		// The same open items again with the completed one left out: it is kept, and
+		// though it lands in another stored position nothing changed.
+		const again = await run([
+			{ id: "t2", content: "verify task 2", status: "in_progress" },
+			{ id: "t3", content: "gate the wave", status: "pending" },
+		]);
+		assert.equal(again.content[0].text, "no change · 2 pending · 1/3 completed");
+		assert.equal(again.details.state.changed, false);
+		assert.deepEqual(
+			again.details.state.todos.map((t) => t.id),
+			["t2", "t3", "t1"],
+			"the retained completed item outlives the rewrite",
+		);
+		const moved = await run([
+			{ id: "t2", content: "verify task 2", status: "completed" },
+			{ id: "t3", content: "gate the wave", status: "in_progress" },
+		]);
+		assert.equal(moved.details.state.changed, true);
+		assert.equal(
+			moved.content[0].text,
+			[
+				"1 pending · 2/3 completed",
+				"- in_progress t3 (medium) gate the wave",
+				"completed: t1, t2",
+			].join("\n"),
+		);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}

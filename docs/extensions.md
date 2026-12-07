@@ -596,11 +596,15 @@ Session-scoped todo list at `$TORUS_STATE_DIR/todo/<session>.json`.
 
 | Tool | Purpose |
 |---|---|
-| `torus_todowrite` | Update the full list (id/content/status/priority, ≤30 items); merge semantics below |
+| `torus_todowrite` | Replace the open items (id/content/status/priority, ≤30 items); completed items are kept; merge semantics below |
 
 - **Hooks:** `session_start`: restore chip; `context`: inject todo block
 
-The write merges against the stored list: incoming items match prior ones by id, then by normalized content (paraphrases update instead of duplicating). Completed items omitted from a write are retained while the list has open items; once every stored item is completed the list closes itself, so the next write starts a fresh list (re-including an item by id still carries it across the boundary, and rewriting a stored item back to a live status reopens it). Pending items omitted are removed as intentional, `status: "dropped"` removes an item explicitly, and an empty write clears the list. Items carry stable ids (`t1`, `t2`, ...) shown in the context block, which injects the full list, completed items included, and collapses to a single closed line once everything is complete. Every live count (the `todos ● done / total` tool block, the `todo:done/total` statusline chip, the tool's text result, the closed context line) describes the current list only, so a fresh list after a closed one starts at `● 0 / n` however many lists came before it. The same file also keeps session-wide counters: `tracked`, every id ever assigned, and `completedIds`, every id that ever reached completed, banked when a completed item is dropped, omitted at the close boundary, or cleared. They surface only on the `cleared · done/tracked all-time` line after an empty write.
+The write merges against the stored list: incoming items match prior ones by id, then by normalized content (paraphrases update instead of duplicating). Completed items omitted from a write are retained while the list has open items; once every stored item is completed the list closes itself, so the next write starts a fresh list (re-including an item by id still carries it across the boundary, and rewriting a stored item back to a live status reopens it). Pending items omitted are removed as intentional, `status: "dropped"` removes an item explicitly, and an empty write clears the list.
+
+Items carry stable ids (`t1`, `t2`, ...). The context block, re-sent every turn as a status snapshot, lists the open items with their status spelled out (`pending`, `in_progress`: the enum the write takes, since a bare glyph has no legend) and collapses completed items to one `completed:` id line, so a write carries the open items only. The tool's text result reads `no change` when a write leaves the list as it was and otherwise echoes the same lines, so a write reads back in the form the next turn shows. Once everything is complete the block collapses to a single closed line.
+
+Every live count (the `todos ● done / total` tool block, the `todo:done/total` statusline chip, the tool's text result, the closed context line) describes the current list only, so a fresh list after a closed one starts at `● 0 / n` however many lists came before it. The same file also keeps session-wide counters: `tracked`, every id ever assigned, and `completedIds`, every id that ever reached completed, banked when a completed item is dropped, omitted at the close boundary, or cleared. They surface only on the `cleared · completed/tracked all-time` line after an empty write.
 
 ### `work`
 
