@@ -1,0 +1,9 @@
+{"ts":"2026-12-01T10:00:00.000Z","sessionId":"s1","event":"start","text":"bound","approval":"tankdonut 2026-12-01"}
+{"ts":"2026-12-01T10:05:00.000Z","sessionId":"s1","event":"task-done","text":"1 landed","task":"1","verification":"npm test exit 0","verifiedBy":"lead"}
+{"ts":"2026-12-01T10:10:00.000Z","sessionId":"s1","event":"verified","text":"flaky pin","task":"2","verifiedBy":"reviewer","lens":"test coverage","verdict":"REJECT","round":1}
+{"ts":"2026-12-01T10:15:00.000Z","sessionId":"s1","event":"blocked","text":"hook trap","task":"3"}
+{"ts":"2026-12-01T10:20:00.000Z","sessionId":"s1","event":"note","text":"scrub the harness variables"}
+{"ts":"2026-12-01T10:25:00.000Z","sessionId":"s1","event":"verified","text":"clean","task":"2","verifiedBy":"reviewer","lens":"test coverage","verdict":"OKAY","round":2}
+not json
+{"ts":"2026-12-01T10:30:00.000Z","sessionId":"s1","event":"converge","text":"two clean rounds"}
+{"ts":"2026-12-01T10:40:00.000Z","sessionId":"s1","event":"complete","text":"8/8"}
