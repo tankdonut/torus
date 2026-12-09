@@ -216,6 +216,55 @@ The webhook variant starts from the triage side instead: a trigger with a `webho
 
 Both variants hand off through task text. A scheduled fire is a plain delegation on the `POST /run` path; the `driver: "auto"` stage chain starts only from a `github` webhook fire.
 
+### The factory recipes
+
+A software factory runs the same kinds of work unattended, each behind a brake. The vocabulary here is adapted from the software-factory skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license: a task is a kind of work the factory performs, defined once and run many times; the factory's task and item are its own words, not a plan's task or a roadmap item.
+
+**Brakes.** Every trigger is an accelerator, so each one needs a brake behind it:
+
+- Automated checks: the driven repository's own gate, which a run passes before it opens a pull request. The `torus auto` stages open a pull request only after the execute and lens stages pass ([docs/auto.md](auto.md#pull-request-stage)).
+- Automated review: a cold read of the diff by a session that did not write it. The `torus auto` lens stage and the `lens-review` skill are this brake.
+- Human review: a person reads the pull request before it merges. The auto-merge workflow decides which pull requests wait for one.
+
+**Throttling.** Add one trigger at a time and throttle it at first: a long `everyMinutes`, one repository, one trigger. Open the throttle (a shorter interval, another trigger, up to the cap above) as the brakes earn trust.
+
+**Loop caps.** Cap every loop of runs before it runs unattended. What ships today:
+
+- A run is one pass: the `torus auto` stages stop at their first failing stage and do not rework on their own.
+- Each stage races `--stage-timeout-ms` ([docs/auto.md](auto.md#flags-and-timeouts)); on timeout the stage fails and its work stops.
+- A loop of scheduled runs advances one run per tick, by the skip rule under [Scheduled triggers](#scheduled-triggers).
+- A trigger carries no run counter, so a loop over runs ends where its task text says it ends. Write the stop condition into the task text.
+
+**Tasks.** The factory's task types, each mapped to its torus surface or to nothing shipped:
+
+| Task | Trigger | Does | In torus |
+| --- | --- | --- | --- |
+| Explore | a ticket is created or labeled | checks the ticket's claims against the code and sorts it | [torus-triage](../skills/torus-triage/SKILL.md), run by a session with the maintainer; no unattended trigger ships, because issue triage waits for the maintainer |
+| Implement | a ticket is ready | builds it until the checks pass and opens a draft pull request | the end-to-end loop recipe and the tracker pick-flow recipe above |
+| Review | a diff exists | reviews it cold against the repository's standards | the `torus auto` lens stage and the `lens-review` skill |
+| Rework | a review named defects | fixes only those and pushes | nothing shipped: the stages run one pass, so a person or a fresh `--plan` run reworks |
+| Decompose | a spec exists | splits it into tickets that record their dependencies | `torus-plan` with its Publish step, or the `torus auto` plan stage |
+| Ratchet | a daily clock | takes one item off an exception list and opens a pull request | the entry below |
+
+The entry inside the `serve` section, the shape the Setup block above shows:
+
+```json
+{
+ "serve": {
+  "triggers": [
+   {
+    "name": "ratchet",
+    "everyMinutes": 1440,
+    "agent": "builder",
+    "task": "Repository: /path/to/repo.\n1. Read EXCEPTIONS.md at the repository root and take its first line.\n2. Remove that line and make the stricter check pass for that one item only; run the repository's gate.\n3. If the gate fails, restore the line and stop. Otherwise open a pull request whose body names the item and the check."
+   }
+  ]
+ }
+}
+```
+
+One small pull request a day keeps human review cheap, and the check only gets stricter. The interval is the throttle; the exception list is the loop's cap, because the task ends when the list is empty. The retro runs by hand instead: the [torus-retro](../skills/torus-retro/SKILL.md) skill over one completed plan's work ledger, on the plans you pick.
+
 ## ACP agent (`torus acp-agent`)
 
 `torus acp-agent` serves torus as an Agent Client Protocol v1 (stable) agent over stdio, so ACP-speaking editors (Zed, JetBrains) can drive it: newline-delimited JSON-RPC in on stdin, out on stdout; stdout is protocol-only, logs go to stderr. Spec pin (same as the consume half in `extensions/acp/index.ts`): github.com/agentclientprotocol/agent-client-protocol, docs/protocol/v1/ (repo formerly zed-industries), accessed 2026-10-09; initialization.mdx blob ea16b093. No `@agentclientprotocol/sdk`: the same node primitives as `extensions/rpc.ts`. The launcher intercepts the subcommand before the pi passthrough (serve pattern): the agent process is the surface, never an extension inside an engine session.
