@@ -1,6 +1,6 @@
 # Agent Skills portability: `skills/`
 
-torus's skills (`skills/*/SKILL.md`) follow the [Agent Skills](https://agentskills.io) open standard. Compliance is machine-enforced by `tests/skills-spec.test.mjs`: one directory per skill containing exactly one `SKILL.md`, `---`-delimited frontmatter plus a non-empty markdown body, a `name` matching the directory (`^[a-z0-9]+(-[a-z0-9]+)*$`, 1-64 chars, with no leading, trailing, or doubled hyphens), a required `description` (≤1024 chars), and only the spec's optional fields beyond those two.
+torus's skills (`skills/*/SKILL.md`) follow the [Agent Skills](https://agentskills.io) open standard. Compliance is machine-enforced by `tests/skills-spec.test.mjs`: one directory per skill containing exactly one `SKILL.md`, `---`-delimited frontmatter plus a non-empty markdown body, a `name` matching the directory (`^[a-z0-9]+(-[a-z0-9]+)*$`, 1-64 chars, with no leading, trailing, or doubled hyphens), a required `description` (≤1024 chars), and only the optional fields the test lists beyond those two.
 
 ## Skill layout
 
@@ -30,6 +30,8 @@ Drop any Agent-Skills-standard skill into:
 - `.agents/skills/`: project-local
 
 pi (the engine torus runs on) discovers these natively: project `.agents/skills/` directories are scanned from the working directory through its ancestors, stopping at the repository root when one exists, and only for projects the engine's trust manager has marked trusted. No torus code is involved; a discovered skill's name, description, and path enter the system prompt at startup like a bundled skill.
+
+A discovered skill may set `disable-model-invocation: true` in its frontmatter, and the engine then keeps the skill out of the model's reach: only typing `/skill:<name>` invokes it. The Agent Skills specification does not define that key; it comes from Claude Code. torus validates frontmatter only for the skills it packages; the engine honors the key wherever a skill sits.
 
 ## Name collisions
 

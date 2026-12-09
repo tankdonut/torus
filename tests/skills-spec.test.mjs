@@ -19,8 +19,10 @@ import { fileURLToPath } from "node:url";
 //   6. frontmatter `description`: required, non-empty, 1–1024 chars
 //   7. optional fields are exactly: license (string), compatibility
 //      (1–500 chars), metadata (string→string map), allowed-tools
-//      (space-separated string). Any other frontmatter key is rejected —
-//      unknown fields fail closed, like the spec's own validator.
+//      (space-separated string), and disable-model-invocation (`true` or
+//      `false`), the one key beyond the specification, admitted because the
+//      engine reads it. Any other frontmatter key is rejected — unknown
+//      fields fail closed, like the specification's own validator.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const skillsDir = path.join(root, "skills");
@@ -39,7 +41,13 @@ const SKILLS = readdirSync(skillsDir, { withFileTypes: true })
 		return { dir, raw };
 	});
 
-const OPTIONAL_FIELDS = new Set(["license", "compatibility", "metadata", "allowed-tools"]);
+const OPTIONAL_FIELDS = new Set([
+	"license",
+	"compatibility",
+	"metadata",
+	"allowed-tools",
+	"disable-model-invocation",
+]);
 
 function splitSkillFile(raw) {
 	const lines = raw.split(/\r?\n/);
@@ -169,7 +177,7 @@ test("frontmatter description: required, 1-1024 chars", () => {
 	}
 });
 
-test("frontmatter fields are name/description plus the spec's optional set only", () => {
+test("frontmatter fields are name/description plus the optional set only", () => {
 	for (const { dir, raw } of SKILLS) {
 		if (raw === null) continue;
 		const split = splitSkillFile(raw);
@@ -184,7 +192,7 @@ test("frontmatter fields are name/description plus the spec's optional set only"
 		for (const key of keys) {
 			assert.ok(
 				key === "name" || key === "description" || OPTIONAL_FIELDS.has(key),
-				`skills/${dir}: unknown frontmatter field "${key}" — the spec allows only name, description, license, compatibility, metadata, allowed-tools`,
+				`skills/${dir}: unknown frontmatter field "${key}" — the allowed fields are name, description, ${[...OPTIONAL_FIELDS].join(", ")}`,
 			);
 		}
 		const license = field(entries, "license");
@@ -225,6 +233,14 @@ test("frontmatter fields are name/description plus the spec's optional set only"
 			assert.ok(
 				value.split(" ").every((t) => t.length > 0),
 				`skills/${dir}: allowed-tools must be single-space separated — found an empty token`,
+			);
+		}
+		const invocation = field(entries, "disable-model-invocation");
+		if (invocation) {
+			const value = scalar(invocation.value);
+			assert.ok(
+				value === "true" || value === "false",
+				`skills/${dir}: disable-model-invocation must be true or false, got "${value}"`,
 			);
 		}
 	}
