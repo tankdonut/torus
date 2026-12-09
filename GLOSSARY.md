@@ -240,6 +240,10 @@ _Avoid_: triage alone, grooming
 An interview that fleshes out a request by asking the maintainer one **round** of questions at a time. The interviewer never answers their own questions.
 _Avoid_: interrogation, Q&A
 
+**retro**:
+The review a **session** runs after a **plan** completes: it reads the **work ledger** and the **gate report** and proposes checks, standards, or steering edits, each citing its rows, and lands none of them.
+_Avoid_: retrospective, post-mortem, reflection (the dreamer's work)
+
 ### Roadmap
 
 **roadmap**:
@@ -247,8 +251,12 @@ The file holding one initiative's **items**, **lanes**, and **decision log**. It
 _Avoid_: plan of record, project plan
 
 **item**:
-One row of a **roadmap**: an outcome sized as one **plan** run.
+One row of a **roadmap**: an outcome sized as one **plan** run, or a **decision item**.
 _Avoid_: task, epic, feature
+
+**decision item**:
+A **roadmap** **item** marked as a decision by its Kind line: a question a **session** resolves by the procedure its Type line names into a **decision log** row, never by a **plan** run.
+_Avoid_: spike, decision task, research item
 
 **lane**:
 One of a **roadmap**'s sequencing rows, Now, Next, or Later; every open **item** sits in exactly one.
