@@ -237,7 +237,7 @@ test("frontmatter fields are name/description plus the optional set only", () =>
 		}
 		const invocation = field(entries, "disable-model-invocation");
 		if (invocation) {
-			const value = scalar(invocation.value);
+			const value = invocation.value.trim();
 			assert.ok(
 				value === "true" || value === "false",
 				`skills/${dir}: disable-model-invocation must be true or false, got "${value}"`,
