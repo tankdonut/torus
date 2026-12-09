@@ -15,6 +15,7 @@ Classify the request first:
 - `REBASE`: rebase, squash, fixup, autosquash, reorder, split, or otherwise rewrite branch history.
 - `HISTORY`: answer when, where, who, why, or which commit changed something.
 - `STATUS`: inspect branch, diff, or working-tree state without changing it.
+- `PR`: write or check a pull request body.
 
 Do not commit, rebase, push, force-push, reset, stash-pop, or delete anything unless the user explicitly asked for that operation. If the request is only investigative, report findings and stop.
 
@@ -39,6 +40,32 @@ Missing upstream or missing `main`/`master` is normal. Fall back to the best ava
 ## PR Body Evidence Attachments
 
 When a PR body needs screenshots or terminal PNGs, the allowed hosting path is GitHub user attachments from the authenticated web attachment flow; never commit temporary images, never use GitHub Releases for PR evidence, and never use external image hosts. Do not log browser cookies, CSRF tokens, S3 form fields, or upload headers.
+
+## PR Mode
+
+Write or check the body of a pull request the user asked for. This mode opens, edits, or merges nothing unless the user asked for that operation. The body has three sections, in this order:
+
+```markdown
+## Summary
+
+<the smallest view that makes the change clear: a call tree, a file tree, a diff sketch, or two sentences>
+
+## Evidence
+
+- Before: <what a reader saw, or which command failed and what it printed>
+- After: <the same command's output with the change applied>
+
+## Merge danger
+
+- Door: <one-way or two-way>
+- Blast radius: <one phrase: what else this change can affect>
+```
+
+1. **Summary**: pick the smallest view that makes the change clear. A tree or a sketch beats a paragraph, and two sentences beat both when they carry the point.
+2. **Evidence**: show a before and an after. Use a screenshot for a visual change, a command's output for a behavior change, a failing run beside a passing one for a fix. Copy what the repository's checks print; do not paraphrase it. A change that can shift delegation overhead carries the before/after comparison `AGENTS.md` names.
+3. **Merge danger**: a one-way door cannot be walked back; a two-way door can. Name the door in one word, then the blast radius in one phrase.
+4. A pull request the `torus auto` driver opens carries the stage report as its body ([docs/auto.md](../../docs/auto.md#pull-request-stage)); when the user asks, edit the body into the three sections above.
+5. Screenshots and terminal captures follow the hosting rule above.
 
 ## Commit Mode
 
@@ -103,3 +130,7 @@ Before finishing:
 - Run the most relevant verification available for the changed behavior or history operation.
 - Report commands that passed and any command you could not run.
 - Leave the worktree state explicit.
+
+## Credit
+
+The pull request body shape (the smallest view, before and after evidence, the door and the blast radius) is adapted from the `pr` skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license.
