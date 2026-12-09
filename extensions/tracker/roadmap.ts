@@ -409,11 +409,11 @@ function parseItems(itemsSections: Section[], report: Report) {
 			}
 			const kind = KIND_ROW.exec(text);
 			if (kind) {
-				if (current) {
-					const value = group(kind, 1).trim();
-					if (!isItemKind(value))
-						report(line, `Kind must be "${ITEM_KINDS.join("|")}", got "${value}"`);
-					else if (current.kind === undefined) current.kind = value;
+				const value = group(kind, 1).trim();
+				if (!isItemKind(value)) {
+					report(line, `Kind must be "${ITEM_KINDS.join("|")}", got "${value}"`);
+				} else if (current && current.kind === undefined) {
+					current.kind = value;
 				}
 				continue;
 			}

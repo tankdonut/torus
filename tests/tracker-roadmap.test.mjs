@@ -392,6 +392,63 @@ test("a Not yet specified section takes prose, refuses item rows, and a second o
 		[[headings[1], 'duplicate "## Not yet specified" section']],
 	);
 });
+test("in flight a decision item needs only its Type, deferred it needs a Note, dropped it needs a Decision, and a statusless item row under Not yet specified is flagged", () => {
+	const inFlight = variant(
+		[
+			"  Plan: derive the feed from the release manifest inside the release job; the template is reviewed in the packaging channel before v0.4.0\n",
+			"",
+		],
+		["  Type: prototype\n", "  Type: prototype\n  Kind: decision\n"],
+	);
+	const parsed = parseRoadmap(inFlight);
+	assert.deepEqual(parsed.violations, []);
+	assert.equal(item(parsed.result, "R4").kind, "decision");
+
+	const deferred = variant(
+		[
+			"  Note: blocked on a signed organization account for the storefront; revisit when the maintainers' paperwork clears\n",
+			"",
+		],
+		["  Depends: R7\n", "  Depends: R7\n  Kind: decision\n  Type: research\n"],
+	);
+	assert.deepEqual(
+		parseRoadmap(deferred).violations.map(({ line, message }) => [line, message]),
+		[
+			[
+				lineOf("- R5. Storefront listing on Windows", deferred),
+				"deferred item R5 missing Note detail",
+			],
+		],
+	);
+
+	const dropped = variant(["  Decision: D2\n", "  Kind: decision\n  Type: task\n"]);
+	assert.deepEqual(
+		parseRoadmap(dropped).violations.map(({ line, message }) => [line, message]),
+		[[lineOf("- R8. Plugin registry", dropped), "dropped item R8 missing Decision detail"]],
+	);
+
+	const statusless = variant([
+		"## Decision log\n",
+		"## Not yet specified\n\n- R9. A question the roadmap cannot size\n\n## Decision log\n",
+	]);
+	assert.deepEqual(
+		parseRoadmap(statusless).violations.map(({ line, message }) => [line, message]),
+		[
+			[
+				lineOf("- R9.", statusless),
+				"Not yet specified holds no item rows: R9 looks like an item; move it to Items or write it as prose",
+			],
+		],
+	);
+});
+
+test("a Kind line with another value before the first item row is reported on its line", () => {
+	const text = variant(["## Items\n\n", "## Items\n\n  Kind: research\n"]);
+	assert.deepEqual(
+		parseRoadmap(text).violations.map(({ line, message }) => [line, message]),
+		[[lineOf("  Kind: research", text), 'Kind must be "decision", got "research"']],
+	);
+});
 
 test("prose is the indented lines no key claims, trimmed and in file order; keyed rows stay out", () => {
 	const { result, violations } = parseRoadmap(
