@@ -3,10 +3,13 @@
 // retro — the digest a retro reads first: one work ledger (JSONL, one row
 // per line as extensions/work/index.ts appends it) summarized on stdout.
 // The count of each event name the work ledger holds comes first, in first-seen
-// order, then the rows a retro reads next, each as its 1-based line number
-// and its first 120 characters: every blocked row, every verified row whose
-// verdict is REJECT, every converge row, and every note row, in file order. A line that is not a JSON object carrying an event
-// name is counted as malformed and skipped.
+// order, then the rows a retro reads next, each as one line carrying its
+// 1-based line number and the first 120 characters of its text: every blocked
+// row, every verified row whose verdict is REJECT, every converge row, and
+// every note row, in file order. A control character in a printed field folds
+// to one space, so a row never prints as two. A line that is not a JSON object
+// carrying an event name, or whose text is not a string, is counted as
+// malformed and skipped.
 //
 // Invocation, from any directory under plain node:
 //   node skills/torus-retro/bin/retro.mjs <work ledger.jsonl>
@@ -35,7 +38,12 @@ function digest(source, name) {
 			malformed++;
 			continue;
 		}
-		if (typeof row !== "object" || row === null || typeof row.event !== "string") {
+		if (
+			typeof row !== "object" ||
+			row === null ||
+			typeof row.event !== "string" ||
+			(row.text !== undefined && typeof row.text !== "string")
+		) {
 			malformed++;
 			continue;
 		}
@@ -44,9 +52,13 @@ function digest(source, name) {
 	}
 	const out = [`ledger ${name}`];
 	const tally = [...counts].map(([event, count]) => `${event}=${count}`).join(" ");
-	out.push(`events ${tally} malformed=${malformed}`);
-	const text = (row) => (row.text ?? "").slice(0, 120);
-	const task = (row) => row.task ?? "-";
+	out.push(tally ? `events ${tally} malformed=${malformed}` : `events malformed=${malformed}`);
+	const field = (value, fallback) =>
+		String(value ?? fallback)
+			.replace(/[\u0000-\u001f\u007f]+/g, " ")
+			.trim();
+	const text = (row) => field(row.text, "").slice(0, 120);
+	const task = (row) => field(row.task, "-");
 	const kept = (predicate) => rows.filter((entry) => predicate(entry.row));
 	for (const { row, line } of kept((row) => row.event === "blocked")) {
 		out.push(`blocked line=${line} task=${task(row)}: ${text(row)}`);

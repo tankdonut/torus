@@ -88,3 +88,45 @@ test("retro skill sentences cannot drift", () => {
 		"torus-retro lost the sync boundary",
 	);
 });
+
+test("the retro's two sources and its digest invocation cannot drift", () => {
+	assert.ok(
+		skill.includes("1. The work ledger, `$TORUS_STATE_DIR/work/<plan stem>.ledger.jsonl`."),
+		"torus-retro lost the work ledger as its first source",
+	);
+	assert.ok(
+		skill.includes("Run `node <skill dir>/bin/retro.mjs <work ledger.jsonl>`"),
+		"torus-retro lost the digest invocation",
+	);
+	assert.ok(
+		skill.includes(
+			"2. The gate report, when the plan had a review gate: `$TORUS_STATE_DIR/plans/gates/<plan stem>.gate.md`.",
+		),
+		"torus-retro lost the gate report as its second source",
+	);
+});
+
+test("a printed field folds to one line, a row whose text is not a string is malformed, and an empty work ledger prints a well-formed events line", () => {
+	const file = path.join(dir, "folds.jsonl");
+	writeFileSync(
+		file,
+		[
+			JSON.stringify({ event: "note", task: "3\nforged line=1", text: "first line\nsecond line" }),
+			'{"event":"note","text":{"a":1}}',
+			'{"event":"note","text":7}',
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	const run = runRetro([file]);
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(
+		run.stdout,
+		"ledger folds.jsonl\nevents note=1 malformed=2\nnote line=1 task=3 forged line=1: first line second line\n",
+	);
+	const empty = path.join(dir, "empty.jsonl");
+	writeFileSync(empty, "", "utf8");
+	const emptyRun = runRetro([empty]);
+	assert.equal(emptyRun.status, 0, emptyRun.stderr);
+	assert.equal(emptyRun.stdout, "ledger empty.jsonl\nevents malformed=0\n");
+});
