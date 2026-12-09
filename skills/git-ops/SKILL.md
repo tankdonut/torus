@@ -61,7 +61,7 @@ Write or check the body of a pull request the user asked for. This mode opens, e
 - Blast radius: <one phrase: what else this change can affect>
 ```
 
-1. **Summary**: pick the smallest view that makes the change clear. A tree or a sketch beats a paragraph, and two sentences beat both when they carry the point.
+1. **Summary**: choose the smallest view that shows the change. A tree or a sketch beats a paragraph, and two sentences beat both when they carry the point.
 2. **Evidence**: show a before and an after. Use a screenshot for a visual change, a command's output for a behavior change, a failing run beside a passing one for a fix. Copy what the repository's checks print; do not paraphrase it. A change that can shift delegation overhead carries the before/after comparison `AGENTS.md` names.
 3. **Merge danger**: a one-way door cannot be walked back; a two-way door can. Name the door in one word, then the blast radius in one phrase.
 4. A pull request the `torus auto` driver opens carries the stage report as its body ([docs/auto.md](../../docs/auto.md#pull-request-stage)); when the user asks, edit the body into the three sections above.

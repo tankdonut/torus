@@ -22,7 +22,7 @@ A plan with no work ledger has no retro: say so and stop.
 - A verdict that REJECTed in two rounds at the same scope: the plan or the dispatch left open a decision that a standard or a steering edit could settle.
 - A note a builder wrote for the next one (a gotcha, a variable to scrub, a hook trap): a check that fails loudly, or a standard that says it once, beats a note every builder must read again.
 - A declined finding or an accepted trade-off in the gate report: does it name a check the repository lacks, or a standard nobody wrote?
-- A task that ran long or came back twice: was the plan's References list missing a file, or a skill's text missing a rule? That is a steering edit.
+- A task that came back twice or ran long: its `verified` and `task-done` rows in the work ledger show which. Was the plan's References list missing a file, or a skill's text missing a rule? That is a steering edit.
 
 ## Propose
 

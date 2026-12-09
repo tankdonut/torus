@@ -63,7 +63,7 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
    ```
 
    `frontier` lists the open, unclaimed, unblocked decision tickets; `claim` takes one.
-   A decision ticket wears `torus:decision`, plus `torus:decision/<type>` when its item carries a `Type:` line. `Type: research|prototype|grilling|task` is an optional detail line. On an item without `Kind: decision` the grammar counts it as free prose, so neither the lint nor the projection validates the value; a decision item must carry a valid one, which the projection reads for the per-type label.
+   A decision ticket wears `torus:decision`, plus `torus:decision/<type>` when its item carries a `Type:` line. `Type: research|prototype|grilling|task` is an optional detail line. On an item without `Kind: decision` the grammar consumes it without a violation and keeps it out of the prose, so neither the lint nor the projection validates the value; a decision item must carry a valid one, which the projection reads for the per-type label.
    The type says whether the session runs human-in-the-loop (HITL) or away from keyboard (AFK). One session resolves one decision ticket; research is the exception:
 
    - `research`: AFK. A subagent reads the external sources.

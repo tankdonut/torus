@@ -33,13 +33,13 @@ Status: active
 - Next: R4
 - Later: none
 
+## Not yet specified
+
+- Crash reporting, once the release feed exists and its reach can be counted
+- A plugin review process, if the plugin registry item returns
+
 ## Decision log
 
 - D1 (2026-10-02): Adopted this roadmap: Mosswind ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run
 - D2 (2026-10-21): Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin
 - D3 (2026-10-24): Resolved the Linux storefront listing by research: it needs the same signed organization account as the Windows listing, so both wait on the maintainers' paperwork
-
-## Not yet specified
-
-- Crash reporting, once the release feed exists and its reach can be counted
-- A plugin review process, if the plugin registry item returns
