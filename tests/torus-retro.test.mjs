@@ -114,6 +114,23 @@ test("a printed field folds to one line, a row whose text is not a string is mal
 			JSON.stringify({ event: "note", task: "3\nforged line=1", text: "first line\nsecond line" }),
 			'{"event":"note","text":{"a":1}}',
 			'{"event":"note","text":7}',
+			JSON.stringify({
+				event: "verified",
+				verdict: "REJECT",
+				round: "2\nforged line=9",
+				lens: "security\nforged lens",
+				task: "t2",
+				text: "real finding",
+			}),
+			JSON.stringify({ event: "note\nforged line=8", task: "1", text: "x" }),
+			JSON.stringify({
+				event: "verified",
+				verdict: "REJECT",
+				round: {},
+				lens: 5,
+				task: "t3",
+				text: "weird",
+			}),
 			"",
 		].join("\n"),
 		"utf8",
@@ -122,7 +139,7 @@ test("a printed field folds to one line, a row whose text is not a string is mal
 	assert.equal(run.status, 0, run.stderr);
 	assert.equal(
 		run.stdout,
-		"ledger folds.jsonl\nevents note=1 malformed=2\nnote line=1 task=3 forged line=1: first line second line\n",
+		"ledger folds.jsonl\nevents note=1 verified=2 note forged line=8=1 malformed=2\nreject line=4 round=2 forged line=9 lens=security forged lens task=t2: real finding\nreject line=6 round=- lens=5 task=t3: weird\nnote line=1 task=3 forged line=1: first line second line\n",
 	);
 	const empty = path.join(dir, "empty.jsonl");
 	writeFileSync(empty, "", "utf8");

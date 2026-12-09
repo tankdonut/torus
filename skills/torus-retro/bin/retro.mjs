@@ -7,8 +7,9 @@
 // 1-based line number and the first 120 characters of its text: every blocked
 // row, every verified row whose verdict is REJECT, every converge row, and
 // every note row, in file order. A control character in a printed field folds
-// to one space, so a row never prints as two. A line that is not a JSON object
-// carrying an event name, or whose text is not a string, is counted as
+// to one space, so a row never prints as two; a printed field whose value is
+// neither a string nor a number prints its fallback. A line that is not a JSON
+// object carrying an event name, or whose text is not a string, is counted as
 // malformed and skipped.
 //
 // Invocation, from any directory under plain node:
@@ -51,12 +52,14 @@ function digest(source, name) {
 		rows.push({ row, line: index + 1 });
 	}
 	const out = [`ledger ${name}`];
-	const tally = [...counts].map(([event, count]) => `${event}=${count}`).join(" ");
-	out.push(tally ? `events ${tally} malformed=${malformed}` : `events malformed=${malformed}`);
 	const field = (value, fallback) =>
-		String(value ?? fallback)
-			.replace(/[\u0000-\u001f\u007f]+/g, " ")
-			.trim();
+		typeof value === "string" || typeof value === "number"
+			? String(value)
+					.replace(/[\u0000-\u001f\u007f]+/g, " ")
+					.trim()
+			: fallback;
+	const tally = [...counts].map(([event, count]) => `${field(event, "")}=${count}`).join(" ");
+	out.push(tally ? `events ${tally} malformed=${malformed}` : `events malformed=${malformed}`);
 	const text = (row) => field(row.text, "").slice(0, 120);
 	const task = (row) => field(row.task, "-");
 	const kept = (predicate) => rows.filter((entry) => predicate(entry.row));
@@ -65,7 +68,7 @@ function digest(source, name) {
 	}
 	for (const { row, line } of kept((row) => row.event === "verified" && row.verdict === "REJECT")) {
 		out.push(
-			`reject line=${line} round=${row.round ?? "-"} lens=${row.lens ?? "-"} task=${task(row)}: ${text(row)}`,
+			`reject line=${line} round=${field(row.round, "-")} lens=${field(row.lens, "-")} task=${task(row)}: ${text(row)}`,
 		);
 	}
 	for (const { row, line } of kept((row) => row.event === "converge")) {
