@@ -31,3 +31,30 @@ test("pull request body shape sentences cannot drift", () => {
 		"git-ops lost the PR mode's safety line",
 	);
 });
+
+test("the PR entry of the Mode Gate, the blast radius, and the three sections cannot drift", () => {
+	assert.ok(
+		skill.includes("- `PR`: write or check a pull request body."),
+		"git-ops lost the PR entry of the Mode Gate",
+	);
+	assert.ok(
+		skill.includes("- Blast radius: <one phrase: what else this change can affect>"),
+		"git-ops lost the blast radius line of the template",
+	);
+	assert.ok(
+		skill.includes("The body has three sections, in this order:"),
+		"git-ops lost the three-section rule",
+	);
+	assert.ok(
+		skill.includes("## Summary\n\n<the smallest view that makes the change clear"),
+		"git-ops lost the Summary section of the template",
+	);
+	assert.ok(
+		skill.includes("## Evidence\n\n- Before:"),
+		"git-ops lost the Evidence section of the template",
+	);
+	assert.ok(
+		skill.includes("## Merge danger\n\n- Door:"),
+		"git-ops lost the Merge danger section of the template",
+	);
+});

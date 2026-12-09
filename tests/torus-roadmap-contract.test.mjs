@@ -53,3 +53,30 @@ test("decision item and Not yet specified sentences cannot drift", () => {
 		"torus-roadmap lost the title-is-the-question rule",
 	);
 });
+
+test("the create routes, both ends of resolve, and the Not yet specified bullet cannot drift", () => {
+	assert.ok(
+		skill.includes(
+			"an item that is a question to settle before any item can be planned is a decision item (`Kind: decision` with its `Type:`)",
+		),
+		"torus-roadmap lost the create verb's route for a decision item",
+	);
+	assert.ok(
+		skill.includes(
+			"put what you can tell is coming but cannot yet phrase as an item under `Not yet specified`",
+		),
+		"torus-roadmap lost the create verb's route for work the roadmap cannot yet size",
+	);
+	assert.ok(
+		skill.includes("append `- D<n> (<yyyy-mm-dd>): <text>` to `## Decision log`"),
+		"torus-roadmap lost the resolve verb's decision-log row",
+	);
+	assert.ok(
+		skill.includes("whose rerun closes the ticket with its dated Done line"),
+		"torus-roadmap lost the resolve verb's closed ticket",
+	);
+	assert.ok(
+		skill.includes("- `## Not yet specified`: optional, at most one."),
+		"torus-roadmap lost the Not yet specified bullet of the Format section",
+	);
+});
