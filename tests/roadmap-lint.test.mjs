@@ -115,6 +115,28 @@ test("the shipped example roadmap lints clean", () => {
 	);
 });
 
+test("a bad Kind value, a decision item without a Type or with a Plan, and an item row under Not yet specified are each named", () => {
+	expectViolation(
+		"decision-item-rules",
+		[
+			[
+				"  Plan: port the checker and cover it with contract tests\n",
+				"  Plan: port the checker and cover it with contract tests\n  Kind: decision\n  Kind: research\n",
+			],
+			[
+				"## Now / Next / Later\n",
+				"## Not yet specified\n\n- R9. A question — planned\n\n## Now / Next / Later\n",
+			],
+		],
+		[
+			'Kind must be "decision", got "research"',
+			"decision item R2 missing a Type naming research|prototype|grilling|task",
+			"decision item R2 carries a Plan detail; a decision item is resolved by its type, never planned",
+			"Not yet specified holds no item rows: R9 looks like an item; move it to Items or write it as prose",
+		],
+	);
+});
+
 test("item row with a status outside the grammar is rejected", () => {
 	// R2 never registers, so its Depends referrer and its Now entry also report
 	// "unknown item" — the cascade is intended, the assertion targets the root.

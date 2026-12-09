@@ -11,10 +11,14 @@
  *
  * The parts cross-check each other: item ids are unique; an in-flight item
  * carries a Plan detail, a done item an Evidence detail, a deferred item a
- * Note detail, and a dropped item a Decision detail; every Depends reference
- * resolves to an item in the same file; every Decision reference resolves to
- * a decision log row; the three lanes together list each planned or in-flight
- * item exactly once and no item of any other status.
+ * Note detail, and a dropped item a Decision detail; a decision item (a
+ * `Kind: decision` row) carries a `Type:` naming one of the four decision
+ * types and never a Plan detail, and when done or dropped a Decision detail
+ * naming the row it resolved into; every Depends reference resolves to an
+ * item in the same file; every Decision reference resolves to a decision log
+ * row; the three lanes together list each planned or in-flight item exactly
+ * once and no item of any other status; a `## Not yet specified` section,
+ * when present, is unique and holds no item rows.
  *
  * `parseRoadmap` never throws. A malformed file comes back as the best-effort
  * parse beside every rule the file breaks, in line order, the way the lint
@@ -27,6 +31,9 @@ export type RoadmapItemStatus = "planned" | "in-flight" | "done" | "deferred" | 
 
 /** What kind of decision an item is, from its `Type:` line; the label vocabulary's `decision` group has one role per type. */
 export type DecisionType = "research" | "prototype" | "grilling" | "task";
+
+/** The one item kind the grammar knows: `decision` on a `Kind:` line marks a decision item. */
+export type ItemKind = "decision";
 
 export type LaneName = "Now" | "Next" | "Later";
 
@@ -53,11 +60,16 @@ export interface RoadmapItem {
 	 * and breaks no rule.
 	 */
 	type?: DecisionType;
+	/**
+	 * Present only on an item whose `Kind:` line reads `decision`: a decision
+	 * item, resolved by its type into a decision log row, never by a plan run.
+	 */
+	kind?: ItemKind;
 	/** The text of the item's `Note:` lines joined by newlines; absent when the item carries none. */
 	note?: string;
 	/**
 	 * The item's free prose: the indented lines under the item that no key
-	 * claims (`Plan:`, `Evidence:`, `Depends:`, `Note:`, `Decision:`, `Type:`),
+	 * claims (`Plan:`, `Evidence:`, `Depends:`, `Note:`, `Decision:`, `Type:`, `Kind:`),
 	 * each trimmed and joined by newlines in file order. Empty when the item
 	 * carries none; a blank line is never prose.
 	 */
@@ -111,6 +123,15 @@ const REQUIRED_DETAIL: Readonly<Record<string, string>> = {
 	dropped: "Decision",
 };
 const DECISION_TYPES: readonly DecisionType[] = ["research", "prototype", "grilling", "task"];
+const ITEM_KINDS: readonly ItemKind[] = ["decision"];
+// A decision item's status-dependent detail: no Plan at any status, so
+// in-flight needs nothing beyond its Type, and done resolves into a Decision.
+const REQUIRED_DETAIL_OF_A_DECISION_ITEM: Readonly<Record<string, string>> = {
+	done: "Decision",
+	deferred: "Note",
+	dropped: "Decision",
+};
+const NOT_YET_SPECIFIED = "Not yet specified";
 const LANES: readonly LaneName[] = ["Now", "Next", "Later"];
 
 const SECTION_HEADING = /^##\s+(.+?)\s*$/;
@@ -118,6 +139,7 @@ const ITEM_ROW_PREFIX = /^- R(\d+)\. (.+)$/;
 const ITEM_ROW = new RegExp(`^- R(\\d+)\\. (.+) — (${ITEM_STATUSES.join("|")})$`);
 const DETAIL_ROW = /^ {2}(Plan|Evidence|Depends|Note|Decision): (.*)$/;
 const TYPE_ROW = /^ {2}Type: (.*)$/;
+const KIND_ROW = /^ {2}Kind: (.*)$/;
 // Indented with content; under an item, a line no key claims is free prose.
 const INDENTED_ROW = /^[ \t]+\S/;
 const DECISION_ROW = /^- D(\d+) \((\d{4}-\d{2}-\d{2})\): /;
@@ -150,6 +172,7 @@ interface ScannedItem {
 	line: number;
 	details: Map<string, DetailEntry[]>;
 	type: DecisionType | undefined;
+	kind: ItemKind | undefined;
 	prose: string[];
 }
 
@@ -197,6 +220,12 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 	for (const extra of laneSections.slice(1)) {
 		report(extra.headingLine, 'duplicate "## Now / Next / Later" section');
 	}
+
+	const unspecifiedSections = sections.filter((section) => section.title === NOT_YET_SPECIFIED);
+	for (const extra of unspecifiedSections.slice(1)) {
+		report(extra.headingLine, `duplicate "## ${NOT_YET_SPECIFIED}" section`);
+	}
+	checkNotYetSpecified(unspecifiedSections, report);
 
 	const { items, sawItemRow } = parseItems(itemsSections, report);
 	const itemsSection = itemsSections[0];
@@ -250,6 +279,7 @@ function toRoadmapItem(item: ScannedItem): RoadmapItem {
 		prose: item.prose.join("\n"),
 	};
 	if (item.type !== undefined) out.type = item.type;
+	if (item.kind !== undefined) out.kind = item.kind;
 	const notes = (item.details.get("Note") ?? []).map((entry) => entry.value);
 	if (notes.length > 0) out.note = notes.join("\n");
 	return out;
@@ -346,6 +376,7 @@ function parseItems(itemsSections: Section[], report: Report) {
 					line,
 					details: new Map(),
 					type: undefined,
+					kind: undefined,
 					prose: [],
 				};
 				items.push(current);
@@ -376,6 +407,16 @@ function parseItems(itemsSections: Section[], report: Report) {
 				}
 				continue;
 			}
+			const kind = KIND_ROW.exec(text);
+			if (kind) {
+				if (current) {
+					const value = group(kind, 1).trim();
+					if (!isItemKind(value))
+						report(line, `Kind must be "${ITEM_KINDS.join("|")}", got "${value}"`);
+					else if (current.kind === undefined) current.kind = value;
+				}
+				continue;
+			}
 			if (current && INDENTED_ROW.test(text)) current.prose.push(text.trim());
 		}
 	}
@@ -384,6 +425,26 @@ function parseItems(itemsSections: Section[], report: Report) {
 
 function isDecisionType(value: string): value is DecisionType {
 	return DECISION_TYPES.some((type) => type === value);
+}
+
+function isItemKind(value: string): value is ItemKind {
+	return ITEM_KINDS.some((kind) => kind === value);
+}
+
+// The optional Not yet specified section holds prose only: a row shaped like
+// an item belongs in Items, and the lint says so on that row's line.
+function checkNotYetSpecified(unspecifiedSections: Section[], report: Report): void {
+	for (const section of unspecifiedSections) {
+		for (const { text, line } of section.body) {
+			const row = ITEM_ROW_PREFIX.exec(text);
+			if (row) {
+				report(
+					line,
+					`Not yet specified holds no item rows: R${group(row, 1)} looks like an item; move it to Items or write it as prose`,
+				);
+			}
+		}
+	}
 }
 
 function describeItemRowProblem(id: string, rest: string): string {
@@ -406,9 +467,23 @@ function checkUniqueItemIds(items: ScannedItem[], report: Report): void {
 
 function checkRequiredDetails(items: ScannedItem[], report: Report): void {
 	for (const item of items) {
-		const key = REQUIRED_DETAIL[item.status];
+		const table = item.kind === "decision" ? REQUIRED_DETAIL_OF_A_DECISION_ITEM : REQUIRED_DETAIL;
+		const key = table[item.status];
 		if (key && !item.details.has(key)) {
 			report(item.line, `${item.status} item ${item.id} missing ${key} detail`);
+		}
+		if (item.kind !== "decision") continue;
+		if (item.type === undefined) {
+			report(
+				item.line,
+				`decision item ${item.id} missing a Type naming ${DECISION_TYPES.join("|")}`,
+			);
+		}
+		for (const entry of item.details.get("Plan") ?? []) {
+			report(
+				entry.line,
+				`decision item ${item.id} carries a Plan detail; a decision item is resolved by its type, never planned`,
+			);
 		}
 	}
 }

@@ -20,8 +20,8 @@
 //
 // Item status is one of planned, in-flight, done, deferred, dropped. Detail
 // lines sit under their item, indented by exactly two spaces, and carry one
-// of the keys Plan, Evidence, Depends, Note, Decision; any other indented
-// line is free prose.
+// of the keys Plan, Evidence, Depends, Note, Decision, a Kind or Type line,
+// or free prose.
 //
 //   ## Now / Next / Later
 //

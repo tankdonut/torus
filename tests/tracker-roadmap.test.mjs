@@ -147,7 +147,7 @@ test("the fixture parses clean into its title, gist, items, and lanes", () => {
 	});
 });
 
-test("the shipped example parses clean with its Depends chain and its lanes", () => {
+test("the shipped example parses clean with its Depends chain, its lanes, and its decision item", () => {
 	const { result, violations } = parseRoadmap(readFileSync(examplePath, "utf8"));
 	assert.deepEqual(violations, []);
 	assert.equal(result.title, "Mosswind distribution");
@@ -161,11 +161,12 @@ test("the shipped example parses clean with its Depends chain and its lanes", ()
 			["R4", "planned"],
 			["R5", "deferred"],
 			["R6", "dropped"],
+			["R7", "done"],
 		],
 	);
 	assert.deepEqual(
 		result.items.map((entry) => entry.depends),
-		[[], [], ["R1", "R2"], ["R3"], ["R2"], []],
+		[[], [], ["R1", "R2"], ["R3"], ["R2"], [], []],
 	);
 	assert.deepEqual(result.lanes, { Now: ["R3"], Next: ["R4"], Later: [] });
 	assert.deepEqual(
@@ -177,15 +178,20 @@ test("the shipped example parses clean with its Depends chain and its lanes", ()
 			"update prompts must respect a --no-update flag (maintainer request, 2026-10-18)",
 			"blocked on a signed organization account for the storefront; revisit when the maintainers' paperwork clears",
 			undefined,
+			undefined,
 		],
 	);
-	assert.equal(
-		result.items.some((entry) => entry.type !== undefined),
-		false,
+	assert.deepEqual(
+		result.items.map((entry) => entry.type),
+		[undefined, undefined, undefined, undefined, undefined, undefined, "research"],
+	);
+	assert.deepEqual(
+		result.items.map((entry) => entry.kind),
+		[undefined, undefined, undefined, undefined, undefined, undefined, "decision"],
 	);
 	assert.deepEqual(
 		result.items.map((entry) => entry.prose),
-		["", "", "", "", "", ""],
+		["", "", "", "", "", "", ""],
 	);
 });
 
@@ -284,6 +290,107 @@ test("a Type line naming anything else adds no type and no violation, and stays 
 	assert.deepEqual(violations, []);
 	assert.equal(Object.hasOwn(item(result, "R1"), "type"), false);
 	assert.equal(item(result, "R1").prose, R1_PROSE);
+});
+
+test("a Kind: decision item is a decision item: Type required, Plan refused, Decision required when done", () => {
+	const clean = variant(["  Type: research\n", "  Type: research\n  Kind: decision\n"]);
+	const parsed = parseRoadmap(clean);
+	assert.deepEqual(parsed.violations, []);
+	const r1 = item(parsed.result, "R1");
+	assert.equal(r1.kind, "decision");
+	assert.equal(r1.type, "research");
+	assert.equal(parsed.result.items.filter((entry) => entry.kind !== undefined).length, 1);
+	const withPlan = variant(["  Type: task\n", "  Type: task\n  Kind: decision\n"]);
+	const planned = parseRoadmap(withPlan);
+	assert.deepEqual(
+		planned.violations.map(({ line, message }) => [line, message]),
+		[
+			[
+				lineOf("  Plan: check the feed", withPlan),
+				"decision item R3 carries a Plan detail; a decision item is resolved by its type, never planned",
+			],
+		],
+	);
+	const done = variant([
+		"  Evidence: v0.3.0 shipped",
+		"  Kind: decision\n  Type: research\n  Evidence: v0.3.0 shipped",
+	]);
+	assert.deepEqual(parseRoadmap(done).violations, []);
+	const unresolved = variant(
+		[
+			"  Evidence: v0.3.0 shipped",
+			"  Kind: decision\n  Type: research\n  Evidence: v0.3.0 shipped",
+		],
+		["  Decision: D1\n", ""],
+	);
+	assert.deepEqual(
+		parseRoadmap(unresolved).violations.map(({ line, message }) => [line, message]),
+		[
+			[
+				lineOf("- R6. Adopt the self-contained", unresolved),
+				"done item R6 missing Decision detail",
+			],
+		],
+	);
+});
+
+test("a Kind line with another value is reported on its line and adds no kind", () => {
+	const text = variant(["  Type: grilling\n", "  Type: grilling\n  Kind: research\n"]);
+	const parsed = parseRoadmap(text);
+	assert.equal(item(parsed.result, "R2").kind, undefined);
+	assert.deepEqual(
+		parsed.violations.map(({ line, message }) => [line, message]),
+		[[lineOf("  Kind: research", text), 'Kind must be "decision", got "research"']],
+	);
+});
+
+test("a decision item without a Type is reported on its row", () => {
+	const text = variant(["  Type: grilling\n", "  Kind: decision\n"]);
+	const parsed = parseRoadmap(text);
+	assert.deepEqual(
+		parsed.violations.map(({ line, message }) => [line, message]),
+		[
+			[
+				lineOf("- R2. Grill the maintainers", text),
+				"decision item R2 missing a Type naming research|prototype|grilling|task",
+			],
+		],
+	);
+});
+
+test("a Not yet specified section takes prose, refuses item rows, and a second one is reported", () => {
+	const withSection = variant([
+		"## Decision log\n",
+		"## Not yet specified\n\n- A second storefront, once the first clears review\n\n## Decision log\n",
+	]);
+	const parsed = parseRoadmap(withSection);
+	assert.deepEqual(parsed.violations, []);
+	assert.deepEqual(parsed.result.lanes, { Now: ["R1", "R4"], Next: ["R2", "R3"], Later: [] });
+	const withItem = variant([
+		"## Decision log\n",
+		"## Not yet specified\n\n- R9. A question the roadmap cannot size — planned\n\n## Decision log\n",
+	]);
+	assert.deepEqual(
+		parseRoadmap(withItem).violations.map(({ line, message }) => [line, message]),
+		[
+			[
+				lineOf("- R9.", withItem),
+				"Not yet specified holds no item rows: R9 looks like an item; move it to Items or write it as prose",
+			],
+		],
+	);
+	const twice = variant([
+		"## Decision log\n",
+		"## Not yet specified\n\n- prose\n\n## Not yet specified\n\n- more prose\n\n## Decision log\n",
+	]);
+	const headings = twice
+		.split("\n")
+		.map((line, index) => (line === "## Not yet specified" ? index + 1 : 0))
+		.filter(Boolean);
+	assert.deepEqual(
+		parseRoadmap(twice).violations.map(({ line, message }) => [line, message]),
+		[[headings[1], 'duplicate "## Not yet specified" section']],
+	);
 });
 
 test("prose is the indented lines no key claims, trimmed and in file order; keyed rows stay out", () => {
