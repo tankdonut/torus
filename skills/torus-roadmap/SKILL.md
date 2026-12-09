@@ -19,26 +19,28 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
 
 - H1 `# Roadmap — <title>`, then `Created: <yyyy-mm-dd>` and `Status: active|completed|parked` header lines.
 - `## Items`: one row per item, `- R<n>. <title> — <status>`; status is planned, in-flight, done, deferred, or dropped; ids are unique.
-  Detail lines sit under their item, indented exactly two spaces, keyed `Plan:`, `Evidence:`, `Depends:`, `Note:`, or `Decision:`; any other indented line is free prose.
+  Detail lines sit under their item, indented exactly two spaces, keyed `Plan:`, `Evidence:`, `Depends:`, `Note:`, or `Decision:`, or a `Kind:` or `Type:` line; any other indented line is free prose.
 - Status-dependent payloads: in-flight carries `Plan:`, done carries `Evidence:`, deferred carries `Note:`, dropped carries `Decision:`.
 - Detail semantics: `Plan:` sketches the run, `Evidence:` cites the proof of completion, `Note:` carries context and lessons, `Depends:` and `Decision:` are reference keys.
+  A `Kind: decision` detail line marks a decision item: one a session resolves by the procedure its `Type:` names into a decision-log row, never by a plan run. A decision item carries a `Type:` line (`research`, `prototype`, `grilling`, or `task`) in every status, carries no `Plan:`, and when done carries `Decision:` naming the row it resolved into. `Kind:` accepts no other value.
 - Item titles state outcomes, not chores; the status suffix carries the state.
 - The em dash and the two-space indent are grammar, not style; the linter rejects lookalikes.
 - `Depends:` lists item references that must resolve within the same file; `Decision:` lists decision-log references; both separate refs by comma or space.
 - `## Now / Next / Later`: exactly one row per lane (`- Now: R1, R2`, `- Next: R3`, `- Later: none`); a row is the bare word `none` or a comma-separated item list;
   the three lanes together list every planned or in-flight item exactly once, and no item of any other status.
 - `## Decision log`: rows `- D<n> (<yyyy-mm-dd>): <text>`; append-only.
+- `## Not yet specified`: optional, at most one. It holds in-scope work the roadmap cannot yet size as an item, as prose; an item row inside it is a lint failure. What the destination's non-goals rule out belongs in the header's scope and non-goals prose, never here.
 
 ## Verbs
 
 1. **create**: input is a research report, a roadmap draft, or user intent. Write the destination plus scope and non-goals first, before any item.
-   Size items as plan-slices (one item ≈ one torus-plan run), never tasks. Seed every item `planned`, seed Now/Next/Later from dependency order, record adoption as D1, lint before finishing.
+   Size items as plan-slices (one item ≈ one torus-plan run), never tasks; an item that is a question to settle before any item can be planned is a decision item (`Kind: decision` with its `Type:`). Seed every item `planned`, seed Now/Next/Later from dependency order, put what you can tell is coming but cannot yet phrase as an item under `Not yet specified`, record adoption as D1, lint before finishing.
    Scope and non-goals are load-bearing: later deferral and drop proposals are held against them.
 2. **sync**: runs after `work_complete` of a roadmap-stamped plan, or on request. Read the plan's `Roadmap:` stamp line and its work ledger; set item statuses with evidence refs.
    Scan ledger notes and review findings for falsified assumptions that affect OTHER items: each becomes a `Note:` on the affected item plus a decision-log entry.
    Re-derive Now/Next/Later, lint, and report surfaced drift to the user.
 3. **next**: pick from Now, then Next, respecting `Depends:`. Compose the brief in-chat: the item IDs, the outcome wanted, constraints, and lessons distilled from prior ledgers.
-   Hand it to torus-plan as the user request, and instruct that the plan's Destination carries a `Roadmap: <absolute path> (items R…)` line; that stamp is what sync reads.
+   Hand it to torus-plan as the user request, and instruct that the plan's Destination carries a `Roadmap: <absolute path> (items R…)` line; that stamp is what sync reads. When the picked item carries `Kind: decision`, hand it to `resolve` instead of torus-plan.
    When Now and Next are both empty, say so instead of improvising an item: the initiative is done or parked, which is a Status change plus a decision.
 4. **review**: periodic drift check. Delegate to the `reviewer` agent with the roadmap path and the recent ledgers.
    Findings become decision-log entries, new items, or deferrals; never silent reordering.
@@ -61,17 +63,18 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
    ```
 
    `frontier` lists the open, unclaimed, unblocked decision tickets; `claim` takes one.
-   A decision ticket wears `torus:decision`, plus `torus:decision/<type>` when its item carries a `Type:` line. `Type: research|prototype|grilling|task` is an optional detail line. The grammar counts it as free prose, so neither the lint nor the projection validates the value. The projection reads a known type for the per-type label.
+   A decision ticket wears `torus:decision`, plus `torus:decision/<type>` when its item carries a `Type:` line. `Type: research|prototype|grilling|task` is an optional detail line. On an item without `Kind: decision` the grammar counts it as free prose, so neither the lint nor the projection validates the value; a decision item must carry a valid one, which the projection reads for the per-type label.
    The type says whether the session runs human-in-the-loop (HITL) or away from keyboard (AFK). One session resolves one decision ticket; research is the exception:
 
    - `research`: AFK. A subagent reads the external sources.
    - `prototype`: HITL.
    - `grilling`: HITL. You never answer your own questions.
    - `task`: manual work that unblocks a decision, HITL or AFK.
+6. **resolve**: works one decision item, the one the user names or the roadmap's `next` picks. Claim its ticket first (`claim --stem <stem> --task R<n>`), as a lock against a sibling session: the claim is not pickup, and a decision ticket is never re-planned or implemented from its body. Resolve it as its `Type:` says, under the types listed above. Then record the answer where it lives: append `- D<n> (<yyyy-mm-dd>): <text>` to `## Decision log`, set the item `— done` with `Decision: D<n>`, move whatever the answer made sharp enough out of `Not yet specified` into items, lint, and rerun `project`, whose rerun closes the ticket with its dated Done line. On GitHub, post the answer on the ticket first as a comment (`gh issue comment <ref> --body-file <file>`, with the disclaimer line [torus-triage](../torus-triage/SKILL.md) names as the file's first line), so the closed ticket carries it. The one-ticket rule under `project` governs a `resolve` session too.
 
 ## Rules
 
-- Thinness: statuses, sequencing, and decisions only. The moment an item carries acceptance criteria, it belongs in a plan.
+- Thinness: statuses, sequencing, and decisions only. The moment an item carries acceptance criteria, it belongs in a plan. A decision item's title is its question; its answer is a decision-log row, never an edit to the title.
 - Mutation discipline: statuses and lanes mutate freely; destination or scope changes require a decision-log entry; items are never deleted, they are `dropped` with a `Decision:` ref.
 - The decision log is append-only: a superseded decision gets a new row, never an edit.
 - `Status:` is initiative-level: active while items remain open, completed when the destination holds, parked while nothing can run.
@@ -79,3 +82,7 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
 - Artifact containment: roadmap paths and item IDs never appear in commits, code comments, or branch names.
 - Memory split: initiative decisions go to the decision log; cross-project lessons go to `torus_remember`.
 - Always lint after edits: `node skills/torus-roadmap/bin/roadmap-lint.mjs <file>`.
+
+## Credit
+
+The `Not yet specified` section and the resolution of a decision item into a decision-log row are adapted from the `wayfinder` skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license.
