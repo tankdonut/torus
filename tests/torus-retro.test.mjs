@@ -147,3 +147,38 @@ test("a printed field folds to one line, a row whose text is not a string is mal
 	assert.equal(emptyRun.status, 0, emptyRun.stderr);
 	assert.equal(emptyRun.stdout, "ledger empty.jsonl\nevents malformed=0\n");
 });
+
+test("every printed field is capped at 120 characters, C1 controls fold, and the ledger name folds", () => {
+	const file = path.join(dir, "caps\u009fname.jsonl");
+	const long = "x".repeat(140);
+	writeFileSync(
+		file,
+		[
+			JSON.stringify({ event: "note", task: long, text: long }),
+			JSON.stringify({
+				event: "verified",
+				verdict: "REJECT",
+				round: long,
+				lens: `a\u0085b\u009fc`,
+				task: "t",
+				text: "ok",
+			}),
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	const run = runRetro([file]);
+	assert.equal(run.status, 0, run.stderr);
+	const lines = run.stdout.trimEnd().split("\n");
+	assert.equal(lines.length, 4, run.stdout);
+	assert.equal(lines[0], "ledger caps name.jsonl", `the ledger name must fold: ${lines[0]}`);
+	assert.ok(lines[0].length <= "ledger ".length + 120, "the ledger name must be capped");
+	assert.ok(lines[3].includes(`task=${"x".repeat(120)}:`), "task must be capped at 120");
+	assert.ok(!lines[3].includes("x".repeat(121)), "task must not print past 120");
+	assert.ok(
+		lines[2].includes(`round=${"x".repeat(120)} lens=a b c`),
+		`round capped, C1 folded: ${lines[2]}`,
+	);
+	assert.ok(lines[3].endsWith(`: ${"x".repeat(120)}`), "text must be capped at 120");
+	assert.ok(!lines[3].includes("x".repeat(121)), "text must not print past 120");
+});

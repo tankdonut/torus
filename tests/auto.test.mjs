@@ -325,11 +325,11 @@ mkdirSync(workDir, { recursive: true });
 const ledger = path.join(workDir, stem + ".ledger.jsonl");
 appendFileSync(ledger, ${JSON.stringify(rows)}.map(r => JSON.stringify(r)).join("\\n") + "\\n");
 `;
-	const okRows = [1, 2, 3, 4].map((round) => ({
+	const okRows = ["security", "correctness", "test coverage", "conformance"].map((lens, index) => ({
 		event: "verified",
 		verdict: "OKAY",
-		lens: `lens${round}`,
-		round,
+		lens,
+		round: index + 1,
 	}));
 	const cases = [
 		[okRows, true, undefined, "OKAY"],
@@ -337,7 +337,7 @@ appendFileSync(ledger, ${JSON.stringify(rows)}.map(r => JSON.stringify(r)).join(
 		// the fourth and fails named when the child exits without it.
 		[okRows.slice(0, 3), false, "lens-verdict-missing", undefined],
 		[
-			{ event: "verified", verdict: "REJECT", lens: "comprehension", round: 1 },
+			{ event: "verified", verdict: "REJECT", lens: "conformance", round: 1 },
 			false,
 			"lens-reject",
 			"REJECT",
@@ -764,7 +764,9 @@ setInterval(() => {}, 1_000);
 	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
 });
 
-test("lens kills the one-shot on the first fresh verdict: no rows land after the stage resolves", async () => {
+test("lens kills the one-shot on the first fresh verdict: no rows land after the stage resolves", {
+	timeout: 15_000,
+}, async () => {
 	// Same-shape race for the lens poll: four OKAY rows resolve the stage;
 	// a still-running child appending a later REJECT row would contradict
 	// the recorded outcome. The kill must prevent it.

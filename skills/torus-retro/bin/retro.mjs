@@ -18,7 +18,7 @@
 // Exit 0 prints the digest; exit 1 names an unreadable work ledger; exit 2 is
 // a usage error.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -51,16 +51,17 @@ function digest(source, name) {
 		counts.set(row.event, (counts.get(row.event) ?? 0) + 1);
 		rows.push({ row, line: index + 1 });
 	}
-	const out = [`ledger ${name}`];
 	const field = (value, fallback) =>
 		typeof value === "string" || typeof value === "number"
 			? String(value)
-					.replace(/[\u0000-\u001f\u007f]+/g, " ")
+					.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
 					.trim()
+					.slice(0, 120)
 			: fallback;
+	const out = [`ledger ${field(name, "")}`];
 	const tally = [...counts].map(([event, count]) => `${field(event, "")}=${count}`).join(" ");
 	out.push(tally ? `events ${tally} malformed=${malformed}` : `events malformed=${malformed}`);
-	const text = (row) => field(row.text, "").slice(0, 120);
+	const text = (row) => field(row.text, "");
 	const task = (row) => field(row.task, "-");
 	const kept = (predicate) => rows.filter((entry) => predicate(entry.row));
 	for (const { row, line } of kept((row) => row.event === "blocked")) {
@@ -98,7 +99,7 @@ function cli(argv) {
 }
 
 const invokedAsMain =
-	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (invokedAsMain) {
 	process.exitCode = cli(process.argv.slice(2));
 }

@@ -213,7 +213,7 @@ The hard limit on review **rounds**; what remains after it is named accepted tra
 _Avoid_: budget, limit
 
 **converge**:
-To pass a **review gate** with two consecutive clean **rounds**.
+To pass a **review gate**: a green mechanical pass (the deterministic checks a **plan** or change-set must pass) and one clean **round** of every **lens** on the same text.
 _Avoid_: pass, close
 
 **review gate**:

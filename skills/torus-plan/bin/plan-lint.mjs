@@ -33,10 +33,13 @@
 //   node skills/torus-plan/bin/plan-lint.mjs <file>...
 //
 // Exit 0 prints one `ok <path>` per clean file; exit 1 prints
-// `<path>:<line>: <message>` per violation; exit 2 is a usage error.
+// `<path>:<line>: <message>` per violation; exit 2 is a usage error. With
+// `--repo <root>`, a file that passes the grammar also has every
+// `path:line` reference in its prose checked against the checkout, as
+// plan-splice.mjs's anchors mode does, and a bad reference is a violation.
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // The lint module is TypeScript; Node with default stripping (>=23.6,
@@ -56,7 +59,7 @@ const { lintPlan } = await import(
 	new URL("../../../extensions/plangrammar.ts", import.meta.url).href
 );
 
-const USAGE = "usage: node plan-lint.mjs <file>...";
+const USAGE = "usage: node plan-lint.mjs [--repo <root>] <file>...";
 
 function lintPlanFile(path) {
 	let source;
@@ -68,14 +71,33 @@ function lintPlanFile(path) {
 	return lintPlan(source);
 }
 
-function cli(argv) {
-	if (argv.length === 0) {
+async function cli(argv) {
+	let repoRoot = null;
+	const files = [];
+	for (let i = 0; i < argv.length; i++) {
+		if (argv[i] !== "--repo") {
+			files.push(argv[i]);
+			continue;
+		}
+		const next = argv[i + 1];
+		if (next === undefined || next === "--repo") {
+			console.error(USAGE);
+			return 2;
+		}
+		repoRoot = next;
+		i++;
+	}
+	if (files.length === 0) {
 		console.error(USAGE);
 		return 2;
 	}
 	let failed = false;
-	for (const path of argv) {
+	for (const path of files) {
 		const violations = lintPlanFile(path);
+		if (violations.length === 0 && repoRoot !== null) {
+			const { checkAnchors } = await import(new URL("./plan-splice.mjs", import.meta.url).href);
+			violations.push(...checkAnchors(readFileSync(path, "utf8").split("\n"), repoRoot).violations);
+		}
 		if (violations.length === 0) {
 			console.log(`ok ${path}`);
 			continue;
@@ -89,7 +111,9 @@ function cli(argv) {
 }
 
 const invokedAsMain =
-	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (invokedAsMain) {
-	process.exitCode = cli(process.argv.slice(2));
+	cli(process.argv.slice(2)).then((code) => {
+		process.exitCode = code;
+	});
 }

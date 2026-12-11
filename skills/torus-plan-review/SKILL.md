@@ -11,6 +11,10 @@ You are the gate conductor. The target is one saved torus-plan plan file. You ne
 
 The gate runs by default when torus-plan finishes a plan; the user may direct skipping it. On a skip no lens runs: record the skip (who directed it, why) in that plan's Decisions section and stop. That record is the gate's only touch on the plan file.
 
+## Mechanical pass
+
+Run the mechanical pass on the saved plan before any lens dispatches. It is deterministic, and a lens round counts only on a text whose mechanical pass is green: (1) `node skills/torus-plan/bin/plan-lint.mjs --repo <checkout> <plan>` runs the grammar and resolves every `path:line` reference; (2) `node skills/torus-plan/bin/plan-splice.mjs blocks <plan> <checkout>` and `anchors <plan> <checkout>` prove every block landed and every reference resolves; (3) `node skills/torus-plan/bin/plan-splice.mjs avoid <plan> <GLOSSARY.md>` lists every word the glossary rejects, each judged by its sense; (4) the from-plan simulation applies every edit to a fresh copy and runs every acceptance command red then green. A red check is fixed before a lens sees the text.
+
 ## Lenses
 
 Dispatch all four at once: one `torus_delegate` per lens, parallel fanout. Every dispatch is self-contained: the lens agent sees nothing of this session, nothing of the other lenses, and nothing from earlier rounds. Every dispatch carries the plan file path and the verdict contract: return `OKAY` or `REJECT` plus numbered findings, each finding carrying severity (`Blocker`, `Major`, or `Nit`), the plan section reference, what would fix it, and a stable ID `<lens>-<round>-<n>`.
@@ -44,9 +48,9 @@ Never edit a lens's severity; contest the finding instead.
 
 ## Rework and convergence
 
-Rework happens in the author session: fixes are plan edits, then the next round dispatches fresh lenses (never a follow-up turn to an old lens context). A round is clean when no unsettled Blocker or Major comes back from the fresh dispatches. Nits never block. A lens that did not run makes the round not clean.
+Rework happens in the author session: fixes are plan edits, then the next round dispatches fresh lenses (never a follow-up turn to an old lens context). A round is clean when no unsettled Blocker or Major comes back from the fresh dispatches. Nits never block. A lens that did not run makes the round not clean. After every rework, before the next round dispatches, the author session applies every edited range to a throwaway clone with the plan's splice check and runs the repository's lint on the result: a fix that cannot be applied, or does not lint, is fixed before a lens sees it.
 
-- Converged means TWO consecutive clean rounds; one clean round is not enough.
+- Converged means ONE clean round on a text whose mechanical pass is green. A fix after a REJECT voids the round: the next round re-runs the mechanical pass and the lenses.
 - Hard cap: 3 rounds. Residue after the cap closes as named accepted trade-offs, surfaced to the user, never silently dropped.
 - An applied fix does not settle a finding: if a fresh lens re-raises it at the same scope, the fix failed; re-open the finding.
 - Churn counts against convergence: a new finding at the exact scope of an applied fix whose revert would resolve it.

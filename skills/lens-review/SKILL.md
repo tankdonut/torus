@@ -11,12 +11,13 @@ You are the review conductor. Four independent lenses (security, correctness, te
 
 1. Name the change-set: a commit range (`base..head`), a pasted diff, or an explicit file list. Pin the working directory the review runs in.
 2. Collect the acceptance criteria: the plan excerpt, the task's stated claims, or the behavior the change-set says it delivers. No claims to review against → ask for them; review without criteria is opinion.
-3. Name the host repository's documented coding standards (its `AGENTS.md` conventions, a contributing guide, a style page), which the conformance lens holds the smell baseline against. When the repository documents none, say so in that lens's dispatch and the baseline applies as written.
-4. If a work ledger is bound to this session, read its tail first (`tail -n 20` of the active work ledger). Sibling context and prior findings tell each lens what to probe harder.
+3. Scale the review to the change-set. Count its files and changed lines (`git diff --numstat <base>..<head>`). A change-set of at most three files with at most 80 changed lines that adds no file and touches no manifest or configuration page is small: dispatch two lenses, correctness and test coverage. Every other change-set is full: dispatch all four lenses. A review bound to the `torus auto` lens stage is always full: its driver counts four verdict rows. Name the scale in the report.
+4. Name the host repository's documented coding standards (its `AGENTS.md` conventions, a contributing guide, a style page), which the conformance lens holds the smell baseline against. When the repository documents none, say so in that lens's dispatch and the baseline applies as written.
+5. If a work ledger is bound to this session, read its tail first (`tail -n 20` of the active work ledger). Sibling context and prior findings tell each lens what to probe harder.
 
 ## Lenses
 
-Dispatch all four at once: one `torus_delegate` per lens, agent `reviewer`, parallel fanout. Each dispatch is self-contained (the reviewer sees nothing of this session) and carries:
+Dispatch the lenses the scale step names at once: one `torus_delegate` per lens, agent `reviewer`, parallel fanout. Each dispatch is self-contained (the reviewer sees nothing of this session) and carries:
 
 - The diff scope (commit range or files) and the working directory.
 - The round number and the acceptance criteria, verbatim.
@@ -29,14 +30,14 @@ Dispatch all four at once: one `torus_delegate` per lens, agent `reviewer`, para
 
 **Test coverage**. Do the tests prove the claims? Check each criterion has a test that fails without the implementation; check failure-path coverage (error, empty, corrupt, concurrent, not only the happy path); check fixtures are honest: real shapes from the domain, not echoes of the code's own assumptions.
 
-**Conformance**. Does the change-set deliver the criteria, line by line? Walk from the criteria to the diff, the opposite direction from the correctness lens, and report three kinds of finding: (a) a line the change-set does not implement, or implements in part; (b) behavior the change-set adds that no line asked for, a Must NOT list included when the criteria carry one; (c) a line that looks implemented but whose code reads wrong against it. Every finding quotes the line of the criteria it answers. Then judge the shape of the change against the smell baseline below.
+**Conformance**. Does the change-set deliver the criteria, line by line? Walk from the criteria to the diff, the opposite direction from the correctness lens, and report three kinds of finding: (a) a line the change-set does not implement, or implements in part; (b) behavior the change-set adds that no line asked for, a Must NOT list included when the criteria carry one; (c) a line that looks implemented but whose code reads wrong against the line's own wording; a break the line does not name is the correctness lens's counterexample. Every finding quotes the line of the criteria it answers. Then judge the shape of the change against the smell baseline below.
 
 ## Smell baseline
 
 The smell baseline is a fixed set of code smells from Fowler's _Refactoring_ (chapter 3). The conformance lens holds the diff against it, whether or not the host repository documents its standards. Two rules bind it:
 
 - **The repository overrides.** A documented standard of the host repository wins: where its conventions endorse a shape the baseline would flag, the lens reports nothing for it.
-- **A judgement, never a violation.** Each smell is a labelled heuristic: the lens titles its finding `possible <smell>`, as in `possible Feature Envy`. The lens reports it as a Nit with the hunk quoted, so a smell alone never makes the lens REJECT. Anything the repository's tooling already enforces is skipped.
+- **A judgement, never a violation.** Each smell is a labelled heuristic: the lens titles its finding `possible <smell>`, as in `possible Feature Envy`. The lens reports it as a Nit with the hunk quoted, so a smell alone never makes the lens REJECT. Anything the repository's tooling already enforces is skipped. The lens reports at most three smell findings per file and names the rest by count, so the baseline cannot crowd a round's answer. The conductor runs the baseline on every round unless the host repository's conventions limit it to the first, which the Setup standards step reads.
 
 Each smell reads what it is, then how to fix it. Match each against the diff:
 
@@ -57,7 +58,7 @@ Each smell reads what it is, then how to fix it. Match each against the diff:
 
 ## Aggregation
 
-Merge the four verdicts yourself:
+Merge the verdicts yourself:
 
 - ANY `REJECT` blocks the change-set: no amount of OKAY offsets it.
 - Merge overlapping findings across lenses; keep every original ID on the merged finding.
@@ -79,7 +80,7 @@ Never edit a lens's severity; contest the finding instead.
 
 Rework happens in the author session: fixes land on the change-set, then the next round dispatches fresh lenses on the new diff (never a follow-up turn to an old lens context). A round is clean when no unsettled Blocker or Major comes back and every lens ran. Convergence is scoped to the diff the round reviewed:
 
-- A clean round converges when no fix has changed the diff since that round reviewed it; when fixes land between rounds, two consecutive clean rounds are required.
+- A clean round converges when the repository's checks pass on the same diff and no fix has changed it since that round reviewed it; when fixes land between rounds, the next round re-runs the checks and the lenses.
 - Hard cap: 3 rounds. Residue after the cap closes as named accepted trade-offs, surfaced to the user, never silently dropped.
 
 ## Evidence

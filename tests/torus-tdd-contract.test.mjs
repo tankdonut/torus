@@ -102,3 +102,7 @@ test("the credit cannot drift", () => {
 	);
 	assert.ok(skill.includes("used under its MIT license"), "torus-tdd lost its credit license");
 });
+
+test("the loop keeps the failing run and the builder learns the worktree facts once", () => {
+	assert.ok(skill.includes("Keep the failing run"), "torus-tdd lost the keep-the-failing-run rule");
+});

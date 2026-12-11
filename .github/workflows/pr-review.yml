@@ -203,7 +203,7 @@ jobs:
           # files through its read tool at the given absolute paths (verified
           # working in a live conductor run).
           # shellcheck disable=SC2016
-          PROMPT='/skill:lens-review Review the change-set defined by the fenced blocks in the files @/home/runner/work/_temp/pr-review/pri-fenced.txt and @/home/runner/work/_temp/pr-review/diff-fenced.txt. The acceptance criteria are the PR title and body in the payload.title and payload.body fence fields: check the diff against that stated intent, plus general correctness and security of the change itself. The working directory is the repository checkout (the current working directory). This is review round 1. Return your aggregate findings as your final answer, ending with a single line VERDICT: OKAY or VERDICT: REJECT.'
+          PROMPT='/skill:lens-review Review the change-set defined by the fenced blocks in the files @/home/runner/work/_temp/pr-review/pri-fenced.txt and @/home/runner/work/_temp/pr-review/diff-fenced.txt. The acceptance criteria are the PR title and body in the payload.title and payload.body fence fields: State the body's claims as a numbered list before reviewing, and quote the claim each finding answers; check the diff against that stated intent, plus general correctness and security of the change itself. The working directory is the repository checkout (the current working directory). This is review round 1. Return your aggregate findings as your final answer, ending with a single line VERDICT: OKAY or VERDICT: REJECT.'
 
           START="$(date +%s)"
           TORUS_AUTOMODE_PROFILE=ci TORUS_SANDBOX=off TORUS_DELEGATE_BACKGROUND=0 \

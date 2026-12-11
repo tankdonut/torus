@@ -10,7 +10,7 @@ Generated files are exempt where the machine owns the bytes: `CHANGELOG.md` (rel
 - Address the reader directly: "you", never "the user".
 - Imperative for steps: "Run `./make.sh check`", not "You will need to run ...".
 - Present tense unless describing future behavior.
-- Sentences under 20 words. If you re-read a sentence to parse it, split it.
+- Sentences under 20 words. If you re-read a sentence to parse it, split it. A list-shaped glossary definition and an ADR's option or consequence sentence may run past twenty words: length alone is not a finding in them.
 - Contractions where they warm the tone.
 
 ## Terminology

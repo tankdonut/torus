@@ -3,7 +3,14 @@
 // single-file HTML dossier. All raw HTML in the input is escaped and
 // displayed as text: nothing passes through.
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -711,7 +718,7 @@ function cli(argv) {
 }
 
 const invokedAsMain =
-	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (invokedAsMain) {
 	cli(process.argv.slice(2));
 }

@@ -47,7 +47,7 @@
 // hook is needed.
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -102,7 +102,7 @@ function cli(argv) {
 }
 
 const invokedAsMain =
-	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+	Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (invokedAsMain) {
 	process.exitCode = cli(process.argv.slice(2));
 }

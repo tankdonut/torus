@@ -74,3 +74,11 @@ test("husky-prepare: propagates husky's exit code", (t) => {
 	const run = runPrepare(dir);
 	assert.equal(run.status, 3, "a failing husky must fail the install");
 });
+
+test("the pre-commit hook scrubs the harness's variables before the checks run", () => {
+	const hook = readFileSync(path.join(root, ".husky", "pre-commit"), "utf8");
+	assert.ok(
+		hook.includes("unset TORUS_ENGINE_CHILD TORUS_STATE_DIR TORUS_SCRATCH_DIR TORUS_TRACKER"),
+		"the hook must unset the harness's variables: a commit from inside a torus session otherwise runs the suite with the child marker and the live state root set",
+	);
+});

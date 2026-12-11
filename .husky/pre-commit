@@ -6,6 +6,11 @@
 # working directory like any other command.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
 
+# A commit made from inside a torus session inherits that session's harness
+# variables: the child marker changes wake delivery, and the state root points
+# the suites at the live project state instead of their own temporary one.
+unset TORUS_ENGINE_CHILD TORUS_STATE_DIR TORUS_SCRATCH_DIR TORUS_TRACKER
+
 ./make.sh typecheck
 ./make.sh lint
 ./make.sh test
