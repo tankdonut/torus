@@ -284,3 +284,22 @@ test("lens-review conformance lens and smell baseline cannot drift", () => {
 		"torus-execute lost the four-lens fan-out of F1",
 	);
 });
+
+test("the Seams wiring from torus-plan through torus-execute to torus-tdd cannot drift", () => {
+	assert.ok(
+		planSkill.includes("One that is new, or open in shape, is asked as an owner-decision (step 2)"),
+		"torus-plan lost the owner-decision rule for a new or open seam",
+	);
+	assert.ok(
+		planSkill.includes(
+			"A seam the repository already fixes is read from its evidence and written down",
+		),
+		"torus-plan lost the evidence rule for a seam the repository fixes",
+	);
+	assert.ok(
+		executeSkill.includes(
+			"the [torus-tdd](../torus-tdd/SKILL.md) skill through the delegation's `skills` parameter",
+		),
+		"torus-execute lost the torus-tdd skill in builder dispatches",
+	);
+});
