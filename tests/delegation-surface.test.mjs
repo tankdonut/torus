@@ -411,8 +411,8 @@ test("delegation ending in an engine-signaled model error fails red with the err
 			0,
 			"the engine finalized cleanly — the failure is the error signal",
 		);
-		// Three rejected legs, three turns each: the walk's cumulative spend.
-		assert.equal(outcome.details.turns, 9);
+		// Four rejected legs, three turns each: the walk's cumulative spend.
+		assert.equal(outcome.details.turns, 12);
 		assert.equal(
 			outcome.details.model,
 			"opencode-go/glm-5.3-flash",

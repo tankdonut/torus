@@ -19,7 +19,12 @@ process.env["OPENCODE_API_KEY"] = "torus-test-dummy";
 
 const providers = await import("../extensions/providers/index.ts");
 
-const DEFAULT_PRIMARY = ["zai/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"];
+const DEFAULT_PRIMARY = [
+	"zai/glm-5.4",
+	"opencode-go/glm-5.4",
+	"zai/glm-5.3-flash",
+	"opencode-go/glm-5.3-flash",
+];
 
 function erroredAssistant(overrides = {}) {
 	return {
@@ -41,6 +46,11 @@ function harness(model = { provider: "zai", id: "glm-5.4", contextWindow: 128000
 	const setModelCalls = [];
 	const notifies = [];
 	const models = {
+		"opencode-go/glm-5.4": {
+			provider: "opencode-go",
+			id: "glm-5.4",
+			contextWindow: 128000,
+		},
 		"zai/glm-5.3-flash": { provider: "zai", id: "glm-5.3-flash", contextWindow: 128000 },
 		"opencode-go/glm-5.3-flash": {
 			provider: "opencode-go",
@@ -126,7 +136,7 @@ test("quota-exhausted head falls back to the next chain model and re-runs the tu
 		const { handlers, setModelCalls, notifies, ctx } = harness();
 		handlers["turn_end"](turnEndEvent(erroredAssistant()), ctx);
 		const result = await handlers["agent_before_settle"](settleEvent(), ctx);
-		assert.deepEqual(setModelCalls, ["zai/glm-5.3-flash"], "walks to the next primary candidate");
+		assert.deepEqual(setModelCalls, ["opencode-go/glm-5.4"], "walks to the next primary candidate");
 		assert.deepEqual(result, {
 			entries: [{ type: "context_edit", targetId: "entry-errored", replacement: null }],
 			continue: true,
@@ -138,7 +148,7 @@ test("quota-exhausted head falls back to the next chain model and re-runs the tu
 		);
 		assert.ok(
 			notifies[0].message.includes("zai/glm-5.4") &&
-				notifies[0].message.includes("zai/glm-5.3-flash"),
+				notifies[0].message.includes("opencode-go/glm-5.4"),
 		);
 	}));
 

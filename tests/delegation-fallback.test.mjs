@@ -37,7 +37,7 @@ writeFileSync(
 process.env.TORUS_ROOT = ROOT;
 
 const ENGINE_DIR = mkdtempSync(path.join(tmpdir(), "torus-fallback-engines-"));
-// Errors only on the primary head; the flash candidate "succeeds" with an
+// Errors only on the primary head; the next candidate "succeeds" with an
 // empty-text turn (token delta keeps the tail healthy) so the live update
 // renders the progress line under the fallback note.
 const HEAD_ERROR_ENGINE = path.join(ENGINE_DIR, "head-error-engine.sh");
@@ -51,6 +51,11 @@ writeFileSync(
 		"  zai/glm-5.4)",
 		'    echo \'{"type":"session","id":"child-leg-head"}\'',
 		'    echo \'{"type":"error","error":"429 rate limited"}\'',
+		"    exit 0",
+		"    ;;",
+		"  opencode-go/glm-5.4)",
+		'    echo \'{"type":"session","id":"child-leg-flash"}\'',
+		'    echo \'{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":""}],"usage":{"input":10,"output":20}}}\'',
 		"    exit 0",
 		"    ;;",
 		"  zai/glm-5.3-flash)",
@@ -166,10 +171,10 @@ test("a head rejection fires onFallback with from/to/lastError and marks the coo
 		),
 	);
 	assert.equal(outcome.ok, true, "the walk recovered on the flash candidate");
-	assert.equal(outcome.details.model, "zai/glm-5.3-flash");
+	assert.equal(outcome.details.model, "opencode-go/glm-5.4");
 	assert.deepEqual(
 		events.map((e) => [e.from, e.to, e.exitCode, e.lastError, e.isLast]),
-		[["zai/glm-5.4", "zai/glm-5.3-flash", 0, "429 rate limited", false]],
+		[["zai/glm-5.4", "opencode-go/glm-5.4", 0, "429 rate limited", false]],
 		"one event: the rejected head moving down-chain",
 	);
 	assert.equal(roster.isModelMemoFailed("zai/glm-5.4"), true, "the rejected head sits out");
@@ -203,10 +208,10 @@ test("an exhausted walk marks the last candidate with isLast and to null", async
 		),
 	);
 	assert.equal(outcome.ok, false, "every candidate failed");
-	assert.equal(events.length, 3, "every rejected candidate including the last fired");
+	assert.equal(events.length, 4, "every rejected candidate including the last fired");
 	assert.deepEqual(
 		events.map((e) => e.from),
-		["zai/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+		["zai/glm-5.4", "opencode-go/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
 		"the events follow the primary chain in order",
 	);
 	const last = events[events.length - 1];
@@ -254,7 +259,7 @@ test("torus_delegate streams the note live and carries it in the result + detail
 	const live = updates.map((u) => String(u.content?.[0]?.text ?? "")).join("\n");
 	assert.match(
 		live,
-		/↻ zai\/glm-5\.4 produced no work \(429 rate limited\) — falling back to zai\/glm-5\.3-flash/,
+		/↻ zai\/glm-5\.4 produced no work \(429 rate limited\) — falling back to opencode-go\/glm-5\.4/,
 		"a mid-run update carries the fallback note",
 	);
 	assert.match(
@@ -274,7 +279,7 @@ test("torus_delegate streams the note live and carries it in the result + detail
 		"details.fallbacks carries the event",
 	);
 	assert.equal(fallbacks[0].from, "zai/glm-5.4");
-	assert.equal(fallbacks[0].to, "zai/glm-5.3-flash");
+	assert.equal(fallbacks[0].to, "opencode-go/glm-5.4");
 	assert.equal(fallbacks[0].lastError, "429 rate limited");
 	assert.ok(
 		customs.some((m) => m.customType === "torus.delegation-result"),

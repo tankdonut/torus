@@ -35,7 +35,7 @@ import { gateExtension, type PlatformSupport } from "../platform.ts";
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
 export const MODEL_CHAINS = {
-	primary: ["zai/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+	primary: ["zai/glm-5.4", "opencode-go/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
 	fast: ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
 } as const satisfies Record<string, readonly string[]>;
 

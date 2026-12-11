@@ -68,7 +68,12 @@ writeFileSync(
 process.env.TORUS_ROOT = ROOT;
 
 const CONFIG_JSON = path.join(HOME, "config.json");
-const DEFAULT_PRIMARY = ["zai/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"];
+const DEFAULT_PRIMARY = [
+	"zai/glm-5.4",
+	"opencode-go/glm-5.4",
+	"zai/glm-5.3-flash",
+	"opencode-go/glm-5.3-flash",
+];
 const DEFAULT_FAST = ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"];
 
 const ENGINE_DIR = mkdtempSync(path.join(tmpdir(), "torus-chains-fake-engines-"));
@@ -165,7 +170,7 @@ test("no chains section → built-in defaults, byte-identical", () => {
 	assert.equal(roster.personaModel("worker"), DEFAULT_PRIMARY[0]);
 	assert.deepEqual(
 		roster.availableModels(),
-		["zai/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+		["zai/glm-5.4", "opencode-go/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
 		"deduped union of both chains",
 	);
 });
@@ -778,8 +783,8 @@ test("no-work cooldown: a memoized head drops from resolution until the TTL expi
 	// the same millisecond under load.
 	const now = Date.now();
 	roster.markModelFailed("zai/glm-5.4", now);
-	assert.equal(roster.resolveModels("primary")[0], "zai/glm-5.3-flash");
-	assert.equal(roster.plannedRunModel("worker"), "zai/glm-5.3-flash");
+	assert.equal(roster.resolveModels("primary")[0], "opencode-go/glm-5.4");
+	assert.equal(roster.plannedRunModel("worker"), "opencode-go/glm-5.4");
 	assert.equal(roster.isModelMemoFailed("zai/glm-5.4", now + 299_999), true, "just inside the TTL");
 	assert.equal(
 		roster.isModelMemoFailed("zai/glm-5.4", now + 300_000),
@@ -807,7 +812,7 @@ test("no-work cooldown: exact-id overrides bypass the memo, chain shorthands rid
 	roster.resetFailureMemoForTesting();
 	roster.markModelFailed("zai/glm-5.4");
 	assert.equal(roster.resolveRequestedModel("zai/glm-5.4"), "zai/glm-5.4");
-	assert.equal(roster.resolveRequestedModel("primary"), "zai/glm-5.3-flash");
+	assert.equal(roster.resolveRequestedModel("primary"), "opencode-go/glm-5.4");
 	assert.equal(roster.plannedRunModel("worker", "zai/glm-5.4"), "zai/glm-5.4");
 	roster.resetFailureMemoForTesting();
 });

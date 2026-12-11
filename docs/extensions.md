@@ -66,7 +66,7 @@ No tools, commands, or hooks.
 
 #### Model chains
 
-Registers no providers of its own: both chain providers are built into stock pi, so authenticate via `/login zai` and `/login opencode-go`, their env vars (`ZAI_API_KEY`, `OPENCODE_API_KEY`), or a models.json `apiKey`. Built-in chains: primary `zai/glm-5.4 → zai/glm-5.3-flash → opencode-go/glm-5.3-flash`, fast `zai/glm-5.3-flash → opencode-go/glm-5.3-flash`.
+Registers no providers of its own: both chain providers are built into stock pi, so authenticate via `/login zai` and `/login opencode-go`, their env vars (`ZAI_API_KEY`, `OPENCODE_API_KEY`), or a models.json `apiKey`. Built-in chains: primary `zai/glm-5.4 → opencode-go/glm-5.4 → zai/glm-5.3-flash → opencode-go/glm-5.3-flash`, fast `zai/glm-5.3-flash → opencode-go/glm-5.3-flash`.
 
 Chain resolution credential-gates the built-in providers with a presence-only check: a provider counts when any source answers (its env var holds a non-empty value, the engine's auth.json has a stored credential, or its models.json entry carries a non-empty `apiKey`; an unresolved `$NAME` literal counts, the engine expands it at request time). No credential value is ever read, logged, or stored by the gate. A credential-less provider prints one startup notice naming the provider and its env var, and its chain entries filter out of every resolution; `providers`-section declarations stay un-gated (their auth is endpoint-specific and not introspectable generically).
 
@@ -86,7 +86,7 @@ Overridden entries ride the same provider-availability filter as the defaults: a
 
 The delegation walk respawns a fresh engine per chain candidate, but the main session is one long-lived engine process, so it gets the same down-chain behavior inside itself. When a run settles on an engine-signaled model-error turn (pi's auto-retry has already exhausted its same-model budget by then), the walker switches the session to the next credentialed chain candidate via `pi.setModel`, drops the failed attempt from model context (the raw error message stays in session history), and requests one boundary continuation so the next model re-runs the turn. The failed model joins the session no-work cooldown, so children and every other chain consumer skip it for the cooldown window too.
 
-The walk never fires when the session's current model sits outside both chains (a model the user picked outside torus's chains stays the engine's own business), when the chain is exhausted behind it, when the failure is a context overflow (compaction recovery owns that), or when `pi.setModel` reports no auth for the target; in each case the error surfaces as before. A quota-exhausted provider therefore degrades into the next chain leg instead of a dead session; with the built-in chains a Z.ai weekly or monthly limit on `zai/glm-5.4` hands the turn to `zai/glm-5.3-flash`, then to `opencode-go/glm-5.3-flash`.
+The walk never fires when the session's current model sits outside both chains (a model the user picked outside torus's chains stays the engine's own business), when the chain is exhausted behind it, when the failure is a context overflow (compaction recovery owns that), or when `pi.setModel` reports no auth for the target; in each case the error surfaces as before. A quota-exhausted provider therefore degrades into the next chain leg instead of a dead session; with the built-in chains a Z.ai weekly or monthly limit on `zai/glm-5.4` hands the turn to `opencode-go/glm-5.4`, then to `zai/glm-5.3-flash`, then to `opencode-go/glm-5.3-flash`.
 
 #### Concurrency caps
 
