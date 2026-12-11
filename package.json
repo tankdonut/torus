@@ -78,9 +78,9 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.5.15",
-		"@earendil-works/pi-ai": "1.7.0",
-		"@earendil-works/pi-coding-agent": "1.7.0",
-		"@earendil-works/pi-tui": "1.7.0",
+		"@earendil-works/pi-ai": "1.8.0",
+		"@earendil-works/pi-coding-agent": "1.8.0",
+		"@earendil-works/pi-tui": "1.8.0",
 		"@types/node": "^26.0.0",
 		"husky": "^9.1.7",
 		"markdownlint-cli2": "^0.24.0",
@@ -106,7 +106,6 @@
 			"zod": "^4.6.6"
 		},
 		"@earendil-works/pi-coding-agent": {
-			"cross-spawn": "7.1.2",
 			"minimatch": "11.0.10"
 		}
 	}
