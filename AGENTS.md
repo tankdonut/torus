@@ -50,6 +50,8 @@
 | Project vocabulary, and the reasons behind its hard-to-reverse decisions | `GLOSSARY.md`, `docs/adr/` |
 | Issue tracker: backend, label vocabulary lookup, ticket conventions | `docs/agents/tracker.md` |
 
+@docs/agents/tracker.md
+
 ## Conventions
 
 - Quality gates: Biome lint/format (`biome.json`) + strict `tsc --noEmit` + `node:test`, enforced by husky pre-commit (typecheck + lint + test); CI (`.github/workflows/ci.yml`) runs lint + typecheck + smoke + the Helm chart gate.
