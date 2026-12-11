@@ -33,6 +33,21 @@ test("helm chart: appVersion tracks package.json (release-please bumps both)", (
 	);
 });
 
+test("helm chart: release-please reaches Chart.yaml through the generic updater only", () => {
+	// A bare path in extra-files ends in .yaml, so release-please runs its
+	// YAML updater first: that sets the chart's own `version` to the release,
+	// leaves `appVersion` alone, and dumps the file without comments, taking
+	// the x-release-please-version marker with it. The object form runs the
+	// line-oriented generic updater alone.
+	const config = JSON.parse(readFileSync(path.join(root, "release-please-config.json"), "utf8"));
+	const entry = (config.packages?.["."]?.["extra-files"] ?? []).find(
+		(file) =>
+			typeof file === "object" && file !== null && file.path === "deploy/helm/torus/Chart.yaml",
+	);
+	assert.ok(entry, "extra-files must list Chart.yaml as an object, not as a bare path");
+	assert.equal(entry.type, "generic");
+});
+
 test("helm chart: kagent registration is opt-in and the serve deployment is the default", () => {
 	assert.equal(values.kagent.enabled, false);
 	assert.equal(values.serve.enabled, true);
