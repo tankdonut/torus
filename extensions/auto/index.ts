@@ -42,9 +42,9 @@
  *   Acceptance, exactly: poll the bound ledger
  *   `<stateDir>/work/<slug>.ledger.jsonl` for rows appended after the
  *   stage started; any `verified` row with `"verdict": "REJECT"` fails the
- *   stage named; three or more `verified` rows with `"verdict": "OKAY"` and
- *   zero REJECT pass it (the simpler ≥3-OKAY acceptance — the full
- *   three-lens identity is the skill's business, not the driver's). If the
+ *   stage named; four or more `verified` rows with `"verdict": "OKAY"` and
+ *   zero REJECT pass it (one row per lens: the four lenses of
+ *   `skills/lens-review` are the skill's business, not the driver's). If the
  *   one-shot exits with no ledger rows (an unbound session lands verdicts in
  *   the final answer instead), the captured stdout's last
  *   `VERDICT: OKAY|REJECT` line decides — the second signal is documented in
@@ -688,7 +688,7 @@ async function pollLensVerdict(
 		if (verified.some((r) => r["verdict"] === "REJECT")) {
 			return { ok: false, verdict: "REJECT", artifact: ledgerFile, error: "lens-reject" };
 		}
-		if (verified.filter((r) => r["verdict"] === "OKAY").length >= 3) {
+		if (verified.filter((r) => r["verdict"] === "OKAY").length >= 4) {
 			return { ok: true, verdict: "OKAY", artifact: ledgerFile };
 		}
 		return null;

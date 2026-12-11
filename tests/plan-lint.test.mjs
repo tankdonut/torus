@@ -357,7 +357,7 @@ surface.
 ### Final verification wave
 
 - [x] F1. Plan-compliance + code-quality review
-  Delegated to the reviewer with this plan path and the landed commits; code range runs lens-review's three lenses (security, correctness, test coverage) per the execute skill; verdicts land as ledger verified rows.
+  Delegated to the reviewer with this plan path and the landed commits; code range runs lens-review's four lenses (security, correctness, test coverage, conformance) per the execute skill; verdicts land as ledger verified rows.
 - [x] F2. Stopping-condition QA on the real surface
   Boot \`torus serve\` on a scratch port with a webhook trigger whose template renders a hostile payload (marker collision + zero-width + oversized field); POST the webhook with the per-trigger secret; poll the delegation transcript and capture the fenced/stripped/capped task block as the artifact. Separately round-trip a GitHub-event-shaped JSON through \`node runtime/bin/fence.mjs\` and capture the output. Both artifacts named in the completion report.
 - [x] F3. Ideal-state fidelity
