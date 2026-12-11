@@ -38,9 +38,11 @@ The `ui` extension polls the count on `session_start` and every `turn_start`, pl
 
 #### MCP spec status
 
-The pinned engine speaks the MCP **2025-11-25** revision (its own docs cite `modelcontextprotocol.io/specification/2025-11-25`, e.g. the server resources page). The **2026-07-28** GA revision is the ecosystem's direction: protocol sessions, the `initialize` handshake, and stream resumability are gone, making stateless servers the default posture. The TypeScript SDK's v2 line (`@modelcontextprotocol/server` + client) implements it, while v1.x is maintenance-only.
+The pinned engine opens every MCP connection on the **2025-11-25** revision with an `initialize` handshake (its own docs cite `modelcontextprotocol.io/specification/2025-11-25`, e.g. the server resources page). It also speaks the **2026-07-28** GA revision, the ecosystem's stateless direction. That revision drops protocol sessions, the `initialize` handshake, and stream resumability.
 
-torus holds no SDK dependency of its own. When the engine moves to an SDK line speaking 2026-07-28, torus rides the normal `feat(deps)` engine-pin bump. Until then, prefer MCP servers that work stateless-agnostically (most stdio servers do).
+When a server rejects `initialize`, the engine switches to `2026-07-28` after a `server/discover` request. Set `"protocol": "2026-07-28"` in `mcp.json` to select that revision for a server that speaks both. The TypeScript SDK's v2 line (`@modelcontextprotocol/server` + client) implements the stateless revision, while v1.x is maintenance-only.
+
+torus holds no SDK dependency of its own; the engine's MCP client owns the protocol. Prefer MCP servers that work stateless-agnostically (most stdio servers do).
 
 #### Exposure policy
 
