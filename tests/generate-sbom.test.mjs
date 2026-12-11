@@ -34,6 +34,8 @@ function fixtureLock() {
 }
 
 test("generate-sbom: CycloneDX from the lock, links and versionless entries skipped", () => {
+	// A fresh checkout has no dist/ until a binary build creates it; mkdtemp needs its parent.
+	mkdirSync(path.join(root, "dist"), { recursive: true });
 	const dir = mkdtempSync(path.join(root, "dist", "generate-sbom-test-"));
 	try {
 		mkdirSync(path.join(dir, "stage"), { recursive: true });
