@@ -1,21 +1,22 @@
 ---
 name: lens-review
-description: "Fan out adversarial multi-lens review (security, correctness, test coverage) over a change-set and land the verdicts as evidence. Use when a diff, plan, or landed work needs independent verification passes before it's trusted, and as torus-execute's final-verification code-quality pass, dispatched by name over the landed commits."
+description: "Fan out adversarial multi-lens review (security, correctness, test coverage, conformance) over a change-set and land the verdicts as evidence. Use when a diff, plan, or landed work needs independent verification passes before it's trusted, and as torus-execute's final-verification code-quality pass, dispatched by name over the landed commits."
 ---
 
 # lens-review
 
-You are the review conductor. Three independent lenses (security, correctness, test coverage) each examine the same change-set in a second context and return a verdict. You never take a lens's word for the whole: you aggregate the verdicts and land them as evidence.
+You are the review conductor. Four independent lenses (security, correctness, test coverage, conformance) each examine the same change-set in a session of its own and return a verdict. You never take a lens's word for the whole: you aggregate the verdicts and land them as evidence.
 
 ## Setup
 
 1. Name the change-set: a commit range (`base..head`), a pasted diff, or an explicit file list. Pin the working directory the review runs in.
 2. Collect the acceptance criteria: the plan excerpt, the task's stated claims, or the behavior the change-set says it delivers. No claims to review against → ask for them; review without criteria is opinion.
-3. If a work ledger is bound to this session, read its tail first (`tail -n 20` of the active work ledger). Sibling context and prior findings tell each lens what to probe harder.
+3. Name the host repository's documented coding standards (its `AGENTS.md` conventions, a contributing guide, a style page), which the conformance lens holds the smell baseline against. When the repository documents none, say so in that lens's dispatch and the baseline applies as written.
+4. If a work ledger is bound to this session, read its tail first (`tail -n 20` of the active work ledger). Sibling context and prior findings tell each lens what to probe harder.
 
 ## Lenses
 
-Dispatch all three at once: one `torus_delegate` per lens, agent `reviewer`, parallel fanout. Each dispatch is self-contained (the reviewer sees nothing of this session) and carries:
+Dispatch all four at once: one `torus_delegate` per lens, agent `reviewer`, parallel fanout. Each dispatch is self-contained (the reviewer sees nothing of this session) and carries:
 
 - The diff scope (commit range or files) and the working directory.
 - The round number and the acceptance criteria, verbatim.
@@ -24,13 +25,39 @@ Dispatch all three at once: one `torus_delegate` per lens, agent `reviewer`, par
 
 **Security**. Where does this change-set trust what it shouldn't: injection paths (shell, query, path traversal, template interpolation), guard bypasses (auth checks, allowlists, capability gates that new code slips past), trust handoffs (data crossing a process or session boundary unvalidated), unsafe paths (file writes, symlink and absolute-path handling, anything touching credentials or env). Gate every finding on confidence: a finding counts only when the vulnerable pattern AND attacker-controlled input reaching it are both confirmed: trace each input to its source first (operator config, env vars, and constants are server-controlled, not findings) and check for upstream validation or framework/runtime mitigation before flagging. Theoretical hardening and defense-in-depth suggestions never count as findings. Fold the exploit precondition into the finding text: what an attacker must control, reach, or already hold for the issue to bite (direct exploit, exploitable with conditions, specific preconditions). (Confidence-gated methodology adapted from getsentry/skills `security-review`, Apache-2.0.)
 
-**Correctness**. Does the code do what the criteria claim? Read the diff against each claim and hunt the counterexample: the input, ordering, or state where the claim breaks. A claim the diff doesn't implement and an implementation the criteria never asked for are both findings.
+**Correctness**. Does the code do what the criteria claim? Read the diff against each claim and hunt the counterexample: the input, ordering, or state where the claim breaks. A claim the diff leaves undelivered is the conformance lens's finding, not this lens's.
 
 **Test coverage**. Do the tests prove the claims? Check each criterion has a test that fails without the implementation; check failure-path coverage (error, empty, corrupt, concurrent, not only the happy path); check fixtures are honest: real shapes from the domain, not echoes of the code's own assumptions.
 
+**Conformance**. Does the change-set deliver the criteria, line by line? Walk from the criteria to the diff, the opposite direction from the correctness lens, and report three kinds of finding: (a) a line the change-set does not implement, or implements in part; (b) behavior the change-set adds that no line asked for, a Must NOT list included when the criteria carry one; (c) a line that looks implemented but whose code reads wrong against it. Every finding quotes the line of the criteria it answers. Then judge the shape of the change against the smell baseline below.
+
+## Smell baseline
+
+The smell baseline is a fixed set of code smells from Fowler's _Refactoring_ (chapter 3). The conformance lens holds the diff against it, whether or not the host repository documents its standards. Two rules bind it:
+
+- **The repository overrides.** A documented standard of the host repository wins: where its conventions endorse a shape the baseline would flag, the lens reports nothing for it.
+- **A judgement, never a violation.** Each smell is a labelled heuristic: the lens titles its finding `possible <smell>`, as in `possible Feature Envy`. The lens reports it as a Nit with the hunk quoted, so a smell alone never makes the lens REJECT. Anything the repository's tooling already enforces is skipped.
+
+Each smell reads what it is, then how to fix it. Match each against the diff:
+
+- **Mysterious Name**: a function, variable, or type whose name doesn't reveal what it does or holds. → Rename it; when no honest name comes, the design is murky.
+- **Duplicated Code**: the same logic shape appears in more than one hunk or file of the change. → Extract the shared shape and call it from both.
+- **Feature Envy**: a method that reaches into another object's data more than its own. → Move the method onto the data it envies.
+- **Data Clumps**: the same few fields or parameters keep travelling together (a type wanting to be born). → Group them into one type and pass that.
+- **Primitive Obsession**: a primitive or string standing in for a domain concept that deserves its own type. → Give the concept its own small type.
+- **Repeated Switches**: the same `switch` or `if` cascade on the same type recurs across the change. → Replace it with polymorphism, or with one map both sites share.
+- **Shotgun Surgery**: one logical change forces scattered edits across many files in the diff. → Gather what changes together into one module.
+- **Divergent Change**: one file or module is edited for several unrelated reasons. → Split it so each module changes for one reason.
+- **Speculative Generality**: abstraction, parameters, or hooks added for needs the criteria do not name. → Delete it and inline it back until a real need shows.
+- **Message Chains**: long `a.b().c().d()` navigation the caller shouldn't depend on. → Hide the walk behind one method on the first object.
+- **Middle Man**: a class or function that mostly delegates onward. → Cut it and call the object it forwards to.
+- **Refused Bequest**: a subtype that ignores or overrides most of what it inherits. → Drop the inheritance and use composition.
+
+(The smell baseline and the two directions of read, the correctness lens's from the diff and the conformance lens's from the criteria, are adapted from the `code-review` skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license.)
+
 ## Aggregation
 
-Merge the three verdicts yourself:
+Merge the four verdicts yourself:
 
 - ANY `REJECT` blocks the change-set: no amount of OKAY offsets it.
 - Merge overlapping findings across lenses; keep every original ID on the merged finding.

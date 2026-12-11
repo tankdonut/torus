@@ -211,3 +211,76 @@ test("lens-review convergence rules cannot drift", () => {
 		"lens-review lost the residue rule",
 	);
 });
+
+test("lens-review conformance lens and smell baseline cannot drift", () => {
+	assert.ok(
+		lensSkill.includes(
+			"Four independent lenses (security, correctness, test coverage, conformance)",
+		),
+		"lens-review lost the fourth lens in its opening",
+	);
+	assert.ok(
+		lensSkill.includes("Dispatch all four at once"),
+		"lens-review lost the four-lens dispatch",
+	);
+	assert.ok(
+		lensSkill.includes(
+			"Walk from the criteria to the diff, the opposite direction from the correctness lens",
+		),
+		"lens-review lost the conformance lens's direction of read",
+	);
+	assert.ok(
+		lensSkill.includes("Every finding quotes the line of the criteria it answers"),
+		"lens-review lost the quote-the-line rule",
+	);
+	assert.ok(
+		lensSkill.includes(
+			"behavior the change-set adds that no line asked for, a Must NOT list included when the criteria carry one",
+		),
+		"lens-review lost the scope-creep finding of the conformance lens",
+	);
+	assert.ok(
+		lensSkill.includes("A claim the diff leaves undelivered is the conformance lens's finding"),
+		"lens-review lost the boundary between the correctness and conformance lenses",
+	);
+	assert.ok(
+		lensSkill.includes("A documented standard of the host repository wins"),
+		"lens-review lost the repository-overrides rule of the smell baseline",
+	);
+	assert.ok(
+		lensSkill.includes(
+			"reports it as a Nit with the hunk quoted, so a smell alone never makes the lens REJECT",
+		),
+		"lens-review lost the judgement-call severity of the smell baseline",
+	);
+	assert.ok(
+		lensSkill.includes("Anything the repository's tooling already enforces is skipped"),
+		"lens-review lost the tooling exemption of the smell baseline",
+	);
+	for (const smell of [
+		"Mysterious Name",
+		"Duplicated Code",
+		"Feature Envy",
+		"Data Clumps",
+		"Primitive Obsession",
+		"Repeated Switches",
+		"Shotgun Surgery",
+		"Divergent Change",
+		"Speculative Generality",
+		"Message Chains",
+		"Middle Man",
+		"Refused Bequest",
+	]) {
+		assert.ok(lensSkill.includes(`**${smell}**`), `lens-review lost the ${smell} smell`);
+	}
+	assert.ok(
+		lensSkill.includes("Merge the four verdicts yourself"),
+		"lens-review lost the four-verdict merge",
+	);
+	assert.ok(
+		executeSkill.includes(
+			"fan out its four lenses (security, correctness, test coverage, conformance), the criteria for the last being the landed tasks' lines",
+		),
+		"torus-execute lost the four-lens fan-out of F1",
+	);
+});
