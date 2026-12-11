@@ -8,4 +8,4 @@ type: application
 # Chart version: bump when templates or values change.
 version: 0.1.0
 # App version tracks package.json (release-please bumps both; tests/helm-chart.test.mjs asserts they match).
-appVersion: "0.24.0" # x-release-please-version
+appVersion: "0.25.0" # x-release-please-version
