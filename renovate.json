@@ -17,17 +17,22 @@
   ],
   "platformAutomerge": true,
   "automergeStrategy": "squash",
+  "registryAliases": {
+    "mirror.gcr.io": "docker.io"
+  },
   "packageRules": [
     {
       "matchDatasources": ["node-version"],
       "commitMessagePrefix": "chore(deps): "
     },
     {
-      "description": "The Node.js pin and the container base image move in one PR: the container test requires the Dockerfile FROM tag to equal the .tool-versions pin, so two separate PRs leave main red between them. Renovate resolves the base image digest from its own registry lookup, the only source that reproduces the pinned identity.",
+      "description": "The Node.js pin and the container base image move in one PR: the container test requires the Dockerfile FROM tag to equal the .tool-versions pin, so two separate PRs leave main red between them. minimumGroupSize waits for .tool-versions plus both Dockerfile FROM stages (3 updates) so an earlier minimumReleaseAge expiry on nodejs.org cannot open a pin-only PR before the Docker image clears cooldown; digest-only image rebuilds stay outside this group.",
       "groupName": "Node.js and container base image",
       "groupSlug": "nodejs",
       "matchDatasources": ["node-version", "docker"],
-      "matchPackageNames": ["node", "mirror.gcr.io/library/node", "docker.io/library/node"]
+      "matchPackageNames": ["node", "mirror.gcr.io/library/node", "docker.io/library/node"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 3
     },
     {
       "matchPackageNames": [
@@ -51,6 +56,11 @@
     {
       "description": "Workflow and container base-image updates require manual review.",
       "matchManagers": ["github-actions", "dockerfile"],
+      "automerge": false
+    },
+    {
+      "description": "Node.js toolchain pin moves with the Dockerfile base image and stays manual.",
+      "matchDatasources": ["node-version"],
       "automerge": false
     },
     {
