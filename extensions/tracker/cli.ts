@@ -71,6 +71,7 @@ import {
 	redactPathLines,
 	specBody,
 	ticketBody,
+	ticketLint,
 } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
@@ -661,7 +662,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		"- Refer to an issue by its title, so the reader learns what you mean without opening the tracker.",
 		"- Open every AI comment with the disclaimer below. `brief` adds it for you.",
-		"- Keep file paths and code snippets out of text bound for a ticket, because they go stale.",
+		"- Keep file paths and code snippets out of text bound for a ticket, because they go stale, and point at nothing that lives only in a plan file: a ticket is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.",
 		"",
 		"The disclaimer:",
 		"",
@@ -691,7 +692,10 @@ async function publishSpec({ io, open }: Context, inv: PublishInvocation): Promi
 	return 0;
 }
 
-async function publishTickets({ io, open }: Context, inv: PublishInvocation): Promise<number> {
+async function publishTickets(
+	{ config, io, open }: Context,
+	inv: PublishInvocation,
+): Promise<number> {
 	const plan = lintedPlan(inv, io);
 	if (plan === null) return 2;
 	const ids = plan.waves.flatMap((wave) => wave.tasks.map((task) => task.id));
@@ -705,7 +709,7 @@ async function publishTickets({ io, open }: Context, inv: PublishInvocation): Pr
 	refuseOverLimits(plan);
 	const tracker = open(plan);
 	try {
-		await publishPlan(plan, tracker, inv.stem, io);
+		await publishPlan(plan, tracker, inv.stem, config.kind === "github", io);
 	} catch (error) {
 		const status = report(error, io);
 		io.stderr(`${resumeHint("publish-tickets")}\n`);
@@ -732,7 +736,14 @@ async function publishDecisions(
 	assertDecisionLimits(roadmap.items.filter(isOpen));
 	const tracker = open();
 	try {
-		await publishRoadmap(roadmap, tracker, inv.stem, config.labels.decision, io);
+		await publishRoadmap(
+			roadmap,
+			tracker,
+			inv.stem,
+			config.labels.decision,
+			config.kind === "github",
+			io,
+		);
 	} catch (error) {
 		const status = report(error, io);
 		if (status === 1) io.stderr(`${resumeHint("publish-decisions")}\n`);
@@ -761,6 +772,7 @@ async function publishRoadmap(
 	tracker: Tracker,
 	stem: string,
 	decision: ResolvedLabels["decision"],
+	specIsIssue: boolean,
 	io: CliIo,
 ): Promise<void> {
 	const { backend } = tracker;
@@ -788,7 +800,7 @@ async function publishRoadmap(
 				task: item.id,
 				wave: null,
 				title: item.title,
-				body: decisionTicketBody(item, stem),
+				body: decisionTicketBody(item, stem, specIsIssue ? spec.ref : undefined),
 				labels: decisionLabels(decision, item),
 			},
 			[],
@@ -899,12 +911,15 @@ function refuseOverLimits(plan: ParsedPlan): void {
 /**
  * The publish itself: a task the tracker already holds is reused, with its
  * parent and blockers restated where the tracker lacks them (`rewire`); one
- * it lacks is created blocked by every ticket of the wave before.
+ * it lacks is created blocked by every ticket of the wave before. On GitHub
+ * each new ticket names its spec issue (`Part of #<n>`); the local store's
+ * spec is the file beside the ticket, so there the line is left out.
  */
 async function publishPlan(
 	plan: ParsedPlan,
 	tracker: Tracker,
 	stem: string,
+	specIsIssue: boolean,
 	io: CliIo,
 ): Promise<void> {
 	const { backend } = tracker;
@@ -929,7 +944,7 @@ async function publishPlan(
 					task: task.id,
 					wave: wave.id,
 					title: task.title,
-					body: ticketBody(task, stem),
+					body: ticketBody(task, stem, specIsIssue ? spec.ref : undefined),
 					state: PUBLISHED_TICKET_STATE,
 				},
 				previousWave,
@@ -1188,17 +1203,19 @@ function readInvokedFile(what: "plan" | "roadmap", file: string, io: CliIo): str
 }
 
 /**
- * The parsed plan once it passes the lint. Null after the violations reached
- * stderr, one `<plan>:<line>: <message>` line each: the caller returns 2 and
- * nothing is written.
+ * The parsed plan once it passes both lints: the plan grammar's
+ * (`lintPlan`) and the ticket-bound one (`ticketLint`, the publish gate).
+ * Null after the violations reached stderr, one `<plan>:<line>: <message>`
+ * line each: the caller returns 2 and nothing is written.
  */
 function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedPlan | null {
 	const source = readInvokedFile("plan", inv.planFile, io);
-	const violations = lintPlan(source);
+	const plan = parsePlan(source);
+	const violations = [...lintPlan(source), ...ticketLint(plan)].sort((a, b) => a.line - b.line);
 	for (const violation of violations) {
 		io.stderr(`${inv.planFile}:${violation.line}: ${violation.message}\n`);
 	}
-	return violations.length === 0 ? parsePlan(source) : null;
+	return violations.length === 0 ? plan : null;
 }
 
 /**

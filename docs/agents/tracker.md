@@ -31,7 +31,7 @@ The `torus-triage` skill decides what enters the tracker's triage flow. It holds
 
 - Refer to an issue by its title, so the reader learns what you mean without opening the tracker.
 - Open every AI comment with the disclaimer below. `brief` adds it for you.
-- Keep file paths and code snippets out of text bound for a ticket, because they go stale.
+- Keep file paths and code snippets out of text bound for a ticket, because they go stale, and point at nothing that lives only in a plan file: a ticket is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.
 
 The disclaimer:
 

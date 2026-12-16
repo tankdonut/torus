@@ -48,6 +48,12 @@ function fixtureTask(id) {
 	return task;
 }
 
+/** A published ticket's body as a local ticket file holds it: `ticketBody` without its header block, which the file header carries. */
+function localBody(id) {
+	const body = ticketBody(fixtureTask(id), STEM);
+	return body.slice(body.indexOf("\n\n") + 2);
+}
+
 const tmpDirs = [];
 function tmpDir(prefix) {
 	const dir = mkdtempSync(path.join(tmpdir(), prefix));
@@ -446,13 +452,18 @@ const FIRST_PUBLISH = [
 	"edge R3 -> #3",
 ];
 
-/** A decision ticket file's body block and its empty `## Comments` log, as the local store renders them. */
-const decisionBody = (task, lines) =>
-	`${[`Plan: ${ROADMAP_STEM}`, `Task: ${task}`, ...lines, "", "## Comments", ""].join("\n")}\n`;
-const R1_BODY_LINES = [
+/** A decision ticket file's body block and its empty `## Comments` log, as the local store renders them: no header lines, which the file header carries. */
+const decisionBody = (lines) => `${[...lines, "", "## Comments", ""].join("\n")}\n`;
+/** The first roadmap item's ticket body below the header lines, `Part of #<n>` inserted where the GitHub backend writes it and the local store leaves it out. */
+const R1_TICKET_LINES = (partOf) => [
 	"Delivers: Pick the crash-report transport",
+	"",
 	"Roadmap status: planned",
+	"",
 	"Note: candidates are a hosted endpoint and a mailto address; compare what each reveals about a crash",
+	"",
+	...(partOf === undefined ? [] : [`Part of #${partOf}`, ""]),
+	"---",
 	"",
 	"The transport decides how much crash context a report can carry, and every channel after it inherits that limit.",
 ];
@@ -683,7 +694,7 @@ test("local: a task the tracker never published exits 1 naming it, for --blocked
 	assert.equal(out.stderr, "tracker: task 9 is not published; run publish-tickets\n");
 });
 
-test("local: a ticket file is the header lines plus ticketBody, and the plan-only keys and line numbers stay out", () => {
+test("local: a ticket file is the header lines plus the body without its own header block, and the plan-only keys and line numbers stay out", () => {
 	const fresh = gitRepo();
 	const dir = path.join(fresh, ".torus", "issues", STEM);
 	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
@@ -691,14 +702,14 @@ test("local: a ticket file is the header lines plus ticketBody, and the plan-onl
 	const header = `Plan: ${STEM}\nTask: 2\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent`;
 	assert.equal(
 		readFileSync(ticketFile(dir, 2), "utf8"),
-		`${header}\n\n${ticketBody(fixtureTask("2"), STEM)}\n## Comments\n\n`,
+		`${header}\n\n${localBody("2")}\n## Comments\n\n`,
 	);
 	const body = ticketBody(fixtureTask("2"), STEM);
 	for (const dropped of ["Files:", "References:", "Executor:", ":28"]) {
 		assert.ok(!body.includes(dropped), `task 2's body carries ${dropped}`);
 	}
 	const bulleted = readFileSync(ticketFile(dir, 3), "utf8");
-	assert.match(bulleted, /^QA: Happy path/m);
+	assert.match(bulleted, /^## QA\n\nHappy path/m);
 	for (const dropped of ["Files:", "References:", "Executor:"]) {
 		assert.ok(!bulleted.includes(`\n${dropped}`), `task 3's file carries ${dropped}`);
 	}
@@ -860,12 +871,13 @@ test("local: publish-decisions publishes the spec under the decision label and o
 	const file = (ref) => readFileSync(ticketFile(dir, ref), "utf8");
 	assert.equal(
 		file(1),
-		`${decisionHeader("R1", "torus:decision, torus:decision/research")}\n\n${decisionBody("R1", R1_BODY_LINES)}`,
+		`${decisionHeader("R1", "torus:decision, torus:decision/research")}\n\n${decisionBody(R1_TICKET_LINES())}`,
 	);
 	assert.equal(
 		file(2),
-		`${decisionHeader("R2", "torus:decision, torus:decision/grilling")}\n\n${decisionBody("R2", [
+		`${decisionHeader("R2", "torus:decision, torus:decision/grilling")}\n\n${decisionBody([
 			"Delivers: Grill the maintainers on update-prompt behavior",
+			"",
 			"Roadmap status: planned",
 			"",
 			"Blocked by: #1",
@@ -873,8 +885,9 @@ test("local: publish-decisions publishes the spec under the decision label and o
 	);
 	assert.equal(
 		file(3),
-		`${decisionHeader("R3", "torus:decision, torus:decision/task")}\n\n${decisionBody("R3", [
+		`${decisionHeader("R3", "torus:decision, torus:decision/task")}\n\n${decisionBody([
 			"Delivers: Ship the auto-update channel behind a flag",
+			"",
 			"Roadmap status: planned",
 			"",
 			"Blocked by: #2, #4",
@@ -883,8 +896,9 @@ test("local: publish-decisions publishes the spec under the decision label and o
 	// R4 depends on R6 and R7, both done and never published: finished work blocks nothing.
 	assert.equal(
 		file(4),
-		`${decisionHeader("R4", "torus:decision, torus:decision/prototype")}\n\n${decisionBody("R4", [
+		`${decisionHeader("R4", "torus:decision, torus:decision/prototype")}\n\n${decisionBody([
 			"Delivers: Generate the release feed from the manifest",
+			"",
 			"Roadmap status: in-flight",
 		])}`,
 	);
@@ -1026,6 +1040,27 @@ test("failure: a plan without its Stopping condition fails the lint and nothing 
 	assert.equal(out.status, 2);
 	assert.equal(out.stderr, `${plan}:0: no Stopping condition section\n`);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "nothing is written");
+});
+
+test("failure: a published key that points into the plan fails publish-spec and publish-tickets with exit 2 at the task's row, before any write", () => {
+	const fresh = gitRepo();
+	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), "tracker-plan.md");
+	const pointing = readFileSync(FIXTURE, "utf8").replace(
+		"  Change: Make the import at extensions/work/index.ts:28 pull the one parser and keep the task wrapper thin.",
+		"  Change: Make the import as the Target block under `## Edit text`, task 2.",
+	);
+	writeFileSync(plan, pointing);
+	for (const command of ["publish-spec", "publish-tickets"]) {
+		const out = run([command, "--plan", plan], { cwd: fresh });
+		assert.equal(out.status, 2, command);
+		assert.equal(out.stdout, "", command);
+		assert.equal(
+			out.stderr,
+			`${plan}:${lineOf("- [ ] 2. Parse the plan once", pointing)}: Change names a plan section (\`## Edit text\`); the tracker publishes no plan file, so carry the text in the key or move the pointer to References\n`,
+			command,
+		);
+		assert.ok(!existsSync(path.join(fresh, ".torus")), `${command} writes nothing`);
+	}
 });
 
 test("failure: a plan with a repeated task id is refused before any write", () => {
@@ -2344,7 +2379,8 @@ test("github: publish-decisions creates the decision spec and the labelled ticke
 	assert.deepEqual(sb.issue(8).body.split("\n"), [
 		`Plan: ${ROADMAP_STEM}`,
 		"Task: R1",
-		...R1_BODY_LINES,
+		"",
+		...R1_TICKET_LINES(7),
 		"",
 	]);
 	assert.deepEqual(
@@ -2603,13 +2639,14 @@ test("github: publish-spec then publish-tickets store specBody and ticketBody ve
 		[1, 2, 3, 4, 5].map((id) => `publish-ticket ${id} -> #${id + 7}`),
 	);
 	assert.equal(sb.issue(7).body, specBody(parsePlan(FIXTURE_TEXT), STEM));
-	assert.equal(sb.issue(9).body, ticketBody(fixtureTask("2"), STEM));
+	assert.equal(sb.issue(9).body, ticketBody(fixtureTask("2"), STEM, 7));
+	assert.ok(sb.issue(9).body.includes("\n\nPart of #7\n\n---\n\n"), "the ticket names its spec");
 	assert.ok(!sb.issue(9).body.includes(":28"), "a cited path loses its line number");
 	assert.ok(sb.issue(8).body.includes("extensions/plangrammar.ts"), "the range token's path stays");
 	assert.ok(!sb.issue(8).body.includes(":103-149"), "a cited range loses its line numbers");
 	const bulleted = sb.issue(10).body;
-	assert.equal(bulleted, ticketBody(fixtureTask("3"), STEM));
-	assert.match(bulleted, /^QA: Happy path/m);
+	assert.equal(bulleted, ticketBody(fixtureTask("3"), STEM, 7));
+	assert.match(bulleted, /^## QA\n\nHappy path/m);
 	for (const dropped of ["Files:", "References:", "Executor:"]) {
 		assert.ok(!bulleted.includes(`\n${dropped}`), `task 3's issue carries ${dropped}`);
 	}

@@ -29,7 +29,7 @@ const { LABEL_VOCABULARY, resolveLabels } = await import("../extensions/tracker/
 const { resolveTrackerConfig } = await import("../extensions/tracker/config.ts");
 const { _resetConfigCache, configFilePath } = await import("../extensions/config/loader.ts");
 const { parsePlan } = await import("../extensions/plangrammar.ts");
-const { computeFrontier, detailKey, gapReason, redactPathLines, specBody, ticketBody } =
+const { computeFrontier, detailKey, gapReason, redactPathLines, specBody, ticketBody, ticketLint } =
 	await import("../extensions/tracker/core.ts");
 const { createLocalBackend } = await import("../extensions/tracker/local.ts");
 
@@ -763,6 +763,11 @@ const STEM = "tracker-plan";
 const FIXTURE = readFileSync(new URL("fixtures/tracker-plan.md", import.meta.url), "utf8");
 const PARSED = parsePlan(FIXTURE);
 const FIXTURE_TASKS = PARSED.waves.flatMap((wave) => wave.tasks);
+/** The body block a local ticket file holds: `ticketBody` without its header block of three lines, which the file header carries instead. */
+const localBody = (task) => {
+	const body = ticketBody(task, STEM);
+	return body.slice(body.indexOf("\n\n") + 2);
+};
 
 const AS_PUBLISHED = [
 	"Write the shared fixture",
@@ -999,7 +1004,7 @@ test("core: specBody renders all four sections in order and a task row without a
 	);
 });
 
-test("core: ticketBody renders the header lines and every detail key but Files, References, and Executor", () => {
+test("core: ticketBody renders the header lines, Delivers, a rule, and one section per detail key but Files, References, and Executor", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "2");
 	assert.deepEqual(Object.keys(task.detail), [
 		"Files",
@@ -1013,35 +1018,113 @@ test("core: ticketBody renders the header lines and every detail key but Files, 
 	const body = ticketBody(task, STEM);
 	assert.equal(
 		body,
-		`${[
+		[
 			"Plan: tracker-plan",
 			"Task: 2",
 			"Wave: 1",
+			"",
 			"Delivers: Parse the plan once",
-			"Change: Make the import at extensions/work/index.ts pull the one parser and keep the task wrapper thin.",
-			`Acceptance: ${task.detail["Acceptance"]}`,
-			`QA: ${task.detail["QA"]}`,
-			"Closes: GAP-2",
-		].join("\n")}\n`,
+			"",
+			"---",
+			"",
+			"## Change",
+			"",
+			"Make the import at extensions/work/index.ts pull the one parser and keep the task wrapper thin.",
+			"",
+			"## Acceptance",
+			"",
+			task.detail["Acceptance"],
+			"",
+			"## QA",
+			"",
+			task.detail["QA"],
+			"",
+			"## Closes",
+			"",
+			"GAP-2",
+			"",
+		].join("\n"),
 	);
-	// A null wave leaves `Wave: ` empty, and the plan row's lowercase gap key is just another detail line.
+	// A null wave leaves `Wave: ` empty, and the plan row's lowercase gap key is just another detail section.
 	const gapTask = FIXTURE_TASKS.find((candidate) => candidate.id === "5");
 	const gapBody = ticketBody({ ...gapTask, wave: null }, STEM);
 	assert.ok(
 		gapBody.startsWith(
-			"Plan: tracker-plan\nTask: 5\nWave: \nDelivers: Surface gap reasons\nblocked by: fixture gap\n",
+			"Plan: tracker-plan\nTask: 5\nWave: \n\nDelivers: Surface gap reasons\n\n---\n\n## blocked by\n\nfixture gap\n",
 		),
 		gapBody,
+	);
+});
+
+test("core: ticketBody names the spec issue between Delivers and the rule only when given one", () => {
+	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "2");
+	const withSpec = ticketBody(task, STEM, 173);
+	assert.ok(
+		withSpec.startsWith(
+			"Plan: tracker-plan\nTask: 2\nWave: 1\n\nDelivers: Parse the plan once\n\nPart of #173\n\n---\n\n## Change\n",
+		),
+		withSpec,
+	);
+	assert.equal(ticketBody(task, STEM).includes("Part of"), false);
+	assert.deepEqual(
+		withSpec.split("\n").filter((line) => /^(?:Plan|Task|Wave|Delivers):/.test(line)),
+		["Plan: tracker-plan", "Task: 2", "Wave: 1", "Delivers: Parse the plan once"],
+	);
+});
+
+test("core: a detail value with continuation lines renders under its section with the list or fence intact", () => {
+	const task = parsePlan(
+		[
+			"### Wave 1 — Build",
+			"",
+			"- [ ] 1. List the cases",
+			"  Change: export the constants. Cases:",
+			"    - (a) `auth status` exits 0 gives ok",
+			"    - (b) `--version` prints 2.63.0 gives warn",
+			"  QA: run the doctor:",
+			"    ```sh",
+			"    node --test foo",
+			"    ```",
+			"    and expect the row.",
+			"",
+		].join("\n"),
+	).waves[0].tasks[0];
+	assert.equal(
+		ticketBody(task, STEM),
+		[
+			"Plan: tracker-plan",
+			"Task: 1",
+			"Wave: 1",
+			"",
+			"Delivers: List the cases",
+			"",
+			"---",
+			"",
+			"## Change",
+			"",
+			"export the constants. Cases:",
+			"- (a) `auth status` exits 0 gives ok",
+			"- (b) `--version` prints 2.63.0 gives warn",
+			"",
+			"## QA",
+			"",
+			"run the doctor:",
+			"```sh",
+			"node --test foo",
+			"```",
+			"and expect the row.",
+			"",
+		].join("\n"),
 	);
 });
 
 test("core: a host:port in a detail value survives the redaction", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "3");
 	assert.ok(task.detail["- QA"].includes("at localhost:3000/tracker."));
-	assert.ok(ticketBody(task, STEM).includes(`QA: ${task.detail["- QA"]}`));
+	assert.ok(ticketBody(task, STEM).includes(`## QA\n\n${task.detail["- QA"]}`));
 });
 
-test("core: the published body of the bullet-style fixture task carries QA once and no Files, References, or Executor line", () => {
+test("core: the published body of the bullet-style fixture task carries QA once and no Files, References, or Executor section", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "3");
 	assert.deepEqual(Object.keys(task.detail), [
 		"Change",
@@ -1052,24 +1135,39 @@ test("core: the published body of the bullet-style fixture task carries QA once 
 		"- Executor",
 		"- Closes",
 	]);
-	const lines = ticketBody(task, STEM).split("\n");
-	assert.deepEqual(
-		lines.filter((line) => /^(?:- )?QA:/.test(line)),
-		[`QA: ${task.detail["- QA"]}`],
+	const body = ticketBody(task, STEM);
+	assert.equal(
+		body,
+		[
+			"Plan: tracker-plan",
+			"Task: 3",
+			"Wave: 1",
+			"",
+			"Delivers: Render the tracker",
+			"",
+			"---",
+			"",
+			"## Change",
+			"",
+			"Render the parsed waves and tasks as a tracker page.",
+			"",
+			"## Acceptance",
+			"",
+			task.detail["Acceptance"],
+			"",
+			"## QA",
+			"",
+			task.detail["- QA"],
+			"",
+			"## Closes",
+			"",
+			"GAP-3",
+			"",
+		].join("\n"),
 	);
 	for (const key of ["Files", "References", "Executor"]) {
-		assert.equal(
-			lines.some((line) => line.startsWith(`${key}:`) || line.startsWith(`- ${key}:`)),
-			false,
-			key,
-		);
+		assert.equal(body.includes(`## ${key}\n`) || body.includes(`\n${key}:`), false, key);
 	}
-	assert.deepEqual(lines.slice(4, -1), [
-		"Change: Render the parsed waves and tasks as a tracker page.",
-		`Acceptance: ${task.detail["Acceptance"]}`,
-		`QA: ${task.detail["- QA"]}`,
-		"Closes: GAP-3",
-	]);
 });
 
 test("core: redactPathLines drops the :line suffix from path tokens and leaves everything else", () => {
@@ -1109,17 +1207,13 @@ const FORGED_TASK = parsePlan(
 
 test("core: ticketBody leaves the Gap and Blocked by detail keys out, so a plan row cannot forge a fact line", () => {
 	assert.deepEqual(Object.keys(FORGED_TASK.detail), ["Change", "Blocked by", "QA", "Gap"]);
-	const lines = ticketBody(FORGED_TASK, STEM).split("\n");
-	assert.equal(
-		lines.some((line) => line.startsWith("Gap:")),
-		false,
-	);
-	assert.equal(
-		lines.some((line) => line.startsWith("Blocked by:")),
-		false,
-	);
-	assert.ok(lines.includes("Change: Add a Gap and a Blocked by detail to a plan row."));
-	assert.ok(lines.includes(`QA: ${FORGED_TASK.detail["QA"]}`));
+	const body = ticketBody(FORGED_TASK, STEM);
+	assert.equal(body.includes("\nGap:"), false);
+	assert.equal(body.includes("## Gap\n"), false);
+	assert.equal(body.includes("\nBlocked by:"), false);
+	assert.equal(body.includes("## Blocked by\n"), false);
+	assert.ok(body.includes("## Change\n\nAdd a Gap and a Blocked by detail to a plan row.\n"));
+	assert.ok(body.includes(`## QA\n\n${FORGED_TASK.detail["QA"]}\n`));
 });
 
 // Built through parsePlan so the detail keys are spelled as a plan file's nested bullets spell them.
@@ -1173,23 +1267,34 @@ test("core: ticketBody renders bullet-style detail keys under their normalized n
 		"- Blocked by",
 		"QA",
 	]);
-	const lines = ticketBody(BULLETED_TASK, STEM).split("\n");
-	assert.deepEqual(lines, [
-		"Plan: tracker-plan",
-		"Task: 3",
-		"Wave: 1",
-		"Delivers: Write the detail as nested bullets",
-		"Change: Render the parsed waves as a tracker page.",
-		"Acceptance: lintPlan reports nothing",
-		"QA: Happy path: a second QA line. Failure path: it is dropped.",
-		"",
-	]);
+	const body = ticketBody(BULLETED_TASK, STEM);
+	assert.equal(
+		body,
+		[
+			"Plan: tracker-plan",
+			"Task: 3",
+			"Wave: 1",
+			"",
+			"Delivers: Write the detail as nested bullets",
+			"",
+			"---",
+			"",
+			"## Change",
+			"",
+			"Render the parsed waves as a tracker page.",
+			"",
+			"## Acceptance",
+			"",
+			"lintPlan reports nothing",
+			"",
+			"## QA",
+			"",
+			"Happy path: a second QA line. Failure path: it is dropped.",
+			"",
+		].join("\n"),
+	);
 	for (const key of ["Files", "References", "Executor", "Gap", "Blocked by"]) {
-		assert.equal(
-			lines.some((line) => line.startsWith(`${key}:`) || line.startsWith(`- ${key}:`)),
-			false,
-			key,
-		);
+		assert.equal(body.includes(`## ${key}\n`) || body.includes(`\n${key}:`), false, key);
 	}
 	// Written the other way round, the bullet key comes later and wins the same way.
 	const { "- QA": bullet, QA: plain, ...rest } = BULLETED_TASK.detail;
@@ -1198,7 +1303,9 @@ test("core: ticketBody renders bullet-style detail keys under their normalized n
 		STEM,
 	);
 	assert.ok(
-		reversed.includes("QA: Happy path: the bullet QA wins. Failure path: the plain QA does.\n"),
+		reversed.includes(
+			"## QA\n\nHappy path: the bullet QA wins. Failure path: the plain QA does.\n",
+		),
 		reversed,
 	);
 });
@@ -1217,25 +1324,100 @@ const SEAMS_TASK = parsePlan(
 	].join("\n"),
 ).waves[0].tasks[0];
 
-test("core: a plan row whose only detail lines are Seams and Acceptance publishes both, in written order, after Delivers, and no Files or Executor line", () => {
+test("core: a plan row whose only detail lines are Seams and Acceptance publishes both, in written order, after Delivers, and no Files or Executor section", () => {
 	assert.deepEqual(Object.keys(SEAMS_TASK.detail), ["Seams", "Acceptance"]);
-	const lines = ticketBody(SEAMS_TASK, STEM).split("\n");
-	assert.deepEqual(lines, [
-		"Plan: tracker-plan",
-		"Task: 1",
-		"Wave: 1",
-		"Delivers: Mind the seams",
-		"Seams: where the publish path meets applyState",
-		"Acceptance: the ticket carries both lines",
-		"",
-	]);
+	const body = ticketBody(SEAMS_TASK, STEM);
+	assert.equal(
+		body,
+		[
+			"Plan: tracker-plan",
+			"Task: 1",
+			"Wave: 1",
+			"",
+			"Delivers: Mind the seams",
+			"",
+			"---",
+			"",
+			"## Seams",
+			"",
+			"where the publish path meets applyState",
+			"",
+			"## Acceptance",
+			"",
+			"the ticket carries both lines",
+			"",
+		].join("\n"),
+	);
 	for (const key of ["Files", "Executor"]) {
-		assert.equal(
-			lines.some((line) => line.startsWith(`${key}:`)),
-			false,
-			key,
-		);
+		assert.equal(body.includes(`## ${key}\n`), false, key);
 	}
+});
+
+// Built through parsePlan so the lint reads the plan as publish does; References and the F-task carry the pointers a plan may keep.
+const POINTING_PLAN = parsePlan(
+	[
+		"### Wave 1 — Build",
+		"",
+		"- [ ] 1. Point at the plan",
+		"  Change: as the Target block under `## Edit text`, task 1, at `:539`; F2 repeats it on this plan's base.",
+		"  References: extensions/tracker/github.ts:535-551, under `## Edit text`",
+		"  Acceptance: the page gains `## Setup`",
+		"  QA: evidence under $TORUS_STATE_DIR/work/plan.ledger.jsonl",
+		"  Executor: builder",
+		"",
+		"- [ ] 2. Keep to the ticket",
+		"  Change: export GH_NOT_FOUND_MESSAGE from extensions/tracker/github.ts (localhost:3000 stays).",
+		"  Acceptance: npm test exits 0",
+		"",
+		"- [ ] F1. Review",
+		"  Change: under `## Edit text`",
+		"",
+	].join("\n"),
+);
+
+test("core: ticketLint refuses every published key that points into the plan file, at the task's row, naming the key and the pointer", () => {
+	const refusal =
+		"; the tracker publishes no plan file, so carry the text in the key or move the pointer to References";
+	assert.deepEqual(ticketLint(POINTING_PLAN), [
+		{ line: 3, message: `Change names a plan section (\`## Edit text\`)${refusal}` },
+		{ line: 3, message: `QA names the state directory (\`$TORUS_STATE_DIR\`)${refusal}` },
+	]);
+	const one = (change) =>
+		ticketLint(
+			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${change}\n  Acceptance: none\n`),
+		);
+	assert.match(
+		one("at `:214` and `:535-551`")[0]?.message ?? "",
+		/^Change names a bare line number/,
+	);
+	assert.match(
+		one("F2 repeats the run")[0]?.message ?? "",
+		/^Change names a final-verification task/,
+	);
+	assert.match(
+		one("verified on this plan's base")[0]?.message ?? "",
+		/^Change names the plan itself/,
+	);
+	// One violation per key, for the first pointer in the text.
+	assert.equal(one("F2 under `## Edit text`").length, 1);
+});
+
+test("core: ticketLint passes the fixture and a key that keeps to the ticket, and never reads References or an F-task", () => {
+	assert.deepEqual(ticketLint(PARSED), []);
+	const second = POINTING_PLAN.waves[0].tasks[1];
+	assert.deepEqual(
+		ticketLint({ ...POINTING_PLAN, waves: [{ ...POINTING_PLAN.waves[0], tasks: [second] }] }),
+		[],
+	);
+	// Every violation sits on the first task's row: References is a plan-only key and the F-task never publishes.
+	assert.deepEqual(
+		ticketLint(POINTING_PLAN).map((violation) => violation.line),
+		[3, 3],
+	);
+	const bulleted = parsePlan(
+		"### Wave 1 — B\n\n- [ ] 1. t\n  Acceptance: none\n  - QA: see $TORUS_STATE_DIR\n",
+	);
+	assert.match(ticketLint(bulleted)[0]?.message ?? "", /^QA names the state directory/);
 });
 
 test("core: gapReason reads the plain blocked by key, then the bullet key, else says no reason was recorded", () => {
@@ -1313,10 +1495,10 @@ test("core: a ticketBody detail line loses a file:line:column and keeps a hostna
 			"",
 		].join("\n"),
 	).waves[0].tasks[0];
-	const lines = ticketBody(task, STEM).split("\n");
+	const body = ticketBody(task, STEM);
 	assert.ok(
-		lines.includes(
-			"Change: Fix the Biome error at extensions/foo.ts and the staging redirect at staging.example.com:8443/.",
+		body.includes(
+			"## Change\n\nFix the Biome error at extensions/foo.ts and the staging redirect at staging.example.com:8443/.\n",
 		),
 	);
 });
@@ -1349,7 +1531,7 @@ test("local: publishing the fixture writes spec.md and five ticket files numbere
 		first,
 	);
 	assert.equal(first.includes("Blocked by:"), false);
-	assert.ok(first.endsWith(`${ticketBody(FIXTURE_TASKS[0], STEM)}\n## Comments\n\n`), first);
+	assert.ok(first.endsWith(`${localBody(FIXTURE_TASKS[0])}\n## Comments\n\n`), first);
 });
 
 test("local: a ticket published with a state opens with its State line after Assignee under the resolved name of the role, and a later applyState replaces that line in place", async () => {
@@ -1366,7 +1548,7 @@ test("local: a ticket published with a state opens with its State line after Ass
 	assert.equal(await backend.publishTicket(input, []), 1);
 	assert.equal(
 		readFileSync(ticketFile(cwd, STEM, 1), "utf8"),
-		`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent\n\n${input.body}\n## Comments\n\n`,
+		`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent\n\n${localBody(FIXTURE_TASKS[0])}\n## Comments\n\n`,
 	);
 	assert.deepEqual(await backend.listTickets(), [AS_PUBLISHED[0]]);
 
@@ -1476,7 +1658,7 @@ test("local: addEdge adds a blocker to the Blocked by line, ascending and dedupl
 	await backend.addEdge(2, 3);
 	const second = readFileSync(ticketFile(cwd, STEM, 2), "utf8");
 	assert.ok(
-		second.endsWith(`${ticketBody(FIXTURE_TASKS[1], STEM)}\nBlocked by: #3\n\n## Comments\n\n`),
+		second.endsWith(`${localBody(FIXTURE_TASKS[1])}\nBlocked by: #3\n\n## Comments\n\n`),
 		second,
 	);
 	assert.deepEqual((await backend.listTickets())[1].blockers, [3]);
@@ -1513,7 +1695,7 @@ test("local: block sets Status gap, keeps one Gap line in the body block, and ap
 	await backend.block(1, "why");
 	assert.ok(
 		readFileSync(ticketFile(cwd, STEM, 1), "utf8").endsWith(
-			`${ticketBody(FIXTURE_TASKS[0], STEM)}\nGap: why\n\n## Comments\n\n- ${date} why\n`,
+			`${localBody(FIXTURE_TASKS[0])}\nGap: why\n\n## Comments\n\n- ${date} why\n`,
 		),
 	);
 	// A second block replaces the Gap line and adds a second comment, never a second Gap line.

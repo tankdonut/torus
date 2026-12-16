@@ -14,7 +14,8 @@
  * Pure module: no imports but types, no I/O, no environment reads.
  */
 
-import type { ParsedPlan, PlanTask } from "../plangrammar.ts";
+import type { ParsedPlan, PlanLintViolation, PlanTask } from "../plangrammar.ts";
+import { isFTask } from "../plangrammar.ts";
 import type { Roadmap, RoadmapItem } from "./roadmap.ts";
 
 /** A GitHub issue number, the local ticket file's `NN` as an integer, or `0` for the local spec. */
@@ -236,31 +237,91 @@ export function detailKey(key: string): string {
 }
 
 /**
- * A ticket's markdown body: `Plan:`, `Task:`, `Wave:` (empty for the final
- * verification wave), `Delivers: <title>`, then one `<Key>: <value>` line per
+ * A ticket's markdown body. Three bare lines open it, `Plan:`, `Task:`, and
+ * `Wave:` (empty for the final verification wave), which markdown folds into
+ * one line and every backend reads back by their prefix (`lineValue`). Then
+ * `Delivers: <title>` as a paragraph of its own, `Part of #<spec>` when the
+ * spec is an issue (the local store keeps a plan's spec beside its tickets,
+ * so there the line is left out), a rule, and one `## <Key>` section per
  * detail key of the plan row in written order, each key normalized through
  * `detailKey` (a nested-bullet `- QA` publishes as `QA`; a key written both
  * ways renders once, where it first appeared, with the later value, as a
  * duplicate key does in `parsePlan`), minus Files, References, Executor, Gap,
- * and Blocked by (`UNPUBLISHED_KEYS`, matched after the normalization). Values
- * are verbatim except that path tokens lose their `:line` suffixes
- * (`redactPathLines`), the title included. Ends with a single newline.
+ * and Blocked by (`UNPUBLISHED_KEYS`, matched after the normalization). A
+ * value is verbatim, continuation lines included, except that path tokens
+ * lose their `:line` suffixes (`redactPathLines`), the title included.
+ * Blocks are separated by one blank line; the body ends with a single
+ * newline.
  */
-export function ticketBody(task: PlanTask, stem: string): string {
-	const lines = [
-		`Plan: ${stem}`,
-		`Task: ${task.id}`,
-		`Wave: ${task.wave ?? ""}`,
+export function ticketBody(task: PlanTask, stem: string, spec?: Ref): string {
+	const blocks = [
+		`Plan: ${stem}\nTask: ${task.id}\nWave: ${task.wave ?? ""}`,
 		`Delivers: ${redactPathLines(task.title)}`,
 	];
+	if (spec !== undefined) blocks.push(`Part of #${spec}`);
+	blocks.push("---");
+	for (const [key, value] of publishedDetails(task)) blocks.push(`## ${key}\n\n${value}`);
+	return `${blocks.join("\n\n").trimEnd()}\n`;
+}
+
+/**
+ * The detail keys a ticket publishes, in written order, each normalized through `detailKey` and its value through `redactPathLines`: the plan-only keys and the backend's own fact lines stay out, and a key written both ways keeps its first position with the later value.
+ */
+function publishedDetails(task: PlanTask): Map<string, string> {
 	const published = new Map<string, string>();
 	for (const [raw, value] of Object.entries(task.detail)) {
 		const key = detailKey(raw);
 		if (UNPUBLISHED_KEYS.has(key)) continue;
 		published.set(key, redactPathLines(value));
 	}
-	for (const [key, value] of published) lines.push(`${key}: ${value}`);
-	return `${lines.join("\n")}\n`;
+	return published;
+}
+
+/**
+ * What a published detail key may not name: the plan file. The tracker
+ * publishes no plan, so a ticket that points into one (a bare line number,
+ * a final-verification task, a plan section, the state directory, the plan
+ * itself) cannot be picked up cold; the text rides the key or the pointer
+ * moves to References, which stays in the plan. Each entry is the pattern
+ * and what it names, for the message.
+ */
+const PLAN_POINTERS: Array<[RegExp, string]> = [
+	[/(^|[^\w./-]):\d+(?:-\d+)?\b/, "a bare line number (`:539`)"],
+	[/\bF[1-9]\d*\b/, "a final-verification task (`F2`)"],
+	[/\b(?:under|in|see|per|from|by|inside|below|above)\s+`?##\s/, "a plan section (`## Edit text`)"],
+	[/\$TORUS_STATE_DIR/, "the state directory (`$TORUS_STATE_DIR`)"],
+	[/\bthis plan(?:'s)?\b/, "the plan itself (`this plan`)"],
+];
+
+/**
+ * The ticket-bound violations of a plan: one per published detail key whose
+ * value names the plan file (`PLAN_POINTERS`), reported at the task's row
+ * with the key and the pointer named (the first pointer in the text). The
+ * plan-only keys (Files, References, Executor) and the F-tasks, which never
+ * publish, are not read. Unlike `lintPlan` this is a publish gate, not the
+ * plan grammar: a plan may carry the pointers while it is worked, and the
+ * tracker refuses to publish it.
+ */
+export function ticketLint(plan: ParsedPlan): PlanLintViolation[] {
+	const violations: PlanLintViolation[] = [];
+	for (const task of plan.waves.flatMap((wave) => wave.tasks)) {
+		if (isFTask(task)) continue;
+		for (const [key, value] of publishedDetails(task)) {
+			let first: { index: number; names: string } | undefined;
+			for (const [pattern, names] of PLAN_POINTERS) {
+				const match = pattern.exec(value);
+				if (match !== null && (first === undefined || match.index < first.index)) {
+					first = { index: match.index, names };
+				}
+			}
+			if (first === undefined) continue;
+			violations.push({
+				line: task.line,
+				message: `${key} names ${first.names}; the tracker publishes no plan file, so carry the text in the key or move the pointer to References`,
+			});
+		}
+	}
+	return violations;
 }
 
 /**
@@ -283,26 +344,26 @@ export function decisionSpecBody(roadmap: Roadmap, stem: string): string {
 }
 
 /**
- * A roadmap item's ticket body: `Plan:`, `Task:` (the item's `R<n>`),
- * `Delivers: <title>` (the line every backend reads a ticket's title from),
- * and `Roadmap status:`, then one `Note:` line per note row of the item and,
- * after a blank line, the item's free prose, each as the roadmap wrote them.
- * As in `ticketBody`, path tokens lose their `:line` suffixes. Ends with a
- * single newline.
+ * A roadmap item's ticket body, shaped like `ticketBody`: `Plan:` and `Task:`
+ * (the item's `R<n>`) on the opening lines, then `Delivers: <title>` (the line
+ * every backend reads a ticket's title from), `Roadmap status:`, one `Note:`
+ * paragraph per note row of the item, `Part of #<spec>` when the spec is an
+ * issue, and, after a rule, the item's free prose, each as the roadmap wrote
+ * them. As in `ticketBody`, path tokens lose their `:line` suffixes. Ends
+ * with a single newline.
  */
-export function decisionTicketBody(item: RoadmapItem, stem: string): string {
-	const lines = [
-		`Plan: ${stem}`,
-		`Task: ${item.id}`,
+export function decisionTicketBody(item: RoadmapItem, stem: string, spec?: Ref): string {
+	const blocks = [
+		`Plan: ${stem}\nTask: ${item.id}`,
 		`Delivers: ${redactPathLines(item.title)}`,
 		`Roadmap status: ${item.status}`,
 	];
 	const notes = item.note === undefined ? [] : item.note.split("\n");
-	for (const note of notes) lines.push(`Note: ${redactPathLines(note)}`);
-	if (item.prose !== "") {
-		lines.push("", ...item.prose.split("\n").map((line) => redactPathLines(line)));
-	}
-	return `${lines.join("\n")}\n`;
+	for (const note of notes) blocks.push(`Note: ${redactPathLines(note)}`);
+	if (spec !== undefined) blocks.push(`Part of #${spec}`);
+	const prose = redactPathLines(item.prose);
+	if (prose !== "") blocks.push("---", prose);
+	return `${blocks.join("\n\n")}\n`;
 }
 
 /**

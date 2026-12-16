@@ -535,8 +535,16 @@ function today(): string {
 }
 
 /** The body's lines with its closing newline dropped, so renderDoc can add exactly one back. */
+/**
+ * The ticket body as the file's body block: the header lines the file
+ * header already carries (`Plan:`, `Task:`, `Wave:`, in that order at the
+ * top of every body `ticketBody` and `decisionTicketBody` write) and the
+ * blank line after them are dropped, so the block opens on `Delivers:`.
+ */
 function bodyLines(body: string): string[] {
-	const lines = body.split("\n");
+	const lines = body.replace(/\r\n?/g, "\n").split("\n");
+	while (/^(?:Plan|Task|Wave):/.test(lines[0] ?? "x")) lines.shift();
+	if (lines[0] === "") lines.shift();
 	if (lines.at(-1) === "") lines.pop();
 	return lines;
 }

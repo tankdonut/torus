@@ -212,19 +212,87 @@ function parseTask(
  * The task's detail block: the lines after its row, down to the next
  * column-zero checkbox row, the next `##`/`###` heading, or EOF. Every
  * indented `Key: value` line lands in the map keyed as written (a later
- * duplicate overwrites); blank lines and indented prose are skipped.
+ * duplicate overwrites). A line indented deeper than its key's own line that
+ * no key claims (a sub-bullet, a sentence, a fenced block) continues that
+ * key's value: the continuation joins the value after a newline, dedented to
+ * its shallowest indent, blank lines inside kept and the ones at either end
+ * dropped. Between a fence's own lines (``` at the start of a line to the
+ * next one) nothing is read as a key, a row, or a heading. Prose at or above
+ * the key's indent is skipped, as before, and ends the continuation.
  */
 function parseDetail(lines: string[], rowIndex: number): Record<string, string> {
 	const detail: Record<string, string> = {};
+	const continued = new Map<string, string[]>();
+	let key: string | null = null;
+	let indent = 0;
+	let pendingBlanks = 0;
+	let fenced = false;
 	for (const line of lines.slice(rowIndex + 1)) {
-		if (TASK_RE.test(line) || H2_HEADING_RE.test(line) || H3_HEADING_RE.test(line)) break;
-		const match = DETAIL_RE.exec(line);
-		if (!match) continue;
-		const key = (match[1] ?? "").trim();
-		if (key.length === 0) continue;
-		detail[key] = (match[2] ?? "").trim();
+		if (!fenced && (TASK_RE.test(line) || H2_HEADING_RE.test(line) || H3_HEADING_RE.test(line))) {
+			break;
+		}
+		const width = line.length - line.trimStart().length;
+		const match = fenced ? null : DETAIL_RE.exec(line);
+		const name = (match?.[1] ?? "").trim();
+		if (match !== null && name.length > 0) {
+			key = name;
+			indent = width;
+			pendingBlanks = 0;
+			detail[name] = (match[2] ?? "").trim();
+			continued.set(name, []);
+			continue;
+		}
+		if (fenced) {
+			appendContinuation(continued, key, line, pendingBlanks);
+			pendingBlanks = 0;
+			if (line.trimStart().startsWith("```")) fenced = false;
+			continue;
+		}
+		if (line.trim() === "") {
+			if (key !== null) pendingBlanks += 1;
+			continue;
+		}
+		if (key === null || width <= indent) {
+			key = null;
+			pendingBlanks = 0;
+			continue;
+		}
+		appendContinuation(continued, key, line, pendingBlanks);
+		pendingBlanks = 0;
+		if (line.trimStart().startsWith("```")) fenced = true;
+	}
+	for (const [name, extra] of continued) {
+		const block = dedent(extra);
+		if (block === "") continue;
+		const head = detail[name] ?? "";
+		detail[name] = head === "" ? block.replace(/^\n+/, "") : `${head}\n${block}`;
 	}
 	return detail;
+}
+
+/** One continuation line under `key`, after the blank lines that preceded it; a block with no key yet is dropped. */
+function appendContinuation(
+	continued: Map<string, string[]>,
+	key: string | null,
+	line: string,
+	pendingBlanks: number,
+): void {
+	if (key === null) return;
+	const block = continued.get(key);
+	if (block === undefined) return;
+	for (let i = 0; i < pendingBlanks; i += 1) block.push("");
+	block.push(line);
+}
+
+/** The lines with their shallowest indent taken off every line, trailing blank lines dropped, joined with newlines; "" when nothing is left. */
+function dedent(lines: string[]): string {
+	const widths = lines
+		.filter((line) => line.trim() !== "")
+		.map((line) => line.length - line.trimStart().length);
+	const shallowest = widths.length === 0 ? 0 : Math.min(...widths);
+	const stripped = lines.map((line) => (line.trim() === "" ? "" : line.slice(shallowest)));
+	while (stripped.at(-1) === "") stripped.pop();
+	return stripped.join("\n");
 }
 
 /** Each `## ` heading's text (trimmed) to its body up to the next `## ` heading or EOF, trimmed; `###` sub-headings stay in the body. */
@@ -255,8 +323,8 @@ function parseTitle(lines: string[]): string {
 	return "";
 }
 
-/** F-task rows (`F<n>. <title>`) carry their own detail lines, so no Acceptance: line is required of them. */
-function isFTask(task: PlanTask): boolean {
+/** F-task rows (`F<n>. <title>`) carry their own detail lines, so no Acceptance: line is required of them; the tracker never publishes them. */
+export function isFTask(task: PlanTask): boolean {
 	return F_TASK_RE.test(task.id === "" ? task.title : `${task.id}. ${task.title}`);
 }
 

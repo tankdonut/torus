@@ -222,6 +222,39 @@ test("an indented checkbox row is never a task and never throws", () => {
 	assert.deepEqual(between.tasks[0]?.detail, {});
 });
 
+test("deeper-indented lines under a key continue its value with their list or fence shape, and prose at the key's indent ends the continuation", () => {
+	const plan = parsePlan(
+		[
+			"### Wave 1 — w",
+			"",
+			"- [ ] 1. One",
+			"  Change: export the constants. Cases:",
+			"    - (a) exits 0 gives ok",
+			"      - nested reason",
+			"  Acceptance: none",
+			"  QA: run:",
+			"    ```sh",
+			"    status: null is content",
+			"    ```",
+			"",
+			"    and expect the row.",
+			"  prose at the key's indent is skipped",
+			"    and so is anything after it",
+			"  Tests:",
+			"    - a bare key keeps its list without a leading blank",
+			"  - Closes: GAP-1",
+			"",
+		].join("\n"),
+	);
+	assert.deepEqual(plan.waves[0].tasks[0].detail, {
+		Change: "export the constants. Cases:\n- (a) exits 0 gives ok\n  - nested reason",
+		Acceptance: "none",
+		QA: "run:\n```sh\nstatus: null is content\n```\n\nand expect the row.",
+		Tests: "- a bare key keeps its list without a leading blank",
+		"- Closes": "GAP-1",
+	});
+});
+
 test("rows outside every wave heading land only in the flat task list", () => {
 	const plan = parsePlan("- [ ] 1. loose\n\n### Wave 1 — w\n\n- [ ] 2. in wave\n");
 	assert.deepEqual(

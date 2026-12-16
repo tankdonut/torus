@@ -20,11 +20,13 @@ The CLI exits 0 on success and when the tracker is off; every other status is a 
 ## What becomes an issue
 
 - **Spec**: one issue per plan, titled after the plan, with `Plan: <stem>` and the plan's sections in its body and an open checklist of its wave tasks.
-- **Tickets**: one per wave task, on GitHub a sub-issue of its spec, blocked by every ticket of the wave before it. The final verification tasks are never published: they verify the range and are not pickable work; each opens under the kind label and the `ready-for-agent` state, the one state a published ticket starts with.
+- **Tickets**: one per wave task, on GitHub a sub-issue of its spec, blocked by every ticket of the wave before it. The final verification tasks are never published: they verify the range and are not pickable work; each opens under the kind label and the `ready-for-agent` state, the one state a published ticket starts with. A ticket's body opens with the lines every backend reads back by their prefix, `Plan:`, `Task:`, and `Wave:`, then `Delivers: <title>` and on GitHub `Part of #<spec>`, a rule, and one `## <Key>` section per published detail key of the plan row, in written order. A list or fenced block a plan writes under a key renders under its section, so enumerated cases read as a list and a command as a block. Files, References, and Executor stay in the plan.
 - **Gaps**: a task closed with a gap (`[~]`) keeps its ticket open, marked with the gap label and its reason, because a human decides what follows. It stays off the frontier and blocks nothing.
 - **Decision tickets**: one per planned or in-flight roadmap item, published by torus-roadmap's `project` verb. They sit under a decision spec of their own and wear the decision labels in place of the kind labels. A changed roadmap is published again; `sync` reads no roadmap.
 
 Never publish torus-execute's work ledger, the plan-review gate report, research journals, review verdicts, a glossary, or ADRs. They are session artifacts or documentation, and the tracker is neither.
+
+A published key may not point into the plan file: no bare line number (`:539`), no plan section (a pointer such as `under ## Edit text`), no `F<n>` task, no `$TORUS_STATE_DIR` path, no `this plan`. A session that picks the ticket up holds no plan to follow the pointer into, so `publish-spec` and `publish-tickets` refuse such a plan with exit 2 (one `<file>:<line>: <message>` line per key); the text rides the key, or the pointer moves to References, which stays in the plan.
 
 ## Labels
 
@@ -94,8 +96,8 @@ A group present in the user file wins whole over the project file. A `state`, `c
 | Command | Options | Does | Prints |
 | --- | --- | --- | --- |
 | `init` | none | ensures the labels on GitHub and writes `docs/agents/tracker.md` when the repository lacks it | `kind <k>`, `repo <owner/name>` on GitHub, `labels ensured <n>` |
-| `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec | `publish-spec <stem> -> #<ref>` |
-| `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks, each under the kind label and the ready-for-agent state | the `publish-spec` line when the spec was created, then `publish-ticket <id> -> #<ref>` per new ticket, and `edge <id> -> #<ref>` or `parent <id> -> #<ref>` per blocker or parent restated on a resumed run |
+| `publish-spec` | `--plan <file>` | lints the plan (the grammar, then the ticket-bound rules) and publishes it as the spec | `publish-spec <stem> -> #<ref>` |
+| `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks, each under the kind label and the ready-for-agent state, its body naming the spec | the `publish-spec` line when the spec was created, then `publish-ticket <id> -> #<ref>` per new ticket, and `edge <id> -> #<ref>` or `parent <id> -> #<ref>` per blocker or parent restated on a resumed run |
 | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one ticket per planned or in-flight item, the `Depends:` edges, and the closing of a ticket whose item left those statuses | the `publish-spec` line when it created the spec, then `publish-ticket <R<n>> -> #<ref>` per new ticket, `edge <R<n>> -> #<ref>` per wired edge or `parent <R<n>> -> #<ref>` restated on a rerun, and `close <R<n>> -> #<ref>` per retired ticket; a rerun on an unchanged roadmap prints nothing |
 | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets in wave order | `<stem>:`, then `#<ref>\t<id>\t<title>` per ticket, or `frontier: none` |
 | `labels` | none | prints the resolved label vocabulary, the mapping every query and `state` call uses | `<group> <role> <label>` per role, fifteen lines in vocabulary order |
@@ -117,13 +119,13 @@ The `--issue <n>` form addresses a raw issue or pull request on GitHub; the loca
 | --- | --- |
 | 0 | Done, or `tracker: off` because the kind is `off`. |
 | 1 | A failed command, an unknown task, a repeated task id, an unreadable plan, roadmap, or evidence file, or a plan or roadmap over the publish limits. |
-| 2 | Usage; a `--state` or `--category` value that is not a role of the resolved vocabulary, with the resolved names in the message; `--issue` on the local store, which holds no raw issues; a plan or roadmap that fails the lint (one `<file>:<line>: <message>` line per violation); a roadmap stem whose local spec was published under another label; an invalid stem; or a symlink at the store, a plan directory, or a spec or ticket file the local store refuses to write through. |
+| 2 | Usage; a `--state` or `--category` value that is not a role of the resolved vocabulary, with the resolved names in the message; `--issue` on the local store, which holds no raw issues; a plan that fails the grammar lint or the ticket-bound lint, or a roadmap that fails the lint (one `<file>:<line>: <message>` line per violation); a roadmap stem whose local spec was published under another label; an invalid stem; or a symlink at the store, a plan directory, or a spec or ticket file the local store refuses to write through. |
 | 3 | `gh` missing, below 2.104.0, or not authenticated; or the kind forced to `github` without a GitHub origin. |
 
 ## Backends
 
 - **GitHub** (`github`): every operation is one `gh` command. `gh` must be installed at 2.104.0 or newer, for the sub-issue and dependency flags, and authenticated (`gh auth login`). The spec is a parent issue, tickets are its sub-issues, edges are native blocked-by relationships, and writes are spaced to stay inside GitHub's rate limits. A run killed mid-publish leaves its `torus-tracker-*` body directory under the system temp directory; it holds plan text, evidence-file content, and gap reasons, and it can be deleted.
-- **Local** (`local`): committed markdown under `.torus/issues/<stem>/` in the repository, `spec.md` and one `NN-<slug>.md` per ticket; a published plan ticket's file opens with `State: ready-for-agent` after `Assignee:`; readable and editable by hand. Commit the directory with the work.
+- **Local** (`local`): committed markdown under `.torus/issues/<stem>/` in the repository, `spec.md` and one `NN-<slug>.md` per ticket; the ticket file's header carries `Plan:`, `Task:`, and `Wave:`, so its body block opens on `Delivers:` without them, and a published plan ticket's file opens with `State: ready-for-agent` after `Assignee:`; readable and editable by hand. Commit the directory with the work.
 
 The smoke checklist (`docs/smoke-checklist.md`, row 18) exercises the GitHub path against a disposable private repository.
 
