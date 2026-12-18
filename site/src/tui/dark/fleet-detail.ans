@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [1mTeams[0m
- [38;2;167;152;215m- registerTeam(record)[39m / [38;2;167;152;215mgetTeam(id)[39m / [38;2;167;152;215mlistTeams()[39m / [38;2;167;152;215mdropTeam(id)[39m — CRUD over the in-memory team registry (newest-first listing).
+[39m[48;2;37;65;49m
 
- [1mMisc[0m
- [38;2;167;152;215m- repoRoot()[39m — resolves the torus repo root via [38;2;167;152;215mTORUS_ROOT[39m, falling back to a find-up scan for the package.json.
- [38;2;167;152;215m- listDelegations()[39m — all in-memory delegation records, newest first.
- [38;2;167;152;215m- resetRegistryForTesting()[39m — test-only: clears the registry, controls, toasts, beacon throttles, and the external-runs cache.
 
- <results>
- <files>
- - /home/user/torus/extensions/fsutil.ts - shared filesystem/formatting/timing helpers (20
- exports)
- - /home/user/torus/extensions/registry.ts - delegation registry: records, logs, beacons,
- controls, teams (49 exports)
- </files>
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:761-1160[39m
 
- <answer>
- fsutil.ts exports 20 symbols (path/env resolution, atomic JSON I/O, pruning, read cache, small utilities); registry.ts exports 49 (the
- delegation lifecycle from startDelegation through finishDelegation/registryShutdown, log rehydration and recovery, the on-disk
- run-beacon store API, and the team registry). Full one-line summaries for every export are listed above, verified against the source
- rather than inference.
- </answer>
 
- <next_steps>
- Ready to proceed - no follow-up needed.
- </next_steps>
- </results>
+[49m [3m[38;2;150;160;164mNow read 987-1105 (updateDelegation/setDelegationModel/finishDelegation docs) and 1161-1520 (rehydrate rest, recoverRun,
+[0m [3m[38;2;150;160;164mrecoverSession, registryShutdown).[0m
 
-[38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m6t · 44.3k→3.5k · $0.011 · 34s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a20f37-e51d-7479-bd[39m…
+[48;2;37;65;49m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:987-1106[39m
+
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1161-1530[39m
+
+
+[49m [3m[38;2;150;160;164mStill missing the doc for recoverRun (1370-1407) and recoverSession (1407-1454) and the remaining lines 1531+. Let me grab 1370-1455
+[0m [3m[38;2;150;160;164mand 1531-1561.[0m
+
+[48;2;37;65;49m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1370-1454[39m
+
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1531-1565[39m
+
+
+[38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt8 · 37.5k→854 · $0.010 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
