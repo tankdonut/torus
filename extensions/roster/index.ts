@@ -20,7 +20,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { defineTool, type ExtensionAPI, loadSkills } from "@earendil-works/pi-coding-agent";
+import {
+	defineTool,
+	type ExtensionAPI,
+	type ExtensionContext,
+	loadSkills,
+} from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AcpAgentSpec, acpAgents, runAcpAgent } from "../acp/index.ts";
@@ -2118,7 +2123,10 @@ export function registerRoster(pi: ExtensionAPI): void {
 	// next start the session is idle, so a flush's triggerTurn marker starts
 	// its own run and lands in one turn.
 	pi.on("agent_start", () => wakeGateAgentStart());
-	pi.on("agent_settled", () => wakeGateAgentSettled());
+	pi.on("agent_settled", (_event, ctx) => {
+		wakeGateAgentSettled();
+		void sweepScratchOnce(ctx);
+	});
 
 	pi.on("session_start", (_event, ctx) => {
 		const sessionId = ctx.sessionManager.getSessionId();
@@ -2126,22 +2134,6 @@ export function registerRoster(pi: ExtensionAPI): void {
 		recoverSession(sessionId);
 		void reconcileOrphanedDelegations();
 		drainWakeSpool(sessionId);
-		// Stale-scratch sweep is best-effort — it must never break session start.
-		try {
-			const retentionDays = knobNumber(
-				"TORUS_SCRATCH_RETENTION_DAYS",
-				"fsutil",
-				"scratchRetentionDays",
-				14,
-			);
-			const { removed } = pruneScratch(scratchDir(), retentionDays);
-			if (removed.length > 0) {
-				ctx.ui.notify(
-					`scratch sweep: removed ${removed.length} stale ${removed.length === 1 ? "entry" : "entries"}`,
-					"info",
-				);
-			}
-		} catch {}
 	});
 
 	pi.on("session_shutdown", (event) => {
@@ -2229,4 +2221,32 @@ export function registerRoster(pi: ExtensionAPI): void {
 export default function rosterExtension(pi: ExtensionAPI): void {
 	if (!gateExtension("roster", PLATFORM_SUPPORT)) return;
 	registerRoster(pi);
+}
+
+let scratchSweepStarted = false;
+
+/**
+ * Stale-scratch retention sweep, once per process and only after the first
+ * run settles: the sweep inspects every scratch entry, and on the
+ * session-start path it held the session for the whole walk. Best-effort as
+ * before, and fsutil rate-limits it to one sweep a day per scratch root.
+ */
+async function sweepScratchOnce(ctx: ExtensionContext): Promise<void> {
+	if (scratchSweepStarted) return;
+	scratchSweepStarted = true;
+	try {
+		const retentionDays = knobNumber(
+			"TORUS_SCRATCH_RETENTION_DAYS",
+			"fsutil",
+			"scratchRetentionDays",
+			14,
+		);
+		const { removed } = await pruneScratch(scratchDir(), retentionDays);
+		if (removed.length > 0) {
+			ctx.ui.notify(
+				`scratch sweep: removed ${removed.length} stale ${removed.length === 1 ? "entry" : "entries"}`,
+				"info",
+			);
+		}
+	} catch {}
 }

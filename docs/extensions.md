@@ -146,7 +146,7 @@ The delegation core: parses `agents/*.md` into the roster and spawns the pinned 
 | `torus_results` | Read a delegation record's full final output by `id` (status, turns, cost, duration), or list recent records, optionally filtered by `status` |
 
 - **Commands:** `/roster`; one command per agent file. Session-mode `/leader` toggles the persona. Child agents (`/builder`, `/critic`, `/dreamer`, `/explorer`, `/librarian` + alias `/research`, `/looker`, `/reviewer`) delegate the argument text, wait for that session's running delegations to quiesce (10-min cap), and inject the result as a follow-up user message
-- **Hooks:** `session_start`: record session id; recover past delegations store-first from the beacon store (the project logs dir's log scan is the legacy fallback for pre-store runs)
+- **Hooks:** `session_start`: record session id; recover past delegations store-first from the beacon store (the project logs dir's log scan is the legacy fallback for pre-store runs); `agent_settled`: the first settle starts the stale-scratch retention sweep (`fsutil.pruneScratch`), off the session-start path
 - **Env:** `TORUS_DELEGATE_BACKGROUND=0` forces blocking even when a call passes `background: true` (config: `roster.delegateBackground`)
 - **Interactions:** heavy consumer of the shared registry; memory's dream/reflect and team's fanout/chain call `runDelegation()`; prompts, ui, notify, browser, and fleet all consume its state
 

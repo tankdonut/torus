@@ -7,6 +7,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import type { Stats } from "node:fs";
 import {
 	closeSync,
 	existsSync,
@@ -16,11 +17,11 @@ import {
 	readFileSync,
 	readSync,
 	renameSync,
-	rmSync,
 	statSync,
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { readdir as readdirAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { isEngineChild } from "./platform.ts";
@@ -269,6 +270,12 @@ export function pruneOrphanSessionFiles(
 	return removed;
 }
 
+/** Minimum gap between two retention sweeps of one scratch root. */
+export const SCRATCH_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** Records the last completed sweep's `now` inside the scratch root; never treated as an entry. */
+const SWEEP_STAMP = ".prune-stamp.json";
+
 /**
  * Retention sweep for the top-level entries of a scratch root: an entry is
  * removed only when the newest mtime anywhere in its tree is older than
@@ -276,44 +283,75 @@ export function pruneOrphanSessionFiles(
  * `retentionDays <= 0` disables removal entirely. Best-effort like
  * pruneOrphanSessionFiles: a missing root yields an empty result, and
  * per-entry failures are swallowed (a failed removal stays in place).
+ *
+ * The walk is asynchronous and yields between stats, so a sweep never blocks
+ * the event loop, and it stops at the first file newer than the cutoff
+ * (newest directories first, so a freshly used entry is kept after a few
+ * stats rather than a walk of its whole tree). A root is swept at most once
+ * per SCRATCH_SWEEP_INTERVAL_MS: the stamp records the last completed sweep,
+ * and a call inside that window returns `swept: false` without touching
+ * the tree.
  */
-export function pruneScratch(
+export async function pruneScratch(
 	root: string,
 	retentionDays: number,
 	now: number = Date.now(),
-): { removed: string[] } {
+): Promise<{ removed: string[]; swept: boolean }> {
+	const skipped = { removed: [] as string[], swept: false };
+	if (retentionDays <= 0) return skipped;
 	let entries: string[];
 	try {
-		entries = readdirSync(root);
+		entries = await readdirAsync(root);
 	} catch {
-		return { removed: [] };
+		return skipped;
 	}
+	const stampFile = path.join(root, SWEEP_STAMP);
+	const last = readJson<{ at: number }>(stampFile, { at: 0 }).at;
+	if (now - last < SCRATCH_SWEEP_INTERVAL_MS) return skipped;
+	const cutoff = now - retentionDays * 86400000;
 	const removed: string[] = [];
 	for (const entry of entries) {
+		if (entry === SWEEP_STAMP) continue;
 		const target = path.join(root, entry);
 		try {
-			if (retentionDays > 0 && newestTreeMtime(target) < now - retentionDays * 86400000) {
-				rmSync(target, { recursive: true, force: true });
+			if (!(await hasFreshEntry(target, cutoff))) {
+				await rmAsync(target, { recursive: true, force: true });
 				removed.push(entry);
 			}
 		} catch {}
 	}
-	return { removed };
+	try {
+		writeJson(stampFile, { at: now });
+	} catch {
+		// an unwritable root still reports its sweep
+	}
+	return { removed, swept: true };
 }
 
 /**
- * Newest mtime of `target` and everything under it; stat/read errors
- * propagate so pruneScratch's per-entry catch keeps the entry (conservative).
+ * Whether `target` or anything under it was modified at or after `cutoff`.
+ * An unreadable path counts as fresh, so pruneScratch keeps the entry.
  */
-function newestTreeMtime(target: string): number {
-	const stat = statSync(target);
-	let newest = stat.mtimeMs;
-	if (stat.isDirectory()) {
-		for (const child of readdirSync(target)) {
-			newest = Math.max(newest, newestTreeMtime(path.join(target, child)));
-		}
+async function hasFreshEntry(target: string, cutoff: number): Promise<boolean> {
+	const stat = await statAsync(target).catch(() => null);
+	return stat === null ? true : hasFreshUnder(target, stat, cutoff);
+}
+
+async function hasFreshUnder(target: string, stat: Stats, cutoff: number): Promise<boolean> {
+	if (stat.mtimeMs >= cutoff) return true;
+	if (!stat.isDirectory()) return false;
+	const children = await readdirAsync(target);
+	const stats = await Promise.all(
+		children.map((child) => statAsync(path.join(target, child)).catch(() => null)),
+	);
+	const order = children
+		.map((name, index) => ({ name, stat: stats[index] ?? null }))
+		.sort((a, b) => (b.stat?.mtimeMs ?? -Infinity) - (a.stat?.mtimeMs ?? -Infinity));
+	for (const { name, stat: child } of order) {
+		if (child === null) return true;
+		if (await hasFreshUnder(path.join(target, name), child, cutoff)) return true;
 	}
-	return newest;
+	return false;
 }
 
 /**

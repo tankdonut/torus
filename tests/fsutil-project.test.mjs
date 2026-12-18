@@ -203,7 +203,7 @@ test("pruneOrphanSessionFiles: only orphan+old goes; live, unknown, and fresh st
 	}
 });
 
-test("pruneScratch: whole-tree age decides; a fresh deep file keeps an otherwise-old entry", () => {
+test("pruneScratch: whole-tree age decides; a fresh deep file keeps an otherwise-old entry", async () => {
 	const root = mkdtempSync(path.join(home, "scratch-age-"));
 	const old = path.join(root, "old");
 	mkdirSync(path.join(old, "sub"), { recursive: true });
@@ -222,34 +222,39 @@ test("pruneScratch: whole-tree age decides; a fresh deep file keeps an otherwise
 	mkdirSync(fresh);
 	writeFileSync(path.join(fresh, "new.txt"), "", "utf8");
 
-	const result = fsutil.pruneScratch(root, 30, Date.now());
+	const result = await fsutil.pruneScratch(root, 30, Date.now());
 	assert.deepEqual(result.removed, ["old"]);
+	assert.equal(result.swept, true);
 	assert.ok(!existsSync(old), "fully aged tree is removed");
 	assert.ok(existsSync(path.join(mixed, "sub", "new.txt")), "one fresh deep file keeps the entry");
 	assert.ok(existsSync(fresh));
 });
 
-test("pruneScratch: retentionDays <= 0 disables removal", () => {
+test("pruneScratch: retentionDays <= 0 disables removal", async () => {
 	const root = mkdtempSync(path.join(home, "scratch-off-"));
 	const ancient = path.join(root, "ancient");
 	mkdirSync(ancient);
 	aged(path.join(ancient, "dust.txt"), 3650);
 	agedDir(ancient, 3650);
 	for (const days of [0, -1]) {
-		assert.deepEqual(fsutil.pruneScratch(root, days, Date.now()), { removed: [] });
+		assert.deepEqual(await fsutil.pruneScratch(root, days, Date.now()), {
+			removed: [],
+			swept: false,
+		});
 	}
 	assert.ok(existsSync(ancient));
 });
 
-test("pruneScratch: missing root is an empty no-op", () => {
-	assert.deepEqual(fsutil.pruneScratch(path.join(home, "no-such-scratch"), 30), {
+test("pruneScratch: missing root is an empty no-op", async () => {
+	assert.deepEqual(await fsutil.pruneScratch(path.join(home, "no-such-scratch"), 30), {
 		removed: [],
+		swept: false,
 	});
 });
 
 test("pruneScratch: per-entry removal failure is swallowed and the entry stays", {
 	skip: (process.getuid?.() ?? 0) === 0 && "chmod 0o500 cannot block root",
-}, () => {
+}, async () => {
 	const root = mkdtempSync(path.join(home, "scratch-rmfail-"));
 	const stuck = path.join(root, "stuck");
 	mkdirSync(stuck);
@@ -257,11 +262,39 @@ test("pruneScratch: per-entry removal failure is swallowed and the entry stays",
 	agedDir(stuck, 40);
 	chmodSync(root, 0o500);
 	try {
-		assert.deepEqual(fsutil.pruneScratch(root, 30, Date.now()), { removed: [] });
+		assert.deepEqual(await fsutil.pruneScratch(root, 30, Date.now()), { removed: [], swept: true });
 		assert.ok(existsSync(stuck));
 	} finally {
 		chmodSync(root, 0o700);
 	}
+});
+
+test("pruneScratch: a root is swept at most once per interval, and the stamp is never an entry", async () => {
+	const root = mkdtempSync(path.join(home, "scratch-interval-"));
+	const plantAged = (name) => {
+		const dir = path.join(root, name);
+		mkdirSync(dir);
+		aged(path.join(dir, "dust.txt"), 40);
+		agedDir(dir, 40);
+	};
+	const stamp = path.join(root, ".prune-stamp.json");
+	const t0 = Date.now();
+	plantAged("old-1");
+	assert.deepEqual(await fsutil.pruneScratch(root, 30, t0), { removed: ["old-1"], swept: true });
+	assert.ok(existsSync(stamp), "a completed sweep stamps the root");
+
+	plantAged("old-2");
+	assert.deepEqual(await fsutil.pruneScratch(root, 30, t0 + 60_000), {
+		removed: [],
+		swept: false,
+	});
+	assert.ok(existsSync(path.join(root, "old-2")), "inside the window nothing is touched");
+
+	assert.deepEqual(await fsutil.pruneScratch(root, 30, t0 + fsutil.SCRATCH_SWEEP_INTERVAL_MS + 1), {
+		removed: ["old-2"],
+		swept: true,
+	});
+	assert.ok(existsSync(stamp), "the stamp survives sweeps");
 });
 
 test("readFileCached: hit on unchanged stat, invalidated by rewrite, LRU-bounded, null on missing", () => {
