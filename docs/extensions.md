@@ -66,7 +66,7 @@ No tools, commands, or hooks.
 
 #### Model chains
 
-Registers no providers of its own: both chain providers are built into stock pi, so authenticate via `/login zai` and `/login opencode-go`, their env vars (`ZAI_API_KEY`, `OPENCODE_API_KEY`), or a models.json `apiKey`. Built-in chains: primary `zai/glm-5.4 → opencode-go/glm-5.4 → zai/glm-5.3-flash → opencode-go/glm-5.3-flash`, fast `zai/glm-5.3-flash → opencode-go/glm-5.3-flash`.
+Registers no providers of its own: the chain providers `zai`, `opencode-go`, and `radius` are all built into stock pi. Authenticate via `/login zai`, `/login opencode-go`, and `/login radius`, through their env vars (`ZAI_API_KEY`, `OPENCODE_API_KEY`, `RADIUS_API_KEY`), or through a models.json `apiKey`. Built-in chains: primary `zai/glm-5.4 → opencode-go/glm-5.4 → radius/glm-5.4 → zai/glm-5.3-flash → opencode-go/glm-5.3-flash → radius/glm-5.3-flash`, fast `zai/glm-5.3-flash → opencode-go/glm-5.3-flash → radius/glm-5.3-flash`. Both chains order by model first, and each Radius leg sits last for its model: Radius legs draw on Radius credit (a membership or pay-as-you-go), so a chain reaches one only after the same model fails on both subscription providers.
 
 Chain resolution credential-gates the built-in providers with a presence-only check: a provider counts when any source answers (its env var holds a non-empty value, the engine's auth.json has a stored credential, or its models.json entry carries a non-empty `apiKey`; an unresolved `$NAME` literal counts, the engine expands it at request time). No credential value is ever read, logged, or stored by the gate. A credential-less provider prints one startup notice naming the provider and its env var, and its chain entries filter out of every resolution; `providers`-section declarations stay un-gated (their auth is endpoint-specific and not introspectable generically).
 
@@ -82,11 +82,23 @@ The `chains` section of the [unified config](configuration.md#the-unified-config
 
 Overridden entries ride the same provider-availability filter as the defaults: a model whose provider is not credentialed is skipped. Agent frontmatter `model:` pins still win over any chain head.
 
+#### Radius
+
+[Radius](https://radius.earendil.com/docs) is Earendil's paid extension of Pi: a curated model catalog behind one account. You pay for it with a membership or with pay-as-you-go credit. The engine ships the `radius` provider, so torus registers nothing for it and gates it like the other built-ins:
+
+- **Sign in:** run `/login radius` in a session or `pi auth login radius` in a terminal. The engine files the login under `radius` in auth.json, where the credential gate reads it.
+- **Agents and CI:** create a service account and an API key on the Radius website, then set `RADIUS_API_KEY`. Delegated children inherit the variable with the rest of the environment.
+- **Other models:** Radius serves more than the GLM models the built-in chains name. Pick from the account's catalog with `/model`, then list any of its ids as `radius/<model-id>` in the `chains` section. An exact id also works as a per-run `model` override once a chain tier lists it.
+- **Per-account catalog:** Radius replaces its shipped model list with the account's catalog, and an organization can disable a model. The session walker passes over a chain entry the registry lacks. A delegation that starts on one fails with `404 Not Found`, the walk continues down-chain, and the failed leg sits out the cooldown.
+- **Decision models:** Radius ships decision models, and the other built-in chain providers ship none. See [`automode`](#automode) for how a Radius login changes the permission judge.
+- **Concurrency:** Radius answers a request over its limits with HTTP 429 and publishes no per-model numbers, so Radius legs stay uncapped until you add `concurrency` entries for them.
+- **MCP server:** `pi auth login radius` adds the Radius MCP server to `~/.pi/agent/mcp.json`, and `/login radius` inside a session asks before doing the same. torus neither registers that server nor blocks it.
+
 #### Session chain walker
 
 The delegation walk respawns a fresh engine per chain candidate, but the main session is one long-lived engine process, so it gets the same down-chain behavior inside itself. When a run settles on an engine-signaled model-error turn (pi's auto-retry has already exhausted its same-model budget by then), the walker switches the session to the next credentialed chain candidate via `pi.setModel`, drops the failed attempt from model context (the raw error message stays in session history), and requests one boundary continuation so the next model re-runs the turn. The failed model joins the session no-work cooldown, so children and every other chain consumer skip it for the cooldown window too.
 
-The walk never fires when the session's current model sits outside both chains (a model the user picked outside torus's chains stays the engine's own business), when the chain is exhausted behind it, when the failure is a context overflow (compaction recovery owns that), or when `pi.setModel` reports no auth for the target; in each case the error surfaces as before. A quota-exhausted provider therefore degrades into the next chain leg instead of a dead session; with the built-in chains a Z.ai weekly or monthly limit on `zai/glm-5.4` hands the turn to `opencode-go/glm-5.4`, then to `zai/glm-5.3-flash`, then to `opencode-go/glm-5.3-flash`.
+The walk never fires when the session's current model sits outside both chains (a model the user picked outside torus's chains stays the engine's own business), when the chain is exhausted behind it, when the failure is a context overflow (compaction recovery owns that), or when `pi.setModel` reports no auth for the target; in each case the error surfaces as before. A chain entry the engine's registry does not know is passed over for the next one, which covers a Radius model the account's catalog lacks. A quota-exhausted provider therefore degrades into the next chain leg instead of a dead session; with the built-in chains a Z.ai weekly or monthly limit on `zai/glm-5.4` hands the turn to `opencode-go/glm-5.4`, then to `radius/glm-5.4`, then to `zai/glm-5.3-flash`, then to `opencode-go/glm-5.3-flash`, then to `radius/glm-5.3-flash`.
 
 #### Concurrency caps
 
@@ -375,6 +387,8 @@ The decision pipeline runs in a fixed order:
 | Fast path | Read-only commands (`ls`, `git status`, version probes, plain `find`) pass without a model call |
 | Cache | "Always allow (this session)" approvals replay without asking again |
 | Decision model | Classifier verdict with confidence; low confidence demotes to ask; both model paths failing fails open |
+
+Without a pin, the judge takes the first available decision model, then the fast chain's first authed chat model, then the session model. Radius ships decision models and the other built-in chain providers ship none, so a Radius login moves the default judge from a GLM chat model to a Radius decision model, and each judgment spends that account's credit. Set `TORUS_PERMISSION_MODEL` to keep a model of your choice.
 
 Interactive sessions ask through a three-way dialog (Allow once / Always allow (this session) / Deny) that shows the answer's durability and falls back to deny on esc or after the shared two-minute timeout. Headless sessions block instead, with a reason naming the env to rerun with. A fail-open run passes the command, and its tool result carries an `[automode]` annotation saying it ran unjudged. Under the `ci` trust profile a fail-open candidate blocks instead of running, with the reason naming the judge failure; the audit row keeps its fail-open source with a deny verdict. Broad allow entries (`*` or empty prefixes) match nothing under the prefix-pattern rules; loading warns and ignores them.
 

@@ -16,14 +16,17 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-chain-walker-"));
 process.env["TORUS_HOME"] = home;
 process.env["ZAI_API_KEY"] = "torus-test-dummy";
 process.env["OPENCODE_API_KEY"] = "torus-test-dummy";
+process.env["RADIUS_API_KEY"] = "torus-test-dummy";
 
 const providers = await import("../extensions/providers/index.ts");
 
 const DEFAULT_PRIMARY = [
 	"zai/glm-5.4",
 	"opencode-go/glm-5.4",
+	"radius/glm-5.4",
 	"zai/glm-5.3-flash",
 	"opencode-go/glm-5.3-flash",
+	"radius/glm-5.3-flash",
 ];
 
 function erroredAssistant(overrides = {}) {
@@ -57,6 +60,8 @@ function harness(model = { provider: "zai", id: "glm-5.4", contextWindow: 128000
 			id: "glm-5.3-flash",
 			contextWindow: 128000,
 		},
+		"radius/glm-5.4": { provider: "radius", id: "glm-5.4", contextWindow: 128000 },
+		"radius/glm-5.3-flash": { provider: "radius", id: "glm-5.3-flash", contextWindow: 128000 },
 	};
 	const fakePi = {
 		on: (event, handler) => {
@@ -119,6 +124,7 @@ after(() => {
 	providers.resetChainWalkerForTesting();
 	delete process.env["ZAI_API_KEY"];
 	delete process.env["OPENCODE_API_KEY"];
+	delete process.env["RADIUS_API_KEY"];
 	rmSync(home, { recursive: true, force: true });
 });
 
@@ -262,3 +268,60 @@ test("setModel refusing (no auth) leaves the error alone without touching the me
 		providers.resetFailureMemoForTesting();
 	}
 });
+
+test("a Radius leg is walked like any other: the same model on the next provider", () =>
+	withFreshMemo(async () => {
+		const current = { provider: "opencode-go", id: "glm-5.4", contextWindow: 128000 };
+		const { handlers, setModelCalls, notifies, ctx } = harness(current);
+		handlers["turn_end"](
+			turnEndEvent(erroredAssistant({ provider: "opencode-go", model: "glm-5.4" })),
+			ctx,
+		);
+		const result = await handlers["agent_before_settle"](settleEvent(), ctx);
+		assert.deepEqual(
+			setModelCalls,
+			["radius/glm-5.4"],
+			"the next primary candidate is glm-5.4 on Radius",
+		);
+		assert.equal(result.continue, true);
+		assert.ok(notifies[0].message.includes("falling back to radius/glm-5.4"));
+	}));
+
+test("an entry the registry does not know is skipped for the next known leg", () =>
+	withFreshMemo(async () => {
+		// Radius serves each account its own catalog: an organization can
+		// disable a model the chain still lists.
+		const current = { provider: "opencode-go", id: "glm-5.4", contextWindow: 128000 };
+		const { handlers, setModelCalls, notifies, ctx, models } = harness(current);
+		delete models["radius/glm-5.4"];
+		handlers["turn_end"](
+			turnEndEvent(erroredAssistant({ provider: "opencode-go", model: "glm-5.4" })),
+			ctx,
+		);
+		const result = await handlers["agent_before_settle"](settleEvent(), ctx);
+		assert.deepEqual(setModelCalls, ["zai/glm-5.3-flash"], "the unknown leg is passed over");
+		assert.equal(result.continue, true);
+		assert.ok(notifies[0].message.includes("falling back to zai/glm-5.3-flash"));
+	}));
+
+test("unknown legs through the end of the chain leave the error alone", () =>
+	withFreshMemo(async () => {
+		const current = { provider: "opencode-go", id: "glm-5.4", contextWindow: 128000 };
+		const { handlers, setModelCalls, notifies, ctx, models } = harness(current);
+		for (const leg of [
+			"radius/glm-5.4",
+			"zai/glm-5.3-flash",
+			"opencode-go/glm-5.3-flash",
+			"radius/glm-5.3-flash",
+		]) {
+			delete models[leg];
+		}
+		handlers["turn_end"](
+			turnEndEvent(erroredAssistant({ provider: "opencode-go", model: "glm-5.4" })),
+			ctx,
+		);
+		const result = await handlers["agent_before_settle"](settleEvent(), ctx);
+		assert.equal(result, undefined);
+		assert.deepEqual(setModelCalls, []);
+		assert.deepEqual(notifies, []);
+	}));

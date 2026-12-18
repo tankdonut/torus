@@ -71,10 +71,12 @@ const CONFIG_JSON = path.join(HOME, "config.json");
 const DEFAULT_PRIMARY = [
 	"zai/glm-5.4",
 	"opencode-go/glm-5.4",
+	"radius/glm-5.4",
 	"zai/glm-5.3-flash",
 	"opencode-go/glm-5.3-flash",
+	"radius/glm-5.3-flash",
 ];
-const DEFAULT_FAST = ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"];
+const DEFAULT_FAST = ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash", "radius/glm-5.3-flash"];
 
 const ENGINE_DIR = mkdtempSync(path.join(tmpdir(), "torus-chains-fake-engines-"));
 const ARGS_ENGINE = path.join(ENGINE_DIR, "args-engine.sh");
@@ -97,8 +99,10 @@ const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;
 // only — nothing reads them) and restore the caller's state in after().
 const PREV_ZAI_KEY = process.env.ZAI_API_KEY;
 const PREV_OPENCODE_KEY = process.env.OPENCODE_API_KEY;
+const PREV_RADIUS_KEY = process.env.RADIUS_API_KEY;
 process.env.ZAI_API_KEY = "torus-test-dummy";
 process.env.OPENCODE_API_KEY = "torus-test-dummy";
+process.env.RADIUS_API_KEY = "torus-test-dummy";
 
 // Injectable credential sources for the gate tests: empty auth.json and
 // models.json fixtures — nothing answers there.
@@ -114,6 +118,8 @@ after(() => {
 	else process.env.ZAI_API_KEY = PREV_ZAI_KEY;
 	if (PREV_OPENCODE_KEY === undefined) delete process.env.OPENCODE_API_KEY;
 	else process.env.OPENCODE_API_KEY = PREV_OPENCODE_KEY;
+	if (PREV_RADIUS_KEY === undefined) delete process.env.RADIUS_API_KEY;
+	else process.env.RADIUS_API_KEY = PREV_RADIUS_KEY;
 	roster.resetFailureMemoForTesting();
 	registry.resetRegistryForTesting();
 	rmSync(HOME, { recursive: true, force: true });
@@ -122,12 +128,14 @@ after(() => {
 	rmSync(GATE_DIR, { recursive: true, force: true });
 });
 
-/** Run body with both built-in provider env vars deleted (restored after). */
+/** Run body with every built-in provider env var deleted (restored after). */
 function withoutCredentialEnv(body) {
 	const zai = process.env.ZAI_API_KEY;
 	const opencode = process.env.OPENCODE_API_KEY;
+	const radius = process.env.RADIUS_API_KEY;
 	delete process.env.ZAI_API_KEY;
 	delete process.env.OPENCODE_API_KEY;
+	delete process.env.RADIUS_API_KEY;
 	try {
 		return body();
 	} finally {
@@ -135,6 +143,8 @@ function withoutCredentialEnv(body) {
 		else process.env.ZAI_API_KEY = zai;
 		if (opencode === undefined) delete process.env.OPENCODE_API_KEY;
 		else process.env.OPENCODE_API_KEY = opencode;
+		if (radius === undefined) delete process.env.RADIUS_API_KEY;
+		else process.env.RADIUS_API_KEY = radius;
 	}
 }
 
@@ -170,7 +180,14 @@ test("no chains section → built-in defaults, byte-identical", () => {
 	assert.equal(roster.personaModel("worker"), DEFAULT_PRIMARY[0]);
 	assert.deepEqual(
 		roster.availableModels(),
-		["zai/glm-5.4", "opencode-go/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+		[
+			"zai/glm-5.4",
+			"opencode-go/glm-5.4",
+			"radius/glm-5.4",
+			"zai/glm-5.3-flash",
+			"opencode-go/glm-5.3-flash",
+			"radius/glm-5.3-flash",
+		],
 		"deduped union of both chains",
 	);
 });
@@ -446,7 +463,7 @@ test("ambient session-title cascade follows a fast-tier override onto the local 
 	]);
 	assert.deepEqual(
 		finds,
-		["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+		["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash", "radius/glm-5.3-flash"],
 		"built-in fast chain is walked in order with the section gone",
 	);
 });
@@ -469,7 +486,11 @@ test("ambient session-title walks past an unauthed zai onto the second fast entr
 		[sessionModel],
 		"no authed fast entry leaves the session model as the only candidate",
 	);
-	assert.deepEqual(finds, ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"]);
+	assert.deepEqual(finds, [
+		"zai/glm-5.3-flash",
+		"opencode-go/glm-5.3-flash",
+		"radius/glm-5.3-flash",
+	]);
 
 	authed = true;
 	finds.length = 0;
@@ -477,7 +498,7 @@ test("ambient session-title walks past an unauthed zai onto the second fast entr
 	assert.equal(authedChain[0].id, "glm-5.3-flash", "the fast head leads when authed");
 	assert.deepEqual(
 		finds,
-		["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+		["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash", "radius/glm-5.3-flash"],
 		"resolution collects the whole chain; the attempt loop stops early on success",
 	);
 });
@@ -614,6 +635,14 @@ test("rosterText reports caps for available models", () => {
 	assert.ok(text.includes("opencode-go/glm-5.3-flash=uncapped"));
 });
 
+test("rosterText reports every built-in provider and leaves Radius legs uncapped by default", () => {
+	removeConfig();
+	const lines = roster.rosterText().split("\n");
+	assert.equal(lines[0], "providers: zai=true opencode-go=true radius=true");
+	assert.ok(lines.some((l) => l.includes("radius/glm-5.3-flash=uncapped")));
+	assert.ok(lines.some((l) => l.includes("radius/glm-5.4=uncapped")));
+});
+
 test("plannedRunModel mirrors runDelegation's first-model resolution", () => {
 	removeConfig();
 	assert.equal(roster.plannedRunModel("worker"), "zai/glm-5.4");
@@ -666,8 +695,13 @@ test("gate: built-in entries drop when no credential source answers", () => {
 			providers.hasCredential("opencode-go", { authPath: GATE_AUTH, modelsPath: GATE_MODELS }),
 			false,
 		);
+		assert.equal(
+			providers.hasCredential("radius", { authPath: GATE_AUTH, modelsPath: GATE_MODELS }),
+			false,
+			"radius drops like the other built-ins",
+		);
 		writeChains({
-			fast: ["ollama/gemma3:12b", "zai/gone", "opencode-go/gone"],
+			fast: ["ollama/gemma3:12b", "zai/gone", "opencode-go/gone", "radius/gone"],
 			providers: { ollama: OLLAMA },
 		});
 		assert.deepEqual(
@@ -680,6 +714,7 @@ test("gate: built-in entries drop when no credential source answers", () => {
 			{
 				zai: false,
 				"opencode-go": false,
+				radius: false,
 				ollama: true,
 			},
 		);
@@ -736,6 +771,100 @@ test("gate: a models.json apiKey literal (even an unresolved $NAME) credentiials
 	});
 });
 
+test("gate: a Radius credential alone credentiials radius and resolves every chain onto its legs", () => {
+	withoutCredentialEnv(() => {
+		process.env.RADIUS_API_KEY = "torus-test-dummy";
+		removeConfig();
+		const gate = { authPath: GATE_AUTH, modelsPath: GATE_MODELS };
+		assert.equal(providers.hasCredential("radius", gate), true, "env presence credentiials radius");
+		assert.deepEqual(roster.resolveModels("primary", gate), [
+			"radius/glm-5.4",
+			"radius/glm-5.3-flash",
+		]);
+		assert.deepEqual(roster.resolveModels("fast", gate), ["radius/glm-5.3-flash"]);
+		assert.deepEqual(
+			providers.providerAvailabilities(gate),
+			{ zai: false, "opencode-go": false, radius: true },
+			"radius reports beside the subscription providers",
+		);
+	});
+});
+
+test("gate: a stored /login radius credential credentiials radius and nothing else", () => {
+	withoutCredentialEnv(() => {
+		// The engine files a Radius login under the provider id, like every
+		// other provider's credential.
+		const authPath = path.join(GATE_DIR, "fixture-radius-auth.json");
+		writeFileSync(
+			authPath,
+			JSON.stringify({
+				radius: {
+					type: "oauth",
+					access: "torus-test-dummy",
+					refresh: "torus-test-dummy",
+					expires: 4102444800,
+				},
+			}),
+			"utf8",
+		);
+		const gate = { authPath, modelsPath: GATE_MODELS };
+		assert.equal(providers.hasCredential("radius", gate), true);
+		assert.equal(
+			providers.hasCredential("zai", gate),
+			false,
+			"a Radius login credentiials no other provider",
+		);
+		assert.deepEqual(roster.resolveModels("fast", gate), ["radius/glm-5.3-flash"]);
+	});
+});
+
+test("Radius legs answer behind the subscription legs for their model", () => {
+	removeConfig();
+	roster.resetFailureMemoForTesting();
+	// Model-major order: with both glm-5.4 subscription legs down, the chain
+	// prefers glm-5.4 on Radius over any flash leg.
+	for (const model of ["zai/glm-5.4", "opencode-go/glm-5.4"]) roster.markModelFailed(model);
+	assert.equal(roster.resolveModels("primary")[0], "radius/glm-5.4");
+	roster.markModelFailed("radius/glm-5.4");
+	assert.equal(roster.resolveModels("primary")[0], "zai/glm-5.3-flash");
+	for (const model of ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"])
+		roster.markModelFailed(model);
+	assert.equal(roster.resolveModels("primary")[0], "radius/glm-5.3-flash");
+	assert.equal(
+		roster.plannedRunModel("worker", "radius/glm-5.4"),
+		"radius/glm-5.4",
+		"an exact Radius id is a valid per-run model, like any chain entry",
+	);
+	roster.resetFailureMemoForTesting();
+});
+
+test("no credentialed model: the failure names every built-in provider", async () => {
+	const emptyAgentDir = path.join(GATE_DIR, "empty-agent-no-model");
+	mkdirSync(emptyAgentDir, { recursive: true });
+	const saved = [process.env.ZAI_API_KEY, process.env.OPENCODE_API_KEY, process.env.RADIUS_API_KEY];
+	delete process.env.ZAI_API_KEY;
+	delete process.env.OPENCODE_API_KEY;
+	delete process.env.RADIUS_API_KEY;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = emptyAgentDir;
+	registry.resetRegistryForTesting();
+	try {
+		removeConfig();
+		const outcome = await roster.runDelegation("worker", "probe no credentialed model");
+		assert.equal(outcome.ok, false);
+		assert.equal(outcome.details.error, "no-model");
+		assert.equal(
+			outcome.text,
+			"No available model in chain. Every entry must name a declared provider: the engine built-ins (zai, opencode-go, radius) or a providers entry in the config's chains section.",
+		);
+	} finally {
+		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+		[process.env.ZAI_API_KEY, process.env.OPENCODE_API_KEY, process.env.RADIUS_API_KEY] = saved;
+		registry.resetRegistryForTesting();
+	}
+});
+
 test("startup notice: credential-less built-ins each print one line naming provider and env var", () => {
 	withoutCredentialEnv(() => {
 		// registerProviders reads the real credential sources; point the
@@ -748,7 +877,7 @@ test("startup notice: credential-less built-ins each print one line naming provi
 		try {
 			const lines = captureStderr(() => providers.registerProviders(pi));
 			const notices = lines.filter((l) => l.includes("[torus: chains] no credential for"));
-			assert.equal(notices.length, 2, "exactly one notice per credential-less built-in");
+			assert.equal(notices.length, 3, "exactly one notice per credential-less built-in");
 			assert.ok(
 				notices.some((l) => l.includes("zai") && l.includes("ZAI_API_KEY")),
 				"the zai notice names the provider and its env var",
@@ -756,6 +885,10 @@ test("startup notice: credential-less built-ins each print one line naming provi
 			assert.ok(
 				notices.some((l) => l.includes("opencode-go") && l.includes("OPENCODE_API_KEY")),
 				"the opencode-go notice names the provider and its env var",
+			);
+			assert.ok(
+				notices.some((l) => l.includes("radius") && l.includes("RADIUS_API_KEY")),
+				"the radius notice names the provider and its env var",
 			);
 			assert.ok(
 				notices.every((l) => !l.includes("torus-test-dummy")),

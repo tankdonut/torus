@@ -26,7 +26,7 @@ import { createFleetStrip, FLEET_WIDGET_KEY, fleetRowLive } from "../fleet/index
 import { formatCost } from "../fsutil.ts";
 import { connectedServerCount, mcpStatusText } from "../mcp/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { providerAvailabilities } from "../providers/index.ts";
+import { BUILTIN_PROVIDER_ENV_KEYS, providerAvailabilities } from "../providers/index.ts";
 import { type DelegationRecord, onDelegationUsageChange, sessionPersona } from "../registry.ts";
 import {
 	CHIPS_KEY,
@@ -476,11 +476,11 @@ export function buildStatus(theme?: StatusPainter): string {
 	const engine = process.env["TORUS_ENGINE"] ?? "pi";
 	// The chip lists every credentialed chain provider, with the provider the
 	// session's current model runs on emphasized — after a chain fallback
-	// (zai → opencode-go) the line shows which leg is live, not just what's
+	// (zai → opencode-go → radius) the line shows which leg is live, not just what's
 	// configured.
 	const { model, effort, provider } = modelState();
 	const activeProvider = provider ?? (model?.includes("/") ? model.split("/")[0] : undefined);
-	const providerParts = (["zai", "opencode-go"] as const)
+	const providerParts = Object.keys(BUILTIN_PROVIDER_ENV_KEYS)
 		.filter((p) => available[p])
 		.map((p) =>
 			p === activeProvider

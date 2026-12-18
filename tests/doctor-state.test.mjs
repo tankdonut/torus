@@ -145,7 +145,10 @@ test("failure paths: missing engine binary, missing mcp dir, empty agent dir, un
 	assert.equal(byName.engine.status, "fail");
 	assert.equal(byName.engine.detail, `could not run ${engineBin} --version`);
 	assert.equal(byName["provider auth"].status, "fail");
-	assert.equal(byName["provider auth"].detail, "auth.json missing — run /login zai");
+	assert.equal(
+		byName["provider auth"].detail,
+		"auth.json missing — run /login zai or /login opencode-go or /login radius",
+	);
 	assert.equal(byName["default provider"].status, "warn");
 	assert.equal(byName["default provider"].detail, "settings.json unreadable");
 	assert.equal(byName["mcp servers"].status, "fail");

@@ -20,8 +20,10 @@ process.env.TORUS_TMUX = "0";
 // resolution hermetic instead of depending on the machine's real agent dir.
 const PREV_ZAI_KEY = process.env.ZAI_API_KEY;
 const PREV_OPENCODE_KEY = process.env.OPENCODE_API_KEY;
+const PREV_RADIUS_KEY = process.env.RADIUS_API_KEY;
 process.env.ZAI_API_KEY = "torus-test-dummy";
 process.env.OPENCODE_API_KEY = "torus-test-dummy";
+process.env.RADIUS_API_KEY = "torus-test-dummy";
 
 const registry = await import("../extensions/registry.ts");
 const roster = await import("../extensions/roster/index.ts");
@@ -78,6 +80,8 @@ after(() => {
 	else process.env.ZAI_API_KEY = PREV_ZAI_KEY;
 	if (PREV_OPENCODE_KEY === undefined) delete process.env.OPENCODE_API_KEY;
 	else process.env.OPENCODE_API_KEY = PREV_OPENCODE_KEY;
+	if (PREV_RADIUS_KEY === undefined) delete process.env.RADIUS_API_KEY;
+	else process.env.RADIUS_API_KEY = PREV_RADIUS_KEY;
 	rmSync(HOME, { recursive: true, force: true });
 });
 

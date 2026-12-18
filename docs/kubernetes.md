@@ -40,7 +40,7 @@ Only `/health` answers without `Authorization: Bearer <token>`; whoever holds th
 Two ways, both described for the container in [container.md](container.md):
 
 - Mount a Secret that holds the pi credential file under the key `auth.json` and name it in `auth.existingSecret`; the chart mounts it read-only at `~/.pi/agent/auth.json`.
-- Pass provider env vars such as `ZAI_API_KEY` through `extraEnv`, pointing each at a Secret with `valueFrom.secretKeyRef`.
+- Pass provider env vars such as `ZAI_API_KEY`, or `RADIUS_API_KEY` for a Radius service account, through `extraEnv`, pointing each at a Secret with `valueFrom.secretKeyRef`.
 
 Every session the server spawns runs unattended, so the chart sets `TORUS_PERMISSION_MODE=auto` (see [Permission modes](getting-started.md#permission-modes)). Set `permissionMode: default` to keep the built-in gate, under which a headless session cannot approve a tool call that needs a prompt. Automode's residual risks are in [SECURITY.md](../SECURITY.md).
 

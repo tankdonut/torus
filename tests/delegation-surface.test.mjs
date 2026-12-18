@@ -223,8 +223,10 @@ const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;
 // instead of depending on the machine's real ~/.pi/agent/auth.json.
 const PREV_ZAI_KEY = process.env.ZAI_API_KEY;
 const PREV_OPENCODE_KEY = process.env.OPENCODE_API_KEY;
+const PREV_RADIUS_KEY = process.env.RADIUS_API_KEY;
 process.env.ZAI_API_KEY = "torus-test-dummy";
 process.env.OPENCODE_API_KEY = "torus-test-dummy";
+process.env.RADIUS_API_KEY = "torus-test-dummy";
 
 after(() => {
 	process.env.TORUS_ENGINE_BIN = PREV_ENGINE_BIN;
@@ -232,6 +234,8 @@ after(() => {
 	else process.env.ZAI_API_KEY = PREV_ZAI_KEY;
 	if (PREV_OPENCODE_KEY === undefined) delete process.env.OPENCODE_API_KEY;
 	else process.env.OPENCODE_API_KEY = PREV_OPENCODE_KEY;
+	if (PREV_RADIUS_KEY === undefined) delete process.env.RADIUS_API_KEY;
+	else process.env.RADIUS_API_KEY = PREV_RADIUS_KEY;
 	registry.resetRegistryForTesting();
 	gate._resetWakeGateForTesting();
 	rmSync(HOME, { recursive: true, force: true });
@@ -411,11 +415,11 @@ test("delegation ending in an engine-signaled model error fails red with the err
 			0,
 			"the engine finalized cleanly — the failure is the error signal",
 		);
-		// Four rejected legs, three turns each: the walk's cumulative spend.
-		assert.equal(outcome.details.turns, 12);
+		// Six rejected legs, three turns each: the walk's cumulative spend.
+		assert.equal(outcome.details.turns, 18);
 		assert.equal(
 			outcome.details.model,
-			"opencode-go/glm-5.3-flash",
+			"radius/glm-5.3-flash",
 			"a settled exit over a dead tail walks down-chain to the last candidate",
 		);
 		assert.equal(

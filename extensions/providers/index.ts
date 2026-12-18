@@ -1,10 +1,11 @@
 /**
  * torus — GLM provider routing.
  *
- * Both chain providers are BUILT IN to stock pi: `zai` and `opencode-go` are
- * engine KnownProviders, so torus registers neither. Authenticate via pi's
- * `/login zai` and `/login opencode-go`, via their env vars (ZAI_API_KEY,
- * OPENCODE_API_KEY), or via a models.json `apiKey`. Chain resolution checks
+ * The chain providers are all BUILT IN to stock pi: `zai`, `opencode-go`, and
+ * `radius` are engine KnownProviders, so torus registers none of them.
+ * Authenticate via pi's `/login zai`, `/login opencode-go`, and `/login radius`,
+ * via their env vars (ZAI_API_KEY, OPENCODE_API_KEY, RADIUS_API_KEY), or via a
+ * models.json `apiKey`. Chain resolution checks
  * credential PRESENCE across those sources (never reading values) so a
  * credential-less provider's chain entries drop instead of burning a failed
  * attempt per delegation; the request itself is still the engine's job.
@@ -34,9 +35,22 @@ import { gateExtension, type PlatformSupport } from "../platform.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
+/**
+ * Built-in chains, ordered by model first: the same model on another
+ * provider comes before a weaker one. Radius legs sit last for their model
+ * because they spend Radius credit (a membership or pay-as-you-go), so a
+ * chain reaches them only when the subscription legs have failed.
+ */
 export const MODEL_CHAINS = {
-	primary: ["zai/glm-5.4", "opencode-go/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
-	fast: ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+	primary: [
+		"zai/glm-5.4",
+		"opencode-go/glm-5.4",
+		"radius/glm-5.4",
+		"zai/glm-5.3-flash",
+		"opencode-go/glm-5.3-flash",
+		"radius/glm-5.3-flash",
+	],
+	fast: ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash", "radius/glm-5.3-flash"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ChainTier = keyof typeof MODEL_CHAINS;
@@ -331,6 +345,7 @@ export interface CredentialSourceOpts {
 export const BUILTIN_PROVIDER_ENV_KEYS: Readonly<Record<string, string>> = {
 	zai: "ZAI_API_KEY",
 	"opencode-go": "OPENCODE_API_KEY",
+	radius: "RADIUS_API_KEY",
 };
 
 /**
@@ -373,12 +388,13 @@ export function hasCredential(provider: string, opts: CredentialSourceOpts = {})
 }
 
 /**
- * Providers whose models chains may resolve to: the engine's built-in `zai`
- * and `opencode-go` (credential-gated: present only when some credential
- * source answers — env var, auth.json, or a models.json `apiKey`), and every
- * validly-declared provider from the resolved chains section (declared =
- * available; their auth is endpoint-specific and not introspectable
- * generically, so no presence gate applies to them).
+ * Providers whose models chains may resolve to: the engine's built-in chain
+ * providers (the keys of BUILTIN_PROVIDER_ENV_KEYS; credential-gated: present
+ * only when some credential source answers — env var, auth.json, or a
+ * models.json `apiKey`), and every validly-declared provider from the
+ * resolved chains section (declared = available; their auth is
+ * endpoint-specific and not introspectable generically, so no presence gate
+ * applies to them).
  */
 export function providerAvailabilities(
 	credentialOpts?: CredentialSourceOpts,
@@ -491,30 +507,33 @@ export function registerChainWalker(pi: ExtensionAPI): void {
 		const modelId = `${current.provider}/${current.id}`;
 		const located = walkChainFor(modelId);
 		if (located === undefined) return;
-		const next = located.chain[located.index + 1];
-		if (next === undefined) return; // chain exhausted behind this model
 		// Context overflow is compaction recovery's job, not the chain's:
 		// another model changes nothing about an oversized context.
 		if (isContextOverflow(failed.message, current.contextWindow)) return;
-		const slash = next.indexOf("/");
-		const model = ctx.modelRegistry.find(next.slice(0, slash), next.slice(slash + 1));
-		if (!model) return;
-		// A false setModel means the target has no configured auth — leave the
-		// error visible instead of continuing on a model that cannot answer.
-		if (!(await pi.setModel(model))) return;
-		// Share the no-work memo: children and every other chain consumer skip
-		// this model for the cooldown window, exactly like a rejected attempt.
-		markModelFailed(modelId);
-		ctx.ui.notify(`↻ ${modelId} produced no work — falling back to ${next}`, "warning");
-		return {
-			entries: [
-				// Drop the failed attempt from model context so the boundary
-				// continuation is runnable and the next model re-runs the turn
-				// fresh (the raw error message stays in session history).
-				{ type: "context_edit", targetId: failed.entryId, replacement: null },
-			],
-			continue: true,
-		};
+		for (const next of located.chain.slice(located.index + 1)) {
+			const slash = next.indexOf("/");
+			const model = ctx.modelRegistry.find(next.slice(0, slash), next.slice(slash + 1));
+			// A credentialed entry can still be absent from the registry: Radius
+			// serves each account its own catalog, so an organization can disable
+			// a model the chain lists. Skip such an entry for the next leg.
+			if (!model) continue;
+			// A false setModel means the target has no configured auth — leave the
+			// error visible instead of continuing on a model that cannot answer.
+			if (!(await pi.setModel(model))) return;
+			// Share the no-work memo: children and every other chain consumer skip
+			// this model for the cooldown window, exactly like a rejected attempt.
+			markModelFailed(modelId);
+			ctx.ui.notify(`↻ ${modelId} produced no work — falling back to ${next}`, "warning");
+			return {
+				entries: [
+					// Drop the failed attempt from model context so the boundary
+					// continuation is runnable and the next model re-runs the turn
+					// fresh (the raw error message stays in session history).
+					{ type: "context_edit", targetId: failed.entryId, replacement: null },
+				],
+				continue: true,
+			};
+		}
 	});
 }
 

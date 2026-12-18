@@ -37,7 +37,7 @@ npm install
 ./runtime/bin/torus.mjs
 ```
 
-All paths need provider auth on first run: `/login zai` signs in to the built-in Z.ai provider (GLM models). In containers, mount credentials read-only instead; see [container.md](container.md).
+All paths need provider auth on first run. `/login zai` signs in to the built-in Z.ai provider (GLM models). `/login radius` signs in to [Radius](https://radius.earendil.com/docs), Earendil's hosted catalog, which serves the same GLM models. In containers, mount credentials read-only or pass an API key instead; see [container.md](container.md).
 
 ## First five minutes
 

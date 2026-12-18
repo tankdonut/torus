@@ -90,8 +90,10 @@ const roster = await import("../extensions/roster/index.ts");
 const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;
 const PREV_ZAI_KEY = process.env.ZAI_API_KEY;
 const PREV_OPENCODE_KEY = process.env.OPENCODE_API_KEY;
+const PREV_RADIUS_KEY = process.env.RADIUS_API_KEY;
 process.env.ZAI_API_KEY = "torus-test-dummy";
 process.env.OPENCODE_API_KEY = "torus-test-dummy";
+process.env.RADIUS_API_KEY = "torus-test-dummy";
 
 after(() => {
 	process.env.TORUS_ENGINE_BIN = PREV_ENGINE_BIN;
@@ -99,6 +101,8 @@ after(() => {
 	else process.env.ZAI_API_KEY = PREV_ZAI_KEY;
 	if (PREV_OPENCODE_KEY === undefined) delete process.env.OPENCODE_API_KEY;
 	else process.env.OPENCODE_API_KEY = PREV_OPENCODE_KEY;
+	if (PREV_RADIUS_KEY === undefined) delete process.env.RADIUS_API_KEY;
+	else process.env.RADIUS_API_KEY = PREV_RADIUS_KEY;
 	registry.resetRegistryForTesting();
 	rmSync(HOME, { recursive: true, force: true });
 	rmSync(ROOT, { recursive: true, force: true });
@@ -208,10 +212,17 @@ test("an exhausted walk marks the last candidate with isLast and to null", async
 		),
 	);
 	assert.equal(outcome.ok, false, "every candidate failed");
-	assert.equal(events.length, 4, "every rejected candidate including the last fired");
+	assert.equal(events.length, 6, "every rejected candidate including the last fired");
 	assert.deepEqual(
 		events.map((e) => e.from),
-		["zai/glm-5.4", "opencode-go/glm-5.4", "zai/glm-5.3-flash", "opencode-go/glm-5.3-flash"],
+		[
+			"zai/glm-5.4",
+			"opencode-go/glm-5.4",
+			"radius/glm-5.4",
+			"zai/glm-5.3-flash",
+			"opencode-go/glm-5.3-flash",
+			"radius/glm-5.3-flash",
+		],
 		"the events follow the primary chain in order",
 	);
 	const last = events[events.length - 1];

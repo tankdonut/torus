@@ -11,14 +11,18 @@ process.env["TORUS_HOME"] = home;
 // needs presence-only dummy keys here too (nothing reads the values).
 const PREV_ZAI_KEY = process.env["ZAI_API_KEY"];
 const PREV_OPENCODE_KEY = process.env["OPENCODE_API_KEY"];
+const PREV_RADIUS_KEY = process.env["RADIUS_API_KEY"];
 process.env["ZAI_API_KEY"] = "torus-test-dummy";
 process.env["OPENCODE_API_KEY"] = "torus-test-dummy";
+process.env["RADIUS_API_KEY"] = "torus-test-dummy";
 
 after(() => {
 	if (PREV_ZAI_KEY === undefined) delete process.env["ZAI_API_KEY"];
 	else process.env["ZAI_API_KEY"] = PREV_ZAI_KEY;
 	if (PREV_OPENCODE_KEY === undefined) delete process.env["OPENCODE_API_KEY"];
 	else process.env["OPENCODE_API_KEY"] = PREV_OPENCODE_KEY;
+	if (PREV_RADIUS_KEY === undefined) delete process.env["RADIUS_API_KEY"];
+	else process.env["RADIUS_API_KEY"] = PREV_RADIUS_KEY;
 });
 
 const { isModelMemoFailed, resetFailureMemoForTesting } = await import(
@@ -314,7 +318,7 @@ test("auto-title walks the chain, then everything sits in the cooldown", async (
 	// the first attempt walks every candidate (fast chain + session fallback);
 	// after each failure marks its model, later attempts resolve to no
 	// candidates and notify instantly instead of re-burning timeouts
-	assert.equal(calls, 3, "every candidate burned exactly once, then never again");
+	assert.equal(calls, 4, "every candidate burned exactly once, then never again");
 });
 
 test("engine children never auto-title", async () => {

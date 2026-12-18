@@ -42,6 +42,7 @@ import { clickable } from "../notify/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	availableModels,
+	BUILTIN_PROVIDER_ENV_KEYS,
 	type ChainTier,
 	markModelFailed,
 	modelConcurrencyMap,
@@ -445,7 +446,9 @@ function substituteMarkers(prompt: string): string {
 
 export function rosterText(): string {
 	const available = providerAvailabilities();
-	const providers = `providers: zai=${available.zai} opencode-go=${available["opencode-go"]}`;
+	const providers = `providers: ${Object.keys(BUILTIN_PROVIDER_ENV_KEYS)
+		.map((id) => `${id}=${available[id]}`)
+		.join(" ")}`;
 	const agents = DELEGATABLE.map((agent) => {
 		const model = resolveModel(agent.chain) ?? "NO-CREDENTIALED-MODEL";
 		return `${agent.name}: ${agent.description} [chain=${agent.chain} -> ${model}]`;
@@ -1307,7 +1310,7 @@ export async function runDelegation(
 	if (!chainHead) {
 		return {
 			ok: false,
-			text: "No available model in chain. Every entry must name a declared provider: the engine built-ins (zai, opencode-go) or a providers entry in the config's chains section.",
+			text: `No available model in chain. Every entry must name a declared provider: the engine built-ins (${Object.keys(BUILTIN_PROVIDER_ENV_KEYS).join(", ")}) or a providers entry in the config's chains section.`,
 			details: { error: "no-model" },
 			delegationId: null,
 		};

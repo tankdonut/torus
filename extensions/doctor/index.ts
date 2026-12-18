@@ -15,6 +15,7 @@ import { runChild } from "../child-run.ts";
 import { type StatusState, statusGlyphText } from "../fleet/theme-kit.ts";
 import { torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport, platformDecisions } from "../platform.ts";
+import { BUILTIN_PROVIDER_ENV_KEYS } from "../providers/index.ts";
 import { SANDBOX_SLOT } from "../shared-state.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
@@ -182,10 +183,13 @@ async function engineCheck(engineBin: string, pinnedVersion: string): Promise<Ch
 
 function providerAuthCheck(agentDir: string): CheckResult {
 	const present = existsSync(path.join(agentDir, "auth.json"));
+	const logins = Object.keys(BUILTIN_PROVIDER_ENV_KEYS)
+		.map((id) => `/login ${id}`)
+		.join(" or ");
 	return {
 		name: "provider auth",
 		status: present ? "ok" : "fail",
-		detail: present ? "auth.json present" : "auth.json missing — run /login zai",
+		detail: present ? "auth.json present" : `auth.json missing — run ${logins}`,
 	};
 }
 

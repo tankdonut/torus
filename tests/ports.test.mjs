@@ -167,6 +167,27 @@ test("statusline: stale cached model loses to live ctx.model on repaint", () => 
 	setStatusModel(undefined, undefined);
 });
 
+test("buildStatus: a credentialed Radius provider joins the chip and highlights a Radius session model", () => {
+	const prev = process.env["RADIUS_API_KEY"];
+	process.env["RADIUS_API_KEY"] = "torus-test-dummy";
+	try {
+		const fakeTheme = {
+			fg: (color, text) => `<${color}>${text}</${color}>`,
+			bold: (text) => `*${text}*`,
+		};
+		setStatusModel("radius/glm-5.3-flash", "high");
+		const live = buildStatus(fakeTheme);
+		assert.ok(live.includes("<accent>*radius*</accent>"), "the Radius leg is emphasized as live");
+		setStatusModel(undefined, undefined);
+		const idle = buildStatus(fakeTheme);
+		assert.ok(idle.includes("<dim>radius</dim>"), "Radius dims while no session model runs on it");
+	} finally {
+		if (prev === undefined) delete process.env["RADIUS_API_KEY"];
+		else process.env["RADIUS_API_KEY"] = prev;
+		setStatusModel(undefined, undefined);
+	}
+});
+
 test("buildStatus: engine tag only when overridden", () => {
 	setSessionPersona("leader");
 	setStatusModel(undefined, undefined);
