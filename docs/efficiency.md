@@ -42,8 +42,10 @@ movement within run-to-run noise.
   the task.
 - **Configs.** Per task, the pinned engine (`resolveEngineBin`) is spawned with
   `--mode json`: **stock** gets the bare argv, **torus** gets the same argv
-  plus the canonical `childExtensionArgs` list and `TORUS_ENGINE_CHILD=1`;
-  byte-for-byte the spawn a delegation receives.
+  plus the default `childExtensionArgs` list and `TORUS_ENGINE_CHILD=1`;
+  byte-for-byte the spawn a delegation whose persona's tools reach neither
+  external pack receives (`builder` and `librarian` delegations add
+  `pi-web-access`; see [Child set](extensions.md#child-set)).
 - **Warmup discarded.** One warmup run per task × config executes first and is
   excluded from statistics, so measured runs start from a steady-state prompt
   cache and warm extension load path.

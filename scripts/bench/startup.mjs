@@ -2,13 +2,19 @@
 // torus startup bench — cold-start wall-clock cost of the harness layer:
 // `torus --list-models` through runtime/bin/torus.mjs vs the bare pinned
 // engine, interleaved run-for-run with rotated order, warmups discarded,
-// medians reported. `--list-models` exits before any model call, so no
-// tokens are spent; a spawn is keyless (same path make.sh smoke uses).
+// medians reported. A third leg spawns the engine the way a delegation gets
+// it (the canonical childExtensionArgs set, TORUS_ENGINE_CHILD=1), since
+// children are the most frequent spawns and load a different extension set.
+// `--list-models` exits before any model call, so no tokens are spent; a
+// spawn is keyless (same path make.sh smoke uses).
 // The stock leg runs with NODE_COMPILE_CACHE unset: the launcher exports that
 // cache to the engine and the engine to its tools, so a bench started from
 // inside a torus session would otherwise hand the bare engine the harness's
 // V8 cache. The torus leg keeps the launcher's own setting, which is part of
-// the harness layer being measured.
+// the harness layer being measured, but drops TORUS_ROOT and TORUS_PI_BIN:
+// the launcher resolves the root from TORUS_ROOT first, so a bench started
+// from inside a torus session would otherwise measure that session's
+// checkout instead of the tree under test.
 //
 // Run from the repo root:
 //   npm run bench:startup
@@ -19,22 +25,25 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { childExtensionArgs } from "../../extensions/engine-child.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const STOCK_BIN = path.join(ROOT, "node_modules", ".bin", "pi");
 const TORUS_LAUNCHER = path.join(ROOT, "runtime", "bin", "torus.mjs");
 
-const USAGE = `torus startup bench — torus vs stock engine cold-start wall time
+const USAGE = `torus startup bench — torus and child vs stock engine cold-start wall time
 
 Usage:
   npm run bench:startup -- [flags]
   node scripts/bench/startup.mjs [same flags]
 
-Each measured round runs both configs back to back (which config goes first
-alternates per round), through a full spawn of \`--list-models\`, keyless and
+Each measured round runs all configs back to back (which config goes first
+rotates per round), through a full spawn of \`--list-models\`, keyless and
 token-free. Warmup rounds are discarded. Reports median/min/max per config
-plus the torus-minus-stock delta. Exits non-zero if any measured run fails.
-// The stock leg runs with NODE_COMPILE_CACHE unset (bare engine).
+plus the torus-minus-stock and child-minus-stock deltas. Exits non-zero if
+any measured run fails.
+// The stock leg runs with NODE_COMPILE_CACHE unset (bare engine); the torus leg
+// drops TORUS_ROOT and TORUS_PI_BIN so the launcher resolves this checkout.
 
 Options:
   --runs N          measured rounds (default: 5)
@@ -89,6 +98,14 @@ export function stockEnv(inherited) {
 	return env;
 }
 
+/** The torus leg's env: the launcher must resolve the tree under test, not the session the bench runs in. */
+export function launcherEnv(inherited) {
+	const env = { ...inherited };
+	delete env["TORUS_ROOT"];
+	delete env["TORUS_PI_BIN"];
+	return env;
+}
+
 /** Times one spawn; failures throw instead of returning a sample. */
 function timedSpawn(command, args, timeoutSec, env) {
 	const start = performance.now();
@@ -126,16 +143,23 @@ function main() {
 			id: "torus",
 			command: process.execPath,
 			args: [TORUS_LAUNCHER, "--list-models"],
-			env: process.env,
+			env: launcherEnv(process.env),
+		},
+		{
+			id: "child",
+			command: process.execPath,
+			args: [STOCK_BIN, ...childExtensionArgs(ROOT), "--list-models"],
+			env: { ...process.env, TORUS_ROOT: ROOT, TORUS_ENGINE_CHILD: "1" },
 		},
 	];
-	const samples = { stock: [], torus: [] };
+	const samples = { stock: [], torus: [], child: [] };
 
 	const totalRounds = opts.warmup + opts.runs;
 	for (let round = 0; round < totalRounds; round++) {
 		const warmup = round < opts.warmup;
-		// rotate which config leads each round so background drift hits both sides
-		const order = round % 2 === 0 ? configs : [...configs].reverse();
+		// rotate which config leads each round so background drift hits every side
+		const lead = round % configs.length;
+		const order = [...configs.slice(lead), ...configs.slice(0, lead)];
 		for (const config of order) {
 			const ms = timedSpawn(config.command, config.args, opts.timeoutSec, config.env);
 			if (!warmup) samples[config.id].push(ms);
@@ -164,9 +188,11 @@ function main() {
 			maxMs: Math.max(...values),
 		};
 	});
-	const delta = results[1].medianMs - results[0].medianMs;
+	const medianFor = (id) => results.find((r) => r.config === id)?.medianMs ?? 0;
+	const delta = medianFor("torus") - medianFor("stock");
+	const childDelta = medianFor("child") - medianFor("stock");
 
-	console.log(JSON.stringify({ meta, results, deltaMs: delta }, null, 2));
+	console.log(JSON.stringify({ meta, results, deltaMs: delta, childDeltaMs: childDelta }, null, 2));
 	console.log();
 	console.log("---");
 	console.log();
@@ -188,6 +214,9 @@ function main() {
 	console.log();
 	console.log(
 		`Δ torus − stock: **${fmtMs(delta)}ms** median cold-start cost of the harness layer.`,
+	);
+	console.log(
+		`Δ child − stock: **${fmtMs(childDelta)}ms** median cold-start cost of the child extension set.`,
 	);
 }
 

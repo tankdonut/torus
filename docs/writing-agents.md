@@ -39,7 +39,7 @@ Unknown frontmatter fields are rejected by the test: the loader ignores them sil
 | pi-lsp-client | `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols`, `lsp_prepare_rename`, `lsp_rename` |
 | MCP direct exposure | `mcp__context7__resolve_library_id`, `mcp__context7__query_docs`, `mcp__grep_app__searchGitHub` |
 
-Beyond exact names, an entry may be an MCP server glob (`mcp__context7__*`) or a bare `lsp_*` grant.
+Beyond exact names, an entry may be an MCP server glob (`mcp__context7__*`) or a bare `lsp_*` grant. A child loads `pi-web-access` only when its `tools:` names one of those four tools and `pi-lsp-client` only when an entry starts with `lsp_` (the `lsp_*` grant included), so a persona that lists neither never pays for either pack (`childExtensionArgs` in `extensions/engine-child.ts`).
 
 Scope caveat: delegations load only the extensions in `childExtensionArgs` (`extensions/engine-child.ts`), so a name registered in the parent but absent from the child set is phantom even though the inventory lists it (see [Child set](extensions.md#child-set) in the extension reference). Team members are the extreme case: they load no team tools, so when a team opts in via `selfClaim` their objective teaches them to claim work through the `runtime/bin/team-task.mjs` CLI over bash (default off). Extend `KNOWN_TOOLS` in the test only after verifying a new name in a live child.
 

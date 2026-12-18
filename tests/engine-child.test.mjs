@@ -8,9 +8,14 @@ import { test } from "node:test";
 // parseEngineEvent/reduceEngineEvent are the same contract the RPC and JSON
 // transports feed through — tally drift here corrupts every fleet readout.
 
-const { parseEngineEvent, reduceEngineEvent, childExtensionArgs, engineChildEnv } = await import(
-	"../extensions/engine-child.ts"
-);
+const {
+	parseEngineEvent,
+	reduceEngineEvent,
+	childExtensionArgs,
+	engineChildEnv,
+	needsWebAccess,
+	needsLspClient,
+} = await import("../extensions/engine-child.ts");
 const { childSessionsRoot, projectKeyFor } = await import("../extensions/fsutil.ts");
 
 test("parseEngineEvent accepts JSON objects and rejects junk", () => {
@@ -404,12 +409,38 @@ test("childExtensionArgs includes every composed extension that exists in the re
 	const flat = args.join(" ");
 	assert.ok(flat.includes("extensions/mcp"), "mcp extension missing from children");
 	assert.ok(flat.includes("cc-safety-net"), "cc-safety-net missing from children");
-	assert.ok(flat.includes("pi-web-access"), "pi-web-access missing from children");
-	assert.ok(flat.includes("pi-lsp-client"), "pi-lsp-client missing from children");
+	assert.ok(
+		!flat.includes("pi-web-access"),
+		"pi-web-access is opt-in: a child pays for it only on request",
+	);
+	assert.ok(!flat.includes("pi-lsp-client"), "pi-lsp-client is opt-in");
 	for (const arg of args) {
 		assert.ok(!arg.includes("undefined"), `unresolved path leaked into args: ${arg}`);
 		assert.ok(!arg.includes("null"), `null leaked into args: ${arg}`);
 	}
+	assert.ok(
+		childExtensionArgs(process.cwd(), { webAccess: true }).join(" ").includes("pi-web-access"),
+	);
+	assert.ok(
+		childExtensionArgs(process.cwd(), { lspClient: true }).join(" ").includes("pi-lsp-client"),
+	);
+});
+
+test("needsWebAccess: a child reaches pi-web-access only through its tool whitelist", () => {
+	assert.equal(needsWebAccess(undefined), true, "no whitelist means every tool");
+	assert.equal(needsWebAccess([]), true, "an empty whitelist is no whitelist");
+	assert.equal(needsWebAccess(["read", "web_search"]), true);
+	assert.equal(needsWebAccess(["read", "bash", "fetch_content"]), true);
+	assert.equal(needsWebAccess(["read", "bash", "lsp_diagnostics"]), false);
+	assert.equal(needsWebAccess(["read"]), false);
+});
+
+test("needsLspClient: a child reaches pi-lsp-client through a named lsp tool or the lsp_* grant", () => {
+	assert.equal(needsLspClient(undefined), true, "no whitelist means every tool");
+	assert.equal(needsLspClient([]), true);
+	assert.equal(needsLspClient(["read", "lsp_symbols"]), true);
+	assert.equal(needsLspClient(["read", "lsp_*"]), true);
+	assert.equal(needsLspClient(["read", "web_search"]), false);
 });
 
 test("engineChildEnv marks the child without clobbering inherited env", () => {

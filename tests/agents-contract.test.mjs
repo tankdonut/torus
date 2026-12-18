@@ -18,9 +18,11 @@ const { parseFrontmatter } = await import("../extensions/frontmatter.ts");
 
 // Static inventory of real tool names a `tools:` entry may name. Built from
 // what the repo actually registers: engine built-ins (pi docs), the torus
-// extension registerTool set, pi-web-access + pi-lsp-client (both in the
-// child extension list, extensions/engine-child.ts), and the direct-exposure
-// MCP servers. Drift fails loudly here, mirroring the phantom-tool denylist:
+// extension registerTool set, pi-web-access + pi-lsp-client (a child loads
+// pi-web-access only when its whitelist names one of its tools, and
+// pi-lsp-client only for ACP; see childExtensionArgs in
+// extensions/engine-child.ts), and the direct-exposure MCP servers. Drift
+// fails loudly here, mirroring the phantom-tool denylist:
 // extend only after a live spawn proves a new name.
 const KNOWN_TOOLS = new Set([
 	// pi engine built-ins (docs/cli.md)

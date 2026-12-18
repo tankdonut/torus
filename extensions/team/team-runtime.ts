@@ -616,8 +616,8 @@ export function spawnMember(
 		/** Last child text snapshot; feeds the delegation-registry turn log. */
 		text: string;
 	}) => void,
-	/** `pollMs` paces the mailbox and outbox polls: two seconds by default, and tests shrink it to run the cadence in real time. */
-	options?: { pollMs?: number },
+	/** `pollMs` paces the mailbox and outbox polls: two seconds by default, and tests shrink it to run the cadence in real time. `webAccess` and `lspClient` opt the member's engine into the external packs (see childExtensionArgs). */
+	options?: { pollMs?: number; webAccess?: boolean; lspClient?: boolean },
 ): MemberHandle {
 	const mailboxDir = memberMailbox(teamId, spec.name);
 	const inboxFile = path.join(mailboxDir, "inbox.md");
@@ -670,7 +670,16 @@ export function spawnMember(
 	const createChild = (model: string): RpcChild =>
 		new RpcChild(
 			engineBin,
-			["--mode", "rpc", "--model", model, ...childExtensionArgs(root)],
+			[
+				"--mode",
+				"rpc",
+				"--model",
+				model,
+				...childExtensionArgs(root, {
+					webAccess: options?.webAccess,
+					lspClient: options?.lspClient,
+				}),
+			],
 			spec.cwd ?? process.cwd(),
 			{
 				onEvent: (event) => {

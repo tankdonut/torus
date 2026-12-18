@@ -3,6 +3,7 @@ import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import { needsLspClient, needsWebAccess } from "../engine-child.ts";
 import { displayPath, formatCost, projectKey, sleep } from "../fsutil.ts";
 import { MARKER, TORUS_MARKER } from "../markers.ts";
 import { osNotify, shutdownToast } from "../osnotify.ts";
@@ -20,6 +21,7 @@ import {
 	listExternalRuns,
 	listTeams,
 	registerTeam as registerTeamRecord,
+	setTeamsHydrator,
 	startDelegation,
 	type TeamRecord,
 	updateDelegation,
@@ -887,6 +889,10 @@ async function attachMember(
 						});
 					}
 				: undefined,
+			{
+				webAccess: needsWebAccess(AGENTS.find((a) => a.name === spec.agent)?.tools),
+				lspClient: needsLspClient(AGENTS.find((a) => a.name === spec.agent)?.tools),
+			},
 		);
 	} catch (error) {
 		await finishMemberDelegation(
@@ -1725,8 +1731,25 @@ function rehydrateAllTeams(): void {
 	}
 }
 
-export function registerTeam(pi: ExtensionAPI): void {
+let rehydrated = false;
+
+/**
+ * Bring persisted teams in on the first read instead of at factory time. The
+ * sweep is priced by the machine's accumulated team dirs, not its live teams,
+ * and most sessions never touch a team; registry.getTeam and listTeams run
+ * this through setTeamsHydrator, so every reader sees the records it always did.
+ */
+function ensureTeamsRehydrated(): void {
+	if (rehydrated) return;
+	rehydrated = true;
 	rehydrateAllTeams();
+}
+
+export function registerTeam(pi: ExtensionAPI): void {
+	// A first registration defers the sweep to the first team read; a later
+	// one (a /reload through the cached factory) refreshes the records now.
+	if (rehydrated) rehydrateAllTeams();
+	setTeamsHydrator(ensureTeamsRehydrated);
 	pi.registerTool(fanoutTool);
 	pi.registerTool(chainTool);
 	pi.registerTool(teamCreateTool);

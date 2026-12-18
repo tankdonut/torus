@@ -29,6 +29,8 @@ import {
 	childExtensionArgs,
 	type EngineTally,
 	engineChildEnv,
+	needsLspClient,
+	needsWebAccess,
 	parseEngineEvent,
 	reduceEngineEvent,
 	resolveEngineBin,
@@ -1359,7 +1361,12 @@ export async function runDelegation(
 
 	const startedAt = Date.now();
 	const root = repoRoot();
-	const commonArgs: string[] = [...childExtensionArgs(root)];
+	const commonArgs: string[] = [
+		...childExtensionArgs(root, {
+			webAccess: needsWebAccess(agent.tools),
+			lspClient: needsLspClient(agent.tools),
+		}),
+	];
 	if (agent.tools?.length) commonArgs.push("--tools", agent.tools.join(","));
 	for (const skillPath of resolvedSkills.paths) commonArgs.push("--skill", skillPath);
 

@@ -493,7 +493,7 @@ Both tools also take `background: true`, under the same `TORUS_DELEGATE_BACKGROU
 
 Persistent teams spawn long-lived RPC-mode engine members with per-member file mailboxes (inbox/outbox), a shared locked tasklist (`tasks.json`), and a team spec on disk under the project store (`state/--<project>--/teams/<id>/team.json`, stamped with the creating project). A global id→project index (`$TORUS_HOME/teams.json`) lets member children and explicit ids resolve teams from any cwd; default team resolution stays project-scoped. Members sign hand-written inbox appends with a `[FROM <name>]` header line. The supervisor logs a one-line receipt for every delivered message, naming the sender and byte count, never the content. An inbox that shrinks logs one warning and delivers no stale bytes.
 
-A supervisor loop drives mail-driven cycles, model-chain fallback, and outbox delta logging. A member turn slower than 10 minutes keeps waiting: timeout is never treated as engine death. Teams rehydrate from disk on parent restart, and rehydrated log-only records defer to live run beacons, so a resume never shows a running member as a duplicate ✗ failed row.
+A supervisor loop drives mail-driven cycles, model-chain fallback, and outbox delta logging. A member turn slower than 10 minutes keeps waiting: timeout is never treated as engine death. Teams rehydrate from disk on the restarted parent's first team read rather than at startup, and rehydrated log-only records defer to live run beacons, so a resume never shows a running member as a duplicate ✗ failed row.
 
 Task dependencies: tasks may declare `dependsOn` (prerequisite task ids). Create rejects unknown ids, self-references, and cycles naming the chain. A task with an unmet existing dependency is blocked: `team_status` lists what it waits on, and claiming it is refused naming the blockers. Unknown dependency ids never block (they cannot complete, so create-time validation is the gate). Completing a task delivers a note to each newly unblocked, assigned dependent's inbox, from the reserved sender `tasklist`.
 
@@ -754,7 +754,7 @@ The shared-modules consumer map lives in [docs/internals.md](internals.md).
 
 ## Child set
 
-Delegated children load: `mcp`, `comment-checker`, `hashline`, `vision`, `guards`, `astgrep`, `sessions`, `work` + the bundled packages below; `work` registers only `work_note` in children. Children get **no** roster/team/fleet/handles/browser (they cannot recurse delegations), and worktree tools are additionally gated by `TORUS_ENGINE_CHILD`.
+Delegated children load: `mcp`, `comment-checker`, `hashline`, `vision`, `guards`, `astgrep`, `sessions`, `work` and `cc-safety-net`; `work` registers only `work_note` in children. The other two bundled packages, `pi-web-access` and `pi-lsp-client`, are opt-in per spawn (`childExtensionArgs` in `extensions/engine-child.ts`): a child loads a pack only when its persona's `tools:` whitelist can reach it, so `builder` and `librarian` get `pi-web-access` while no bundled persona gets `pi-lsp-client`; ACP sessions have no whitelist and load both. Children get **no** roster/team/fleet/handles/browser (they cannot recurse delegations), and worktree tools are additionally gated by `TORUS_ENGINE_CHILD`.
 
 ## Bundled packages
 
@@ -765,6 +765,15 @@ Destructive-command and secret-access blocker.
 - **Commands:** `/cc-safety-net`: help + policy
 
 Registers a `tool_call` guard that parses bash commands (posix shell analysis; wrapping/reordering doesn't evade) and applies secret rules to read/edit/write/search tools. Malformed input fails toward blocking. Policy lives in `.cc-safety-net/`; in torus it is why `.npmrc` writes are agent-blocked (humans use `./make.sh npmrc`). Loaded in parent and children. torus loads it through a local shim (`extensions/cc-safety-net`) that skips registration in bypass mode, matching every other guard.
+
+### `deferred-packs`
+
+Stands in for `pi-web-access` and `pi-lsp-client` in the manifest so the main session does not pay for them before the first turn. The two packs are the largest share of the harness's cold-start cost (`npm run bench:startup` prints the split): a single large bundle plus a TypeScript source tree, both through the engine's TypeScript loader (jiti). Its factory returns at once, and the packs load later through the same loader and alias map the engine uses, so their tools, commands, and shortcuts register exactly as they did from the manifest.
+
+- **Load timing:** in a TTY session, after the TUI's first frame reaches stdout; in a session with no TTY (rpc, print), once the event loop has been quiet for a few poll ticks after `session_start`. The first `before_agent_start` of any session waits for the load, so the model never sees a session without their tools. Metadata commands (`--list-models`, `--help`) start no session and never load the packs.
+- **Events:** `session_start` (replayed to a pack that subscribes after the event fired); `before_agent_start` (a turn that starts while the packs load waits for them, and the emission in flight is forwarded to the handlers the packs registered meanwhile, which the engine's per-emission snapshot would skip)
+- **Interactions:** a pack that fails to load leaves the session without its tools and says so once on stderr (`[torus: deferred-packs] <pack> failed to load: ...`)
+- **Env:** `TORUS_ROOT` (exported by the launcher; a source checkout resolves the root from the extension's own location)
 
 ### `pi-web-access`
 
@@ -779,7 +788,7 @@ Web access suite.
 
 - **Commands:** `/curator`, `/google-account`, `/search`, `/websearch`
 - **Config:** `~/.pi/agent/web-search.json`
-- **Interactions:** loaded in parent and children
+- **Interactions:** loads in the parent through `deferred-packs` (after the TUI's first frame); a child loads it only when its persona's `tools:` names one of its tools (see [Child set](#child-set))
 
 ### `pi-lsp-client`
 
@@ -790,7 +799,7 @@ LSP tools over a shared server pool (lazy spawn, refcount, idle reaping, crash r
 | `lsp_diagnostics` / `lsp_goto_definition` / `lsp_find_references` / `lsp_symbols` / `lsp_prepare_rename` / `lsp_rename` | Language-server operations over the pool |
 
 - **Commands:** `/lsp`: status / install / warmup
-- **Interactions:** `/doctor` probes `typescript-language-server`; loaded in parent and children
+- **Interactions:** `/doctor` probes `typescript-language-server`; loads in the parent through `deferred-packs`, in a child only when its persona's `tools:` reaches an `lsp_*` tool, and in every ACP session
 
 ## `torus serve`
 

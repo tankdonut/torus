@@ -791,11 +791,25 @@ export function registerTeam(record: TeamRecord): void {
 	teams().set(record.id, record);
 }
 
+/**
+ * Hook the team extension installs so the first read of the team map brings
+ * persisted teams in; null where team is not loaded (children, and any
+ * process that never reads teams).
+ */
+let teamsHydrator: (() => void) | null = null;
+
+/** Install (or clear) the first-read hook; see getTeam and listTeams. */
+export function setTeamsHydrator(hydrate: (() => void) | null): void {
+	teamsHydrator = hydrate;
+}
+
 export function getTeam(id: string): TeamRecord | undefined {
+	teamsHydrator?.();
 	return teams().get(id);
 }
 
 export function listTeams(): TeamRecord[] {
+	teamsHydrator?.();
 	return [...teams().values()].sort((a, b) => b.createdAt - a.createdAt);
 }
 

@@ -8,7 +8,8 @@ import { after, test } from "node:test";
 // Startup cost of team rehydration. Every scanStateTeams() pass starts with a
 // readdir of the state root and then walks every project's teams/ dir, so the
 // sweep is priced by the machine's accumulated team dirs, not by its live teams.
-// Rehydrating N teams must not sweep N times. Env is set before the imports
+// Registering the tools must not sweep at all (the first team read does), and
+// rehydrating N teams must not sweep N times. Env is set before the imports
 // (each test file is its own process under node --test), same contract as
 // team-durability.test.mjs.
 
@@ -46,7 +47,7 @@ async function statusText(registered, teamId) {
 	return result.content[0].text;
 }
 
-test("registerTeam sweeps the state tree once no matter how many teams rehydrate", async () => {
+test("registerTeam defers the state-tree sweep to the first team read and sweeps it once", async () => {
 	for (let i = 0; i < 3; i += 1) {
 		runtime.writeTeamSpec(`real-${i}`, {
 			name: `Real ${i}`,
@@ -59,7 +60,10 @@ test("registerTeam sweeps the state tree once no matter how many teams rehydrate
 	const registered = [];
 	stateRootReads = 0;
 	team.registerTeam({ registerTool: (tool) => registered.push(tool) });
+	assert.equal(stateRootReads, 0, "registering the tools must not sweep the state tree");
 
-	assert.equal(stateRootReads, 1, "the whole rehydration shares one sweep");
 	assert.match(await statusText(registered, "real-1"), /Real 1/);
+	assert.equal(stateRootReads, 1, "the whole rehydration shares one sweep");
+	assert.match(await statusText(registered, "real-2"), /Real 2/);
+	assert.equal(stateRootReads, 1, "later reads reuse the rehydrated records");
 });

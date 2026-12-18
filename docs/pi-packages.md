@@ -6,7 +6,7 @@ torus is installable as a pi package: one git source that loads the extension pa
 
 The `pi` key in [`package.json`](../package.json) is the manifest, and that file is the source of truth for what loads. This page does not recount it:
 
-- `pi.extensions`: the torus extensions plus the bundled third-party packs (`cc-safety-net`, `pi-web-access`, `pi-lsp-client`).
+- `pi.extensions`: the torus extensions plus `cc-safety-net`; `pi-web-access` and `pi-lsp-client` stay out of the manifest and load through the `deferred-packs` extension (see [extensions.md](extensions.md#deferred-packs)).
 - `pi.skills`: `./skills`, the Agent-Skills-standard skill directories (see [skills.md](skills.md)).
 - `keywords` carries `pi-package`, the keyword that makes a package discoverable in the [Pi package gallery](https://pi.dev/packages) once published to npm. torus is not on npm; see [npm, deliberately closed](#npm-deliberately-closed).
 
@@ -15,7 +15,7 @@ Dependency shape, per pi's package rules:
 | Kind | Packages | Why |
 | --- | --- | --- |
 | `peerDependencies` | `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui` | Host-provided: pi supplies them at load time; bundling a copy would duplicate engine classes and registries |
-| `dependencies` | `cc-safety-net`, `pi-web-access`, `pi-lsp-client` | Third-party extensions the pack wires in: a git-source install installs and connects them |
+| `dependencies` | `cc-safety-net`, `pi-web-access`, `pi-lsp-client`, `jiti` | Third-party extensions the pack wires in (a git-source install installs and connects them), plus `jiti`, the engine's TypeScript loader, which `deferred-packs` uses to load the two packs |
 
 The roster rides along without launcher support: the `roster` extension resolves the repo root with a find-up scan for this repo's `package.json` (`repoRoot()` in `extensions/registry.ts`), and a package checkout is its own root, so the `agents/*.md` personas load from the checkout under stock pi. (`TORUS_ROOT` is a torus-launcher override; it is not set in this consumption model.)
 

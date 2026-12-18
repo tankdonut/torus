@@ -221,10 +221,37 @@ export function tallyHasDeadTail(tally: EngineTally): boolean {
 
 /**
  * The canonical `--extension` argument list every torus child engine gets.
- * In `ephemeral` child-session mode the list grows `--no-session`: children
- * keep no transcript files at all.
+ * The two external packs are opt-in: a child loads pi-web-access only when
+ * `webAccess` is set and pi-lsp-client only when `lspClient` is, and the
+ * spawners derive both from the persona's `tools:` whitelist, since the packs
+ * are a large share of a spawn's loader time. In `ephemeral` child-session
+ * mode the list grows `--no-session`: children keep no transcript files at all.
  */
-export function childExtensionArgs(root: string): string[] {
+export interface ChildExtensionOptions {
+	webAccess?: boolean;
+	lspClient?: boolean;
+}
+
+/** Tools pi-web-access registers; a child needs the pack only if its whitelist names one. */
+export const WEB_ACCESS_TOOLS = [
+	"web_search",
+	"fetch_content",
+	"get_search_content",
+	"source_check",
+] as const;
+
+/** Whether a child with `tools` as its whitelist (absent or empty: every tool) can reach pi-web-access. */
+export function needsWebAccess(tools: string[] | undefined): boolean {
+	return (
+		!tools?.length || tools.some((tool) => (WEB_ACCESS_TOOLS as readonly string[]).includes(tool))
+	);
+}
+
+/** Whether a child with `tools` as its whitelist (absent or empty: every tool) can reach an `lsp_*` tool or the bare `lsp_*` grant. */
+export function needsLspClient(tools: string[] | undefined): boolean {
+	return !tools?.length || tools.some((tool) => tool.startsWith("lsp_"));
+}
+export function childExtensionArgs(root: string, options: ChildExtensionOptions = {}): string[] {
 	const args = [
 		"--extension",
 		path.join(root, "extensions", "mcp", "index.ts"),
@@ -244,11 +271,13 @@ export function childExtensionArgs(root: string): string[] {
 		path.join(root, "extensions", "work", "index.ts"),
 		"--extension",
 		path.join(root, "node_modules", "cc-safety-net", "dist", "pi", "index.js"),
-		"--extension",
-		path.join(root, "node_modules", "pi-web-access", "dist"),
-		"--extension",
-		path.join(root, "node_modules", "pi-lsp-client", "src", "index.ts"),
 	];
+	if (options.webAccess) {
+		args.push("--extension", path.join(root, "node_modules", "pi-web-access", "dist"));
+	}
+	if (options.lspClient) {
+		args.push("--extension", path.join(root, "node_modules", "pi-lsp-client", "src", "index.ts"));
+	}
 	if (childSessionsMode() === "ephemeral") args.push("--no-session");
 	return args;
 }

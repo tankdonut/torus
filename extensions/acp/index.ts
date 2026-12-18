@@ -636,11 +636,13 @@ function spawnAcpSession(cwd: string): AcpSessionState {
 	const sessionId = `acp-${randomUUID()}`;
 	let state!: AcpSessionState;
 	// The minimal correct subset of the roster spawn: RPC mode plus the
-	// canonical child extension set. No persona prompt file, no --model — the
-	// editor drives the default torus engine; ACP carries no persona lever.
+	// canonical child extension set and both external packs (an editor session
+	// has no tool whitelist, so any tool may be called). No persona prompt
+	// file, no --model — the editor drives the default torus engine; ACP
+	// carries no persona lever.
 	const child = new RpcChild(
 		resolveEngineBin(),
-		["--mode", "rpc", ...childExtensionArgs(repoRoot())],
+		["--mode", "rpc", ...childExtensionArgs(repoRoot(), { webAccess: true, lspClient: true })],
 		cwd,
 		{
 			onEvent: (event) => emitAcpUpdates(state, event),

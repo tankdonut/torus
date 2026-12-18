@@ -97,7 +97,7 @@ test("cold rehydrate: disk-only team comes back listed, rendered, and with tasks
 		],
 	});
 
-	// first registerTeam in this process — rehydrateAllTeams runs here
+	// first registerTeam in this process; the first read below runs the sweep
 	const registered = tools();
 
 	assert.ok(registry.getTeam("team-alpha"), "rehydrated team must be in the registry");

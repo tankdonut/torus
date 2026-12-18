@@ -42,11 +42,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import {
-	SandboxManager,
-	type SandboxRuntimeConfig,
-	type WrapWithSandboxOptions,
-} from "@anthropic-ai/sandbox-runtime";
+import type { SandboxRuntimeConfig, WrapWithSandboxOptions } from "@anthropic-ai/sandbox-runtime";
 import {
 	type BashToolCallEvent,
 	type ExtensionAPI,
@@ -870,12 +866,20 @@ function subscribeSandboxHandlers(pi: ExtensionAPI): void {
 	});
 }
 
-const defaultDeps: SandboxDeps = {
-	manager: SandboxManager,
-	probe: () => SandboxManager.checkDependenciesAsync(),
-	seededHosts: () => readPersistedHosts(process.cwd()),
-	startSignRelay: (options) => startSignRelay(options),
-};
+/**
+ * Built on first use rather than at module load: srt's module graph
+ * (node-forge, zod) is not startup work, and activation already runs off the
+ * factory path.
+ */
+async function loadDefaultDeps(): Promise<SandboxDeps> {
+	const { SandboxManager } = await import("@anthropic-ai/sandbox-runtime");
+	return {
+		manager: SandboxManager,
+		probe: () => SandboxManager.checkDependenciesAsync(),
+		seededHosts: () => readPersistedHosts(process.cwd()),
+		startSignRelay: (options) => startSignRelay(options),
+	};
+}
 
 let lastConfig: SandboxRuntimeConfig | null = null;
 
@@ -925,10 +929,7 @@ function buildAskCallback(manager: SandboxManagerLike): SandboxAskFn {
 	};
 }
 
-export async function registerSandbox(
-	_pi: ExtensionAPI,
-	deps: SandboxDeps = defaultDeps,
-): Promise<void> {
+export async function registerSandbox(_pi: ExtensionAPI, deps?: SandboxDeps): Promise<void> {
 	// Extension load runs before any session context exists, so the project
 	// layer is read as untrusted; the first trusted session_start re-reads it.
 	const policyResult = loadSandboxPolicy(process.cwd(), {
@@ -942,7 +943,7 @@ export async function registerSandbox(
 	// session_start, before the off-mode early return.
 	registerApproval();
 	activePolicy = policyResult.policy;
-	activeSeededHosts = deps.seededHosts;
+	activeSeededHosts = deps?.seededHosts;
 	const sandboxEnv = parseSandboxEnv(process.env, activePolicy);
 	if (sandboxEnv.profileError !== undefined) {
 		process.stderr.write(`${sandboxEnv.profileError}\n`);
@@ -954,6 +955,11 @@ export async function registerSandbox(
 		return;
 	}
 	subscribeSandboxHandlers(_pi);
+	// Everything above runs inside the factory's tick, so the session_start
+	// subscriptions are in place before the engine emits the event; srt's
+	// module graph loads only once a sandbox actually activates.
+	deps ??= await loadDefaultDeps();
+	activeSeededHosts = deps.seededHosts;
 	const additionalRoots = resolveAdditionalWritableRoots(process.cwd());
 	lastConfig = buildSandboxConfig(
 		process.cwd(),
