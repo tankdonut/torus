@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.26.0](https://github.com/tankdonut/torus/compare/v0.25.0...v0.26.0) (2026-12-19)
+
+
+### Features
+
+* defer the external packs off the startup path ([4226a48](https://github.com/tankdonut/torus/commit/4226a4838992ff945f60676f5cb8066010dec7d6))
+* **deps:** Update engine to v1.10.0 ([#186](https://github.com/tankdonut/torus/issues/186)) ([e388285](https://github.com/tankdonut/torus/commit/e3882851140f8ed30de7f6eda827d0f253233207))
+* **deps:** Update engine to v1.9.1 ([#178](https://github.com/tankdonut/torus/issues/178)) ([dba36a2](https://github.com/tankdonut/torus/commit/dba36a248e33fe4bc896d00dfacc293d0de221c2))
+* **extensions:** add Radius as a built-in chain provider ([3ef8726](https://github.com/tankdonut/torus/commit/3ef872656821fddcf9f68666c992382cff7362c4))
+* **tracker:** render tickets as markdown sections that stand on their own ([2228ce6](https://github.com/tankdonut/torus/commit/2228ce6c73296361bce51af6d21f313d06005146))
+
+
+### Bug Fixes
+
+* **extensions:** move the scratch sweep off the session-start path ([e24b901](https://github.com/tankdonut/torus/commit/e24b90171d3b2503c435e240fbb66da885197d0a))
+
 ## [0.25.0](https://github.com/tankdonut/torus/compare/v0.24.0...v0.25.0) (2026-12-11)
 
 
