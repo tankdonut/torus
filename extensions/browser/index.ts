@@ -191,8 +191,7 @@ const WHEEL_DOWN = 65;
 const WHEEL_LINES = 3;
 
 type FleetItem =
-	| { kind: "delegation"; record: DelegationRecord }
-	| { kind: "external"; run: RunRecordView };
+	{ kind: "delegation"; record: DelegationRecord } | { kind: "external"; run: RunRecordView };
 
 function headerLine(
 	record: DelegationRecord,

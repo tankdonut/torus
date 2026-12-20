@@ -126,8 +126,7 @@ export function parseMentionInput(text: string): MentionCommand | null {
 
 /** Routing outcome: fall through to the normal prompt, or consume the input with feedback. */
 export type MentionRouteResult =
-	| { action: "continue" }
-	| { action: "handled"; notify: { text: string; level: "info" | "error" } };
+	{ action: "continue" } | { action: "handled"; notify: { text: string; level: "info" | "error" } };
 
 /**
  * Deliver a parsed mention to its target. Pure routing plus the same side

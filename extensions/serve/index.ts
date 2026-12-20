@@ -928,8 +928,7 @@ function publicRun(record: DelegationRecord): Record<string, unknown> {
 }
 
 type GuardedOutcome =
-	| { settled: true; outcome: DelegationOutcome }
-	| { settled: false; error: unknown };
+	{ settled: true; outcome: DelegationOutcome } | { settled: false; error: unknown };
 
 function guardOutcome(promise: Promise<DelegationOutcome>): Promise<GuardedOutcome> {
 	return promise.then(
