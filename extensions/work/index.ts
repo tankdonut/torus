@@ -89,14 +89,7 @@ export interface WorkState {
 }
 
 export type WorkEvent =
-	| "start"
-	| "task-done"
-	| "verified"
-	| "blocked"
-	| "wave-gate"
-	| "note"
-	| "converge"
-	| "complete";
+	"start" | "task-done" | "verified" | "blocked" | "wave-gate" | "note" | "converge" | "complete";
 
 export interface LedgerEntry {
 	ts: string;
