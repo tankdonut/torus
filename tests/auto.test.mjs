@@ -1275,8 +1275,8 @@ test("the PR stage fails named when the driven repo has no origin remote", async
 });
 
 // End-to-end CLI leg: the real chain through runAutoCli with the default
-// stage runner — the gate/lens one-shots against a stub launcher, the
-// execute delegation against an engine stub that flips the work state file,
+// stage runner — the gate, execute and lens one-shots against a stub
+// launcher that writes the gate report and flips the work state file,
 // the PR stage against a bare remote and a gh stub. Proves the --pr and
 // --pr-title parse (the flags' only CLI route) populate pr AND that the PR
 // stage consumes the parsed title.

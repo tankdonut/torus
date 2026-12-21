@@ -914,7 +914,8 @@ const MAX_BLOCKERS_PER_TICKET = 50;
  * holds the task counts; the blockers of one ticket are counted here from
  * the plan alone, as `publishPlan` states them: every task of the wave
  * before and every task the row names, each once; a named id counts only
- * when an earlier wave task carries it, the only rows that get tickets.
+ * when an earlier task row carries it, the only rows that resolve to a
+ * ticket.
  */
 function refuseOverLimits(plan: ParsedPlan): void {
 	assertPublishLimits(plan.waves);
