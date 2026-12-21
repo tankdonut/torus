@@ -5,9 +5,10 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1064,6 +1065,43 @@ process.exit(${exitCode});
 			rmSync(stubRoot, { recursive: true, force: true });
 			rmSync(path.join(HOME, "state"), { recursive: true, force: true });
 		}
+	}
+});
+
+test("a complete work state left by an earlier run does not pass the execute stage", async () => {
+	const fixture = fixtureDir("execute-stale-complete");
+	gitRepoOnMain(fixture);
+	const stateDir = projectStateDir();
+	const stem = "2026-01-01-stale-plan";
+	const planPath = path.join(stateDir, "plans", `${stem}.md`);
+	const workDir = path.join(stateDir, "work");
+	mkdirSync(workDir, { recursive: true });
+	const workFile = path.join(workDir, `${stem}.json`);
+	writeFileSync(workFile, JSON.stringify({ status: "complete" }));
+	const old = new Date(Date.now() - 60_000);
+	utimesSync(workFile, old, old);
+	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), "process.exit(0);");
+	try {
+		await withStubRoot(stubRoot, async () => {
+			process.env.TORUS_STATE_DIR = stateDir;
+			const runner = defaultStageRunner(stateDir);
+			const result = await runner("execute", {
+				objective: "x",
+				cwd: fixture,
+				invocationDir: process.cwd(),
+				stateDir,
+				stageTimeoutMs: 15_000,
+				skills: [],
+				planPath,
+				planStem: stem,
+				abort: () => {},
+			});
+			assert.equal(result.ok, false, JSON.stringify(result));
+			assert.equal(result.error, "execute-incomplete (exit 0)");
+		});
+	} finally {
+		rmSync(stubRoot, { recursive: true, force: true });
+		rmSync(path.join(HOME, "state"), { recursive: true, force: true });
 	}
 });
 

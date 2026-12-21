@@ -193,6 +193,14 @@ export function lintPlan(markdown: string): PlanLintViolation[] {
 
 	for (const task of plan.tasks) {
 		const blockers = taskBlockers(task);
+		// The lowercase key is a gap row's recorded reason; on any other row it
+		// silently drops the order the author meant to add.
+		if (task.detail["blocked by"] !== undefined && task.state !== "gap") {
+			add(
+				task.line,
+				"blocked by is the reason of a row closed with a gap; a task's order uses Blocked by",
+			);
+		}
 		if (task.detail[BLOCKED_BY_KEY] !== undefined && blockers.length === 0) {
 			add(task.line, "Blocked by is empty");
 		}

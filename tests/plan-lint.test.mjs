@@ -620,6 +620,21 @@ test("a Blocked by id whose row sits after the naming row is reported at the nam
 	]);
 });
 
+test("a lowercase blocked by line on a row that is not closed with a gap is reported at that row; a gap row keeps it", () => {
+	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  blocked by: 1\n");
+	assert.deepEqual(lintPlan(md), [
+		{
+			line: lineOf(md, "- [ ] 2. Two"),
+			message:
+				"blocked by is the reason of a row closed with a gap; a task's order uses Blocked by",
+		},
+	]);
+
+	const gap =
+		"- [ ] 1. One\n  Acceptance: none\n- [~] 2. Two\n  blocked by: waiting on a person\n  Acceptance: none\n";
+	assert.ok(!lintPlan(gap).some((v) => v.message.startsWith("blocked by is")));
+});
+
 test("a Blocked by line naming its own row is reported at that row", () => {
 	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by: 2\n");
 	assert.deepEqual(lintPlan(md), [

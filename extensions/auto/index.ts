@@ -563,6 +563,7 @@ export function defaultStageRunner(stateDir: string) {
 			const skills = resolveOneShotSkills(ctx);
 			if ("error" in skills) return { ok: false, error: skills.error };
 			const workFile = path.join(stateDir, "work", `${workSlug(ctx.planPath)}.json`);
+			const baselineMtime = await gateMtime(workFile);
 			const shot = await spawnOneShot(
 				torusMjs,
 				composeExecuteOneShotTask(ctx.planPath, ctx.cwd),
@@ -570,7 +571,7 @@ export function defaultStageRunner(stateDir: string) {
 				skills.paths,
 			);
 			ctx.abort = shot.kill;
-			return pollWorkState(workFile, shot, deadline);
+			return pollWorkState(workFile, baselineMtime, shot, deadline);
 		}
 		// lens
 		if (ctx.planPath === undefined) return { ok: false, error: "lens-needs-plan" };
@@ -647,16 +648,21 @@ async function drivenCheckoutBranch(
 
 /**
  * Poll the work state file for `complete` while the execute one-shot runs.
- * A session still running is polled until the stage deadline; once it has
- * exited, one read decides: anything short of `complete` fails the stage
- * named with the exit code (`unknown` when the launcher reported none).
+ * Only a file written after the pre-spawn baseline counts, so a `complete`
+ * left by an earlier run reads as no signal. A session still running is
+ * polled until the stage deadline; once it has exited, the stage allows the
+ * gate's grace for a file this run wrote, then anything short of `complete`
+ * fails the stage named with the exit code (`unknown` when the launcher
+ * reported none).
  */
 async function pollWorkState(
 	workFile: string,
+	baselineMtime: number,
 	shot: OneShot,
 	deadline: Deadline,
 ): Promise<StageResult> {
 	const complete = async (): Promise<boolean> => {
+		if ((await gateMtime(workFile)) <= baselineMtime) return false;
 		const state = await readJsonFile(workFile);
 		return state !== null && state["status"] === "complete";
 	};
@@ -669,7 +675,14 @@ async function pollWorkState(
 	for (;;) {
 		if (exited) {
 			if (await complete()) return { ok: true, artifact: workFile };
-			// Nothing left to kill: shot.exited already resolved.
+			// Nothing left to kill: shot.exited already resolved. A file this run
+			// wrote may still be settling, so it gets the gate's grace; a file this
+			// run never touched fails at once.
+			const graceEnd = (await gateMtime(workFile)) > baselineMtime ? Date.now() + EXIT_GRACE_MS : 0;
+			while (Date.now() < graceEnd) {
+				if (await complete()) return { ok: true, artifact: workFile };
+				await sleep(POLL_MS);
+			}
 			return { ok: false, error: `execute-incomplete (exit ${exitCode ?? "unknown"})` };
 		}
 		if (await complete()) {
