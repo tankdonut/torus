@@ -29,7 +29,9 @@ type Config struct {
 // Parse decodes the ADK configuration document and projects its runtime
 // settings. environment is the process environment; the standard GenAI
 // instrumentation variable in it overrides the compiled content-capture policy.
-// A model provider the torus harness cannot express fails the parse.
+// A model provider the torus harness cannot express fails the parse. Fields
+// the contract does not define are ignored, so a newer controller's additions
+// do not fail an older harness.
 func Parse(configJSON []byte, environment []string) (Config, error) {
 	var adk configv1.ADKConfig
 	if err := adkconfig.Unmarshal(configJSON, &adk); err != nil {

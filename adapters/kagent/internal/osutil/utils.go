@@ -2,7 +2,7 @@
 // harness adapter needs. kagent keeps the originals in an internal package,
 // which this module cannot import, so it carries its own copy.
 //
-// Copied from github.com/kagent-dev/kagent/go/harness/internal/utils (Apache-2.0, v1.0.1).
+// Copied from github.com/kagent-dev/kagent/go/harness/internal/utils (Apache-2.0, v1.1.0).
 package osutil
 
 import (

@@ -385,24 +385,30 @@ func TestCancelMidTurnRecordsACanceledTask(t *testing.T) {
 	case <-time.After(testDeadline):
 		t.Fatal("no text arrived to cancel on")
 	}
+	// Cancel yields nothing unless it failed: the SDK closes the Execute
+	// stream's pipe when Execute returns, so the canceled state is published
+	// there instead, as that stream's terminal event.
 	events, errs := drive(exec.Cancel(ctx, request("task-1", "hello")))
-	if len(errs) != 0 || len(events) != 1 {
-		t.Fatalf("Cancel() events/errors = %v/%v, want exactly the canceled state", events, errs)
-	}
-	if update, ok := events[0].(*a2atype.TaskStatusUpdateEvent); !ok || update.Status.State != a2atype.TaskStateCanceled {
-		t.Fatalf("Cancel() event = %#v, want the canceled state", events[0])
+	if len(errs) != 0 || len(events) != 0 {
+		t.Fatalf("Cancel() events/errors = %v/%v, want none", events, errs)
 	}
 	select {
 	case got := <-done:
 		if len(got.errs) != 0 {
 			t.Fatalf("Execute() errors = %v", got.errs)
 		}
-		if len(got.events) == 0 {
-			t.Fatal("Execute() yielded nothing")
-		}
+		var states []a2atype.TaskState
 		for _, event := range got.events {
-			if update, ok := event.(*a2atype.TaskStatusUpdateEvent); ok && update.Status.State != a2atype.TaskStateWorking {
-				t.Errorf("Execute() published %s after the cancellation; Cancel owns the terminal state", update.Status.State)
+			if update, ok := event.(*a2atype.TaskStatusUpdateEvent); ok {
+				states = append(states, update.Status.State)
+			}
+		}
+		if len(states) == 0 || states[len(states)-1] != a2atype.TaskStateCanceled {
+			t.Fatalf("Execute() status updates = %v, want them to end with the canceled state", states)
+		}
+		for _, state := range states[:len(states)-1] {
+			if state != a2atype.TaskStateWorking {
+				t.Errorf("Execute() published %s before the cancellation", state)
 			}
 		}
 	case <-time.After(testDeadline):

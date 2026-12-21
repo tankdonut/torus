@@ -1,7 +1,7 @@
 //go:build unix
 
 // The activity-file technique follows the cancellation test in
-// github.com/kagent-dev/kagent/go/harness/claude/internal/driver (Apache-2.0, v1.0.1).
+// github.com/kagent-dev/kagent/go/harness/claude/internal/driver (Apache-2.0, v1.1.0).
 
 package osutil
 

@@ -2,7 +2,7 @@
 //
 // The entrypoint flow and the startMetrics interceptor follow kagent's
 // go/harness/claude/cmd/main.go (github.com/kagent-dev/kagent, Apache-2.0,
-// v1.0.1).
+// v1.1.0).
 package main
 
 import (
@@ -73,7 +73,7 @@ func run(ctx context.Context, check bool, getenv func(string) string, environmen
 	if err != nil {
 		return err
 	}
-	logger, err := logging.New(os.Stderr, cmp.Or(cfg.LogLevel, "info"))
+	logger, err := logging.New(os.Stderr, cmp.Or(cfg.LogLevel, "info"), logging.WithOTLP(cfg.RuntimeTelemetry.ExporterConfig().BridgeLogs))
 	if err != nil {
 		return err
 	}

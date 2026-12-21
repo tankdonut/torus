@@ -38,8 +38,8 @@ func TestParseRuntimeSettings(t *testing.T) {
 func TestParseRejectsInvalidDocument(t *testing.T) {
 	for _, test := range []struct{ name, document, wantErr string }{
 		{name: "malformed", document: `{"runtime":`, wantErr: "failed to parse ADK config"},
-		{name: "unknown field", document: `{"runtime":{"surprise":true}}`, wantErr: "failed to parse ADK config"},
 		{name: "schema violation", document: `{"runtime":{"log_level":"verbose"}}`, wantErr: "failed to validate ADK config"},
+		{name: "unknown field beside a schema violation", document: `{"future_setting":true,"runtime":{"log_level":"verbose"}}`, wantErr: "failed to validate ADK config"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := Parse([]byte(test.document), nil)
@@ -47,6 +47,18 @@ func TestParseRejectsInvalidDocument(t *testing.T) {
 				t.Fatalf("Parse() error = %v, want one containing %q", err, test.wantErr)
 			}
 		})
+	}
+}
+
+func TestParseIgnoresUnknownFields(t *testing.T) {
+	// kagent's contract discards fields it does not define, so a newer
+	// controller's additions do not fail an older harness.
+	cfg, err := Parse([]byte(`{"future_section":{},"runtime":{"log_level":"debug","future_setting":"30s"}}`), nil)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.LogLevel != "debug" {
+		t.Errorf("LogLevel = %q, want debug", cfg.LogLevel)
 	}
 }
 
