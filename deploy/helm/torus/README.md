@@ -4,6 +4,16 @@ Helm chart for torus: the `torus serve` HTTP deployment, plus an optional kagent
 
 ## Install
 
+The chart is published at <https://tankdonut.github.io/charts>, versioned by the torus release:
+
+```sh
+helm repo add tankdonut https://tankdonut.github.io/charts
+helm repo update tankdonut
+helm upgrade --install torus tankdonut/torus --namespace torus --create-namespace --wait
+```
+
+From a checkout of this repository instead:
+
 ```sh
 helm install torus deploy/helm/torus --namespace torus --create-namespace --wait
 kubectl --namespace torus logs deployment/torus | grep '^serve token:'
