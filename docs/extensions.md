@@ -277,10 +277,10 @@ Anchored editing: read outputs carry per-line anchors, and edits address lines b
 
 Masked paths in built-in tool headers: read, edit, write, and `hashline_edit` render their target through a display-only shortener instead of the raw absolute path.
 
-- **Hooks:** re-registers the built-in `read`/`edit`/`write` tools with overridden `renderCall` slots (results keep the engine's own renderers); `hashline_edit` carries its own masked header in the hashline extension
+- **Hooks:** re-registers the built-in `read`/`edit`/`write`/`bash`/`grep`/`find`/`ls` tools (plus `powershell` on Windows) with overridden `renderCall` slots (results keep the engine's own renderers); `hashline_edit` carries its own masked header in the hashline extension
 - **Env:** `TORUS_PATHMASK=0` disables (config: `pathmask.enabled`)
 
-`maskPath` (in `extensions/fsutil.ts`) rewrites this project's worktree root to `$TORUS_WORKTREE/<branch>`, then applies `displayPath`'s rules (`$TORUS_SCRATCH_DIR/…`, `$TORUS_STATE_DIR/…`, `$TORUS_HOME/…`, all exported and copy-pasteable) and shortens any other path under the OS home to `~/…`. Paths outside those roots pass through unchanged. The masking is header-only: model-facing tool results keep real paths, and `$TORUS_WORKTREE` is a display pseudo-var (not exported), so `maskPath` output is never fed back to the model. Because the built-in overrides replace `renderCall`, edit/write streaming previews give way to the one-line header; the settled result still shows the diff.
+`maskPath` (in `extensions/fsutil.ts`) rewrites this project's worktree root to `$TORUS_WORKTREE/<branch>`, then applies `displayPath`'s rules (`$TORUS_SCRATCH_DIR/…`, `$TORUS_STATE_DIR/…`, `$TORUS_HOME/…`, all exported and copy-pasteable) and shortens any other path under the OS home to `~/…`. Paths outside those roots pass through unchanged. Shell headers run the command string through `maskText`, which replaces each display root wherever it appears as a path prefix (`cd <state>/work && …` reads `cd $TORUS_STATE_DIR/work && …`), leaving names that merely share a prefix intact. The masking is header-only: model-facing tool results keep real paths, and `$TORUS_WORKTREE` is a display pseudo-var (not exported), so masked output is never fed back to the model. Because the built-in overrides replace `renderCall`, edit/write streaming previews give way to the one-line header (the settled result still shows the diff); the bash row timer is re-armed by the override.
 
 ### `interactive`
 

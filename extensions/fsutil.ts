@@ -219,9 +219,10 @@ export function displayPath(file: string): string {
 }
 
 /**
- * The worktree root maskPath renders: TORUS_WORKTREES_ROOT (or the default
- * <TORUS_HOME>/worktrees) plus the canonical project key, mirroring the
- * worktrees extension's layout without importing it (it imports this module).
+ * The worktree root maskPath/maskText render: TORUS_WORKTREES_ROOT (or the
+ * default <TORUS_HOME>/worktrees) plus the canonical project key, mirroring
+ * the worktrees extension's layout without importing it (it imports this
+ * module).
  */
 function projectWorktreeRoot(cwd: string): string {
 	const base = process.env["TORUS_WORKTREES_ROOT"] ?? path.join(torusHome(), "worktrees");
@@ -229,10 +230,27 @@ function projectWorktreeRoot(cwd: string): string {
 }
 
 /**
+ * Ordered display roots for masking, longest/most-specific first: the scratch
+ * root sits inside the state root, the state and worktree roots sit inside
+ * TORUS_HOME, and TORUS_HOME sits inside the OS home. Aliases are the
+ * exported env names (copy-pasteable) except $TORUS_WORKTREE, a display
+ * pseudo-var, and ~.
+ */
+function displayRoots(cwd: string): Array<[string, string]> {
+	return [
+		[scratchDir(), `$${TORUS_SCRATCH_DIR_ENV}`],
+		[projectStateDir(), `$${TORUS_STATE_DIR_ENV}`],
+		[projectWorktreeRoot(cwd), "$TORUS_WORKTREE"],
+		[torusHome(), "$TORUS_HOME"],
+		[homedir(), "~"],
+	];
+}
+
+/**
  * Display-only masking for tool-call headers (read/edit/write/hashline_edit):
  * this project's worktree root renders as `$TORUS_WORKTREE/<branch>` (the
  * dashed project key is pure filesystem layout — the branch is the only
- * human-meaningful part), then displayPath's rules apply ($TORUS_SCRATCH_DIR,
+ * human-meaningful part), then displayPath's rules ($TORUS_SCRATCH_DIR,
  * $TORUS_STATE_DIR, $TORUS_HOME — all exported, so they stay
  * copy-pasteable), and any other path under the OS home shortens to `~/…`.
  * Unlike displayPath this may emit a pseudo-var that is not exported
@@ -241,19 +259,33 @@ function projectWorktreeRoot(cwd: string): string {
  */
 export function maskPath(file: string, cwd: string = process.cwd()): string {
 	if (typeof file !== "string" || file.length === 0) return file;
-	const worktreeRoot = projectWorktreeRoot(cwd);
-	if (file === worktreeRoot || file.startsWith(`${worktreeRoot}${path.sep}`)) {
-		return `$TORUS_WORKTREE${file.slice(worktreeRoot.length)}`;
-	}
-	const displayed = displayPath(file);
-	if (displayed !== file || !path.isAbsolute(file)) return displayed;
-	const home = homedir();
-	if (file === home || file.startsWith(`${home}${path.sep}`)) {
-		return `~${file.slice(home.length)}`;
+	for (const [root, alias] of displayRoots(cwd)) {
+		if (file === root) return alias;
+		if (file.startsWith(`${root}${path.sep}`)) {
+			return `${alias}${file.slice(root.length)}`;
+		}
 	}
 	return file;
 }
 
+/**
+ * Display-only masking for free-form tool-header text (bash/powershell
+ * command lines): every display root is replaced wherever it appears as a
+ * path prefix (followed by a separator, a shell boundary, or end of string),
+ * so `cd <state>/work && ...` reads `cd $TORUS_STATE_DIR/work && ...` and
+ * `/var/home/<user>/Development/repo` reads `~/Development/repo`. A root that
+ * is merely a substring of a longer name does not match (the boundary
+ * lookahead), and model-facing tool output must never pass through here.
+ */
+export function maskText(text: string, cwd: string = process.cwd()): string {
+	if (typeof text !== "string" || text.length === 0) return text;
+	let out = text;
+	for (const [root, alias] of displayRoots(cwd)) {
+		const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		out = out.replace(new RegExp(`${escaped}(?=/|["'\\s,;)]|$)`, "g"), alias);
+	}
+	return out;
+}
 // Exported at module load so every torus process — main session, delegated
 // children, team members (all load extensions that import this module) —
 // carries $TORUS_STATE_DIR and $TORUS_SCRATCH_DIR from its first turn; later

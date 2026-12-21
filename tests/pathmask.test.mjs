@@ -32,7 +32,7 @@ after(() => {
 	delete process.env["TORUS_STATE_DIR"];
 });
 
-const { displayPath, maskPath, projectKey, projectStateDir } = await import(
+const { displayPath, maskPath, maskText, projectKey, projectStateDir } = await import(
 	"../extensions/fsutil.ts"
 );
 
@@ -86,6 +86,32 @@ test("maskPath passes unrelated and relative paths through unchanged", () => {
 	assert.equal(maskPath("/etc/hosts", repo), "/etc/hosts");
 	assert.equal(maskPath("src/a.ts", repo), "src/a.ts");
 	assert.equal(maskPath("", repo), "");
+});
+
+test("maskText masks roots inside command strings", () => {
+	const script = path.join(worktree, "scripts", "build.ts");
+	const cmd = `cd "${stateDir}" && node ${script} --cache ${path.join(stateDir, "cache")}`;
+	const masked = maskText(cmd, worktree);
+	assert.ok(masked.includes(`cd "$TORUS_STATE_DIR"`), masked);
+	assert.ok(
+		masked.includes(
+			`node $TORUS_WORKTREE${path.sep}feat${path.sep}mask${path.sep}scripts${path.sep}build.ts`,
+		),
+		masked,
+	);
+	assert.ok(masked.includes(`--cache $TORUS_STATE_DIR${path.sep}cache`), masked);
+	assert.ok(!masked.includes(stateDir) && !masked.includes(worktree), masked);
+});
+
+test("maskText replaces bare roots and OS home, but keeps path-name boundaries", () => {
+	assert.equal(maskText(`ls ${stateDir}`, worktree), "ls $TORUS_STATE_DIR");
+	assert.equal(maskText(`cd ${homedir()}/Development/x`, worktree), "cd ~/Development/x");
+	// A name that only shares the state root as a string prefix must not gain
+	// the state alias (the boundary lookahead blocks the mid-name match).
+	const twin = maskText(`ls ${stateDir}-twin${path.sep}x`, worktree);
+	assert.ok(!twin.includes("$TORUS_STATE_DIR-"), twin);
+	assert.equal(maskText("npm test", worktree), "npm test");
+	assert.equal(maskText("", worktree), "");
 });
 
 test("displayPath keeps the copy-pasteable $TORUS_* env forms", () => {
