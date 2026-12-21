@@ -218,6 +218,42 @@ export function displayPath(file: string): string {
 	return file;
 }
 
+/**
+ * The worktree root maskPath renders: TORUS_WORKTREES_ROOT (or the default
+ * <TORUS_HOME>/worktrees) plus the canonical project key, mirroring the
+ * worktrees extension's layout without importing it (it imports this module).
+ */
+function projectWorktreeRoot(cwd: string): string {
+	const base = process.env["TORUS_WORKTREES_ROOT"] ?? path.join(torusHome(), "worktrees");
+	return path.join(base, projectKeyFor(cwd));
+}
+
+/**
+ * Display-only masking for tool-call headers (read/edit/write/hashline_edit):
+ * this project's worktree root renders as `$TORUS_WORKTREE/<branch>` (the
+ * dashed project key is pure filesystem layout — the branch is the only
+ * human-meaningful part), then displayPath's rules apply ($TORUS_SCRATCH_DIR,
+ * $TORUS_STATE_DIR, $TORUS_HOME — all exported, so they stay
+ * copy-pasteable), and any other path under the OS home shortens to `~/…`.
+ * Unlike displayPath this may emit a pseudo-var that is not exported
+ * ($TORUS_WORKTREE), so it is for display surfaces only, never
+ * model-facing text. Never affects paths on disk.
+ */
+export function maskPath(file: string, cwd: string = process.cwd()): string {
+	if (typeof file !== "string" || file.length === 0) return file;
+	const worktreeRoot = projectWorktreeRoot(cwd);
+	if (file === worktreeRoot || file.startsWith(`${worktreeRoot}${path.sep}`)) {
+		return `$TORUS_WORKTREE${file.slice(worktreeRoot.length)}`;
+	}
+	const displayed = displayPath(file);
+	if (displayed !== file || !path.isAbsolute(file)) return displayed;
+	const home = homedir();
+	if (file === home || file.startsWith(`${home}${path.sep}`)) {
+		return `~${file.slice(home.length)}`;
+	}
+	return file;
+}
+
 // Exported at module load so every torus process — main session, delegated
 // children, team members (all load extensions that import this module) —
 // carries $TORUS_STATE_DIR and $TORUS_SCRATCH_DIR from its first turn; later

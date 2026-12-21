@@ -271,7 +271,16 @@ Anchored editing: read outputs carry per-line anchors, and edits address lines b
 - **Env:** `TORUS_HASHLINE=0` disables; `TORUS_FMT_CMD` = formatter command run after successful edits
 - **Interactions:** guards' write-overwrite block and recovery guidance point here by name
 
-`hashline_edit` applies batch edits with staleness detection: a hash mismatch self-heals by classifying each bad anchor (moved to a unique line, ambiguous, or not from this file) and reporting current anchors, or remaps moved lines via the opt-in `rebase` flag. Reversed `pos`/`end` auto-swaps, a missing `op` is inferred, and inserts anchor at `pos` or `end`. `lines` is required on every op; `null`/`[]` with replace deletes the range. Read anchors always carry true file line numbers (offset reads number from their offset; the read tool's continuation notices stay bare), a uniform indent base is restored and flagged, and success returns per-edit regions plus a full-file anchor map in final line coordinates. Successful native `edit`/`write` results and bash results whose command plausibly writes files carry an anchor-void notice so stale anchors are not reused.
+`hashline_edit` applies batch edits with staleness detection: a hash mismatch self-heals by classifying each bad anchor (moved to a unique line, ambiguous, or not from this file) and reporting current anchors, or remaps moved lines via the opt-in `rebase` flag. Reversed `pos`/`end` auto-swaps, a missing `op` is inferred, and inserts anchor at `pos` or `end`. `lines` is required on every op; `null`/`[]` with replace deletes the range. Read anchors always carry true file line numbers (offset reads number from their offset; the read tool's continuation notices stay bare), a uniform indent base is restored and flagged, and success returns per-edit regions plus a full-file anchor map in final line coordinates. Successful native `edit`/`write` results and bash results whose command plausibly writes files carry an anchor-void notice so stale anchors are not reused. Its header renders the target through pathmask's `maskPath`, so editing a plan or ledger under the state dir shows `$TORUS_STATE_DIR/work/…` instead of the dashed project key.
+
+### `pathmask`
+
+Masked paths in built-in tool headers: read, edit, write, and `hashline_edit` render their target through a display-only shortener instead of the raw absolute path.
+
+- **Hooks:** re-registers the built-in `read`/`edit`/`write` tools with overridden `renderCall` slots (results keep the engine's own renderers); `hashline_edit` carries its own masked header in the hashline extension
+- **Env:** `TORUS_PATHMASK=0` disables (config: `pathmask.enabled`)
+
+`maskPath` (in `extensions/fsutil.ts`) rewrites this project's worktree root to `$TORUS_WORKTREE/<branch>`, then applies `displayPath`'s rules (`$TORUS_SCRATCH_DIR/…`, `$TORUS_STATE_DIR/…`, `$TORUS_HOME/…`, all exported and copy-pasteable) and shortens any other path under the OS home to `~/…`. Paths outside those roots pass through unchanged. The masking is header-only: model-facing tool results keep real paths, and `$TORUS_WORKTREE` is a display pseudo-var (not exported), so `maskPath` output is never fed back to the model. Because the built-in overrides replace `renderCall`, edit/write streaming previews give way to the one-line header; the settled result still shows the diff.
 
 ### `interactive`
 
@@ -754,7 +763,7 @@ The shared-modules consumer map lives in [docs/internals.md](internals.md).
 
 ## Child set
 
-Delegated children load: `mcp`, `comment-checker`, `hashline`, `vision`, `guards`, `astgrep`, `sessions`, `work` and `cc-safety-net`; `work` registers only `work_note` in children. The other two bundled packages, `pi-web-access` and `pi-lsp-client`, are opt-in per spawn (`childExtensionArgs` in `extensions/engine-child.ts`): a child loads a pack only when its persona's `tools:` whitelist can reach it, so `builder` and `librarian` get `pi-web-access` while no bundled persona gets `pi-lsp-client`; ACP sessions have no whitelist and load both. Children get **no** roster/team/fleet/handles/browser (they cannot recurse delegations), and worktree tools are additionally gated by `TORUS_ENGINE_CHILD`.
+Delegated children load: `mcp`, `comment-checker`, `hashline`, `pathmask`, `vision`, `guards`, `astgrep`, `sessions`, `work` and `cc-safety-net`; `work` registers only `work_note` in children. The other two bundled packages, `pi-web-access` and `pi-lsp-client`, are opt-in per spawn (`childExtensionArgs` in `extensions/engine-child.ts`): a child loads a pack only when its persona's `tools:` whitelist can reach it, so `builder` and `librarian` get `pi-web-access` while no bundled persona gets `pi-lsp-client`; ACP sessions have no whitelist and load both. Children get **no** roster/team/fleet/handles/browser (they cannot recurse delegations), and worktree tools are additionally gated by `TORUS_ENGINE_CHILD`.
 
 ## Bundled packages
 

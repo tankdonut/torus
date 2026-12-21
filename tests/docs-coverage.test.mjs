@@ -209,6 +209,7 @@ test("configuration.md covers every registered config section and knob", () => {
 		"TORUS_MAX_TOOL_OUTPUT/guards.maxToolOutput",
 		"TORUS_MONITOR/monitor.enabled",
 		"TORUS_NOTIFY/notify.enabled",
+		"TORUS_PATHMASK/pathmask.enabled",
 		"TORUS_REFLECT_TURNS/reflection.reflectTurns",
 		"TORUS_SCRATCH_RETENTION_DAYS/fsutil.scratchRetentionDays",
 		"TORUS_REFLECTION/reflection.enabled",

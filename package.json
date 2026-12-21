@@ -24,6 +24,7 @@
 			"./extensions/browser",
 			"./extensions/comment-checker",
 			"./extensions/hashline",
+			"./extensions/pathmask",
 			"./extensions/interactive",
 			"./extensions/vision",
 			"./extensions/guards",

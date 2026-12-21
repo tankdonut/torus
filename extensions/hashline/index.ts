@@ -15,8 +15,10 @@ import {
 	isReadToolResult,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { knobBoolean, knobString, parseZeroDisables } from "../config/knobs.ts";
+import { maskPath } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	anchorAll,
@@ -141,6 +143,29 @@ const hashlineEditTool = defineTool({
 			}),
 		),
 	}),
+	/**
+	 * Masked-path header: the generic args renderer would print the full
+	 * state-dir path (maskPath collapses $TORUS_STATE_DIR, worktree roots,
+	 * and the OS home). Display-only — the model-facing result text keeps
+	 * real paths. The raw-text result slot keeps the engine's fallback.
+	 */
+	renderCall(args, theme) {
+		let text = theme.fg("toolTitle", theme.bold("hashline_edit"));
+		if (typeof args.path === "string" && args.path.length > 0) {
+			text += ` ${theme.fg("accent", maskPath(args.path))}`;
+		}
+		const notes: string[] = [];
+		if (args.delete === true) notes.push("delete");
+		if (typeof args.rename === "string" && args.rename.length > 0) {
+			notes.push(`rename → ${maskPath(args.rename)}`);
+		}
+		if (Array.isArray(args.edits) && args.edits.length > 0) {
+			const ops = args.edits.length;
+			notes.push(`${ops} op${ops === 1 ? "" : "s"}`);
+		}
+		if (notes.length > 0) text += theme.fg("dim", ` (${notes.join(", ")})`);
+		return new Text(text, 0, 0);
+	},
 	async execute(_toolCallId, params) {
 		const ops: HashlineEditOp[] = normalizeEdits(Array.isArray(params.edits) ? params.edits : []);
 
