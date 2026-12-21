@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.26.0](https://github.com/tankdonut/torus/compare/v0.25.0...v0.26.0) (2026-12-21)
+
+
+### Features
+
+* defer the external packs off the startup path ([4226a48](https://github.com/tankdonut/torus/commit/4226a4838992ff945f60676f5cb8066010dec7d6))
+* **deploy:** publish the Helm chart to the tankdonut chart repository ([#191](https://github.com/tankdonut/torus/issues/191)) ([3f583f1](https://github.com/tankdonut/torus/commit/3f583f18cb3d535ac19be5b38057f8fbd1454dc0))
+* **deps:** Update engine to v1.10.0 ([#186](https://github.com/tankdonut/torus/issues/186)) ([e388285](https://github.com/tankdonut/torus/commit/e3882851140f8ed30de7f6eda827d0f253233207))
+* **deps:** Update engine to v1.9.1 ([#178](https://github.com/tankdonut/torus/issues/178)) ([dba36a2](https://github.com/tankdonut/torus/commit/dba36a248e33fe4bc896d00dfacc293d0de221c2))
+* **deps:** Update the kagent harness module to v1.1.0 ([a8c55e9](https://github.com/tankdonut/torus/commit/a8c55e9e4ea4ee0ba2d8d7a054019504ba01acbf))
+* **extensions:** add Radius as a built-in chain provider ([3ef8726](https://github.com/tankdonut/torus/commit/3ef872656821fddcf9f68666c992382cff7362c4))
+* **extensions:** add task edges and frontier execution to the plan loop ([#190](https://github.com/tankdonut/torus/issues/190)) ([555aa1e](https://github.com/tankdonut/torus/commit/555aa1e66db73bc86a7d4f996ae37929edc4f7b1))
+* **extensions:** mask long torus paths in built-in tool headers ([c7bebcc](https://github.com/tankdonut/torus/commit/c7bebcc220ea096d7bbc52ebd45c84dee79b5658))
+* **extensions:** mask paths in bash, powershell, grep, find, ls headers ([3a93312](https://github.com/tankdonut/torus/commit/3a93312d76704cc0b4d66e15da7f308d38cd4e31))
+* **tracker:** render tickets as markdown sections that stand on their own ([2228ce6](https://github.com/tankdonut/torus/commit/2228ce6c73296361bce51af6d21f313d06005146))
+
+
+### Bug Fixes
+
+* **extensions:** move the scratch sweep off the session-start path ([e24b901](https://github.com/tankdonut/torus/commit/e24b90171d3b2503c435e240fbb66da885197d0a))
+
 ## [0.25.0](https://github.com/tankdonut/torus/compare/v0.24.0...v0.25.0) (2026-12-11)
 
 
