@@ -1073,10 +1073,10 @@ test("failure: a plan with a repeated task id is refused before any write", () =
 	);
 	writeFileSync(plan, source);
 	const out = run(["publish-tickets", "--plan", plan], { cwd: fresh });
-	assert.equal(out.status, 1);
+	assert.equal(out.status, 2);
 	assert.equal(
 		out.stderr,
-		"tracker: task 2 appears more than once in the plan; publish-tickets refuses\n",
+		`${plan}:${lineOf("- [ ] 2. Duplicate row", source)}: task id appears more than once: 2\n`,
 	);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "nothing is written");
 });

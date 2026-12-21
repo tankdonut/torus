@@ -14,7 +14,7 @@ delete process.env["TORUS_STATE_DIR"];
 delete process.env["TORUS_SCRATCH_DIR"];
 process.env["TORUS_HOME"] = HOME;
 
-const { parsePlan, lintPlan } = await import("../extensions/plangrammar.ts");
+const { parsePlan, lintPlan, taskBlockers } = await import("../extensions/plangrammar.ts");
 const { parsePlanTasks } = await import("../extensions/work/index.ts");
 
 after(() => rmSync(HOME, { recursive: true, force: true }));
@@ -325,4 +325,57 @@ test("lint line numbers are exact: a task without Acceptance at its row, a final
 		{ line: 0, message: "no Stopping condition section" },
 	]);
 	assert.ok(lintPlan("").every((v) => v.line === 0));
+});
+
+test("taskBlockers returns the ids a Blocked by line names in written order, and nothing for a row without the line", () => {
+	const plan = parsePlan(
+		[
+			"### Wave 1 — w",
+			"",
+			"- [ ] 1. One",
+			"  Acceptance: none",
+			"- [ ] 2. Two",
+			"  Blocked by: 1",
+			"  Acceptance: none",
+			"- [ ] 3. Three",
+			"  Blocked by: 2, 1",
+			"  Acceptance: none",
+			"- [~] 4. Four",
+			"  blocked by: the lowercase key is the gap reason, not a task edge",
+			"  Acceptance: none",
+			"",
+		].join("\n"),
+	);
+	assert.deepEqual(
+		plan.tasks.map((t) => t.id),
+		["1", "2", "3", "4"],
+	);
+	assert.deepEqual(taskBlockers(plan.tasks[0]), []);
+	assert.deepEqual(taskBlockers(plan.tasks[1]), ["1"]);
+	assert.deepEqual(taskBlockers(plan.tasks[2]), ["2", "1"]);
+	// The gap row's lowercase `blocked by` is another key: never read as a task edge.
+	assert.deepEqual(taskBlockers(plan.tasks[3]), []);
+	assert.equal(
+		plan.tasks[3].detail["blocked by"],
+		"the lowercase key is the gap reason, not a task edge",
+	);
+});
+
+test("Blocked by ids parse the same with or without the space after the comma, and empty items drop", () => {
+	const third = (value) =>
+		parsePlan(
+			[
+				"- [ ] 1. One",
+				"  Acceptance: none",
+				"- [ ] 2. Two",
+				"  Acceptance: none",
+				"- [ ] 3. Three",
+				`  Blocked by: ${value}`,
+				"  Acceptance: none",
+				"",
+			].join("\n"),
+		).tasks[2];
+	assert.deepEqual(taskBlockers(third("1, 2")), ["1", "2"]);
+	assert.deepEqual(taskBlockers(third("1,2")), ["1", "2"]);
+	assert.deepEqual(taskBlockers(third("1, , 2,")), ["1", "2"]);
 });
