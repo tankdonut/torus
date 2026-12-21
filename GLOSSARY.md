@@ -147,8 +147,12 @@ One checkbox row of a **plan**: an implementation with its test, sized for one w
 _Avoid_: step, story, issue, ticket, item
 
 **wave**:
-An ordered group of **tasks** that **lands** and verifies together, before the next **wave** starts.
+An ordered group of **tasks** that verifies together, before the next **wave** starts; its **tasks** **land** one at a time after they verify.
 _Avoid_: phase, stage, milestone
+
+**blocking edge**:
+A `Blocked by:` line on a **task** naming the **tasks** that must close before it. It adds to **wave** order and never overrides it.
+_Avoid_: depends on, prerequisite
 
 **final verification wave**:
 The last **wave** of every **plan**: plan-compliance review, stopping-condition QA, and ideal-state fidelity. Its **tasks** are never published as **tickets**.
@@ -186,6 +190,10 @@ _Avoid_: metadata, plan info
 The append-only record of typed evidence rows for one **plan**. Its rows cover each done **task**, **verdict**, blocker, **wave gate**, note, convergence, and completion.
 _Avoid_: journal, log, bare ledger
 
+**work block**:
+The text the work **tools** inject into every turn of a **session** bound to a **plan**: the **plan**'s path, its progress, the **frontier**'s **tasks**, and the **work ledger**'s last rows.
+_Avoid_: context block, status line
+
 **land**:
 To merge a verified **task**'s branch into main as one commit.
 _Avoid_: deploy, release, push
@@ -205,7 +213,7 @@ One numbered **lens** observation with a severity (Blocker, Major, or Nit), a lo
 _Avoid_: issue, comment, remark
 
 **round**:
-One **dispatch** of every **lens** over one version of the target. A **round** is clean when every **lens** ran and no Blocker or Major is unsettled.
+One **dispatch** of every **lens** over one version of the target. A **round** is clean when every **lens** ran and no Blocker or Major is unsettled. In a **grilling**, one numbered batch of questions.
 _Avoid_: pass, iteration
 
 **cap**:
@@ -237,7 +245,7 @@ Sorting a raw issue or external pull request into one **state label** and one ca
 _Avoid_: triage alone, grooming
 
 **grilling**:
-An interview that fleshes out a request by asking the maintainer one **round** of questions at a time. The interviewer never answers their own questions.
+An interview that fleshes out a request in **rounds**: each **round** asks every question whose prerequisites are settled, numbered and with a recommended answer. The interviewer never answers their own questions.
 _Avoid_: interrogation, Q&A
 
 **retro**:
@@ -305,7 +313,7 @@ The **label** saying where an issue sits in **issue triage**, in the **host repo
 _Avoid_: status
 
 **frontier**:
-The open, unclaimed, unblocked **tickets** of published **plans** and **roadmap** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**.
+The open, unclaimed, unblocked **tickets** of published **plans** and **roadmap** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**. The same word for a **plan** bound to a **session**: its open **tasks**, in the earliest **wave** with open work, whose **blocking edges** name only closed **tasks**. The **work block** names them `Next`, then `Frontier`.
 _Avoid_: queue, ready list
 
 **claim**:
