@@ -680,12 +680,14 @@ Git-worktree lifecycle under one canonical root outside the repo (`$TORUS_HOME/w
 
 | Tool | Purpose |
 | --- | --- |
-| `worktree_create` | Create a worktree (branch, base, setupCommand); sets up dependencies (explicit command or detected: go/npm/cargo/uv/pip) |
-| `worktree_merge` | Merge back (branch, subject, strategy squash\|ff, keep, integrationBranch, teardownCommand): rebase → squash (or opt-in ff) → tree-identity proof → best-effort teardown → only then branch delete, with clean conflict aborts |
-| `worktree_remove` | Remove (branch, force, teardownCommand); never deletes the branch |
+| `worktree_create` | Create a worktree (branch, base, setupCommand, repoPath); sets up dependencies (explicit command or detected: go/npm/cargo/uv/pip) |
+| `worktree_merge` | Merge back (branch, subject, strategy squash\|ff, keep, integrationBranch, teardownCommand, repoPath): rebase → squash (or opt-in ff) → tree-identity proof → best-effort teardown → only then branch delete, with clean conflict aborts |
+| `worktree_remove` | Remove (branch, force, teardownCommand, repoPath); never deletes the branch |
 
 - **Env:** `TORUS_WORKTREES_ROOT` (root override)
 - **Interactions:** registration is skipped entirely when `TORUS_ENGINE_CHILD=1` (parent sessions only)
+
+Each tool takes `repoPath`, the absolute path of the primary checkout, so a session whose working directory is elsewhere can manage that repository's worktrees; a relative value is refused. Omitted, the tools act on the repository around the session's working directory.
 
 A `torus:worktree` statusline chip counts this session's live worktrees as `wt:N` (create increments; merge without `keep` and remove decrement). The count is session-scoped: other sessions' worktrees never appear in it, and branch names stay in the tool output and the fleet view.
 

@@ -20,6 +20,7 @@ const {
 const WT_ROOT = mkdtempSync(path.join(tmpdir(), "torus-wt-root-"));
 const HOME_SANDBOX = mkdtempSync(path.join(tmpdir(), "torus-wt-home-"));
 const repo = mkdtempSync(path.join(tmpdir(), "torus-wt-repo-"));
+const nonRepoCwd = mkdtempSync(path.join(tmpdir(), "torus-wt-nonrepo-"));
 
 process.env["TORUS_WORKTREES_ROOT"] = WT_ROOT;
 process.env["TORUS_HOME"] = HOME_SANDBOX;
@@ -42,10 +43,16 @@ before(() => {
 	sh(repo, ["config", "user.name", "torus-test"]);
 	writeFileSync(path.join(repo, "base.txt"), "base\n");
 	commitAll(repo, "init");
+	assert.notEqual(
+		sh(nonRepoCwd, ["rev-parse", "--git-common-dir"]).status,
+		0,
+		`premise: ${nonRepoCwd} must be inside no repository`,
+	);
 });
 
 after(() => {
 	rmSync(repo, { recursive: true, force: true });
+	rmSync(nonRepoCwd, { recursive: true, force: true });
 	rmSync(WT_ROOT, { recursive: true, force: true });
 	rmSync(HOME_SANDBOX, { recursive: true, force: true });
 });
@@ -356,6 +363,121 @@ test("tool refusals carry isError so the TUI paints them red", async () => {
 	} finally {
 		sh(repo, ["checkout", "--", "base.txt"]);
 		await performRemove(repo, "feat/redflag", { force: true });
+	}
+});
+
+function registeredTools() {
+	const tools = [];
+	// hermetic under delegation children: registration is parent-session-only
+	const ambientChild = process.env["TORUS_ENGINE_CHILD"];
+	delete process.env["TORUS_ENGINE_CHILD"];
+	try {
+		worktreesExtension({ registerTool: (t) => tools.push(t) });
+	} finally {
+		if (ambientChild !== undefined) process.env["TORUS_ENGINE_CHILD"] = ambientChild;
+	}
+	return Object.fromEntries(tools.map((t) => [t.name, t]));
+}
+
+const callTool = (tool, params, ctx) => tool.execute("t", params, undefined, undefined, ctx);
+
+const plainCtx = (cwd) => ({ cwd, ui: { theme: { fg: (_key, text) => text } } });
+
+const LIFECYCLE_TOOLS = ["worktree_create", "worktree_merge", "worktree_remove"];
+
+async function cycleThroughTools(byName, ctx, tag, extra = {}) {
+	const call = (name, params) => callTool(byName[name], { ...params, ...extra }, ctx);
+	const landed = `feat/${tag}`;
+	const removed = `feat/${tag}-remove`;
+	for (const branch of [landed, removed]) {
+		const created = await call("worktree_create", { branch });
+		assert.match(
+			created.content[0].text,
+			/worktree ready/,
+			`${branch}: ${created.content[0].text}`,
+		);
+		assert.ok(
+			existsSync(path.join(worktreePath(repo, branch), ".git")),
+			`${branch} created under the repository's worktree root`,
+		);
+	}
+
+	const wt = worktreePath(repo, landed);
+	writeFileSync(path.join(wt, `${tag}.txt`), `${tag}\n`);
+	commitAll(wt, `add ${tag}`);
+	const merged = await call("worktree_merge", { branch: landed, subject: `feat: ${tag}` });
+	assert.equal(merged.isError, false, merged.content[0].text);
+	assert.ok(existsSync(path.join(repo, `${tag}.txt`)), "content landed on main");
+	assert.ok(!existsSync(wt), "worktree torn down by the merge");
+
+	const gone = await call("worktree_remove", { branch: removed });
+	assert.match(gone.content[0].text, /removed worktree/, gone.content[0].text);
+	assert.ok(!existsSync(worktreePath(repo, removed)), "worktree removed");
+}
+
+test("repoPath lets a session outside the repository create, merge and remove its worktrees", async () => {
+	await cycleThroughTools(registeredTools(), plainCtx(nonRepoCwd), "by-path", { repoPath: repo });
+});
+
+test("without repoPath the tools act on the session's working directory", async () => {
+	await cycleThroughTools(registeredTools(), plainCtx(repo), "default");
+});
+
+test("the not-inside-a-work-tree refusal names the path it was given", async () => {
+	const byName = registeredTools();
+	const ctx = plainCtx(nonRepoCwd);
+	const given = mkdtempSync(path.join(tmpdir(), "torus-wt-given-"));
+	try {
+		for (const name of LIFECYCLE_TOOLS) {
+			const viaParam = await callTool(
+				byName[name],
+				{ branch: "feat/nowhere", repoPath: given },
+				ctx,
+			);
+			assert.equal(
+				viaParam.content[0].text,
+				`error: ${given} is not inside a git work tree`,
+				`${name} with repoPath names it, not the cwd`,
+			);
+			const viaDefault = await callTool(byName[name], { branch: "feat/nowhere" }, ctx);
+			assert.equal(
+				viaDefault.content[0].text,
+				`error: ${nonRepoCwd} is not inside a git work tree`,
+				`${name} without repoPath names the cwd`,
+			);
+		}
+	} finally {
+		rmSync(given, { recursive: true, force: true });
+	}
+});
+
+test("a relative repoPath is refused before any git command runs", async () => {
+	const byName = registeredTools();
+	// A fake git first on PATH records every call (the gh shim convention of tests/auto.test.mjs).
+	const binDir = mkdtempSync(path.join(tmpdir(), "torus-wt-gitbin-"));
+	const marker = path.join(binDir, "git-calls.txt");
+	writeFileSync(path.join(binDir, "git"), `#!/bin/sh\necho "$@" >> '${marker}'\nexit 1\n`);
+	chmodSync(path.join(binDir, "git"), 0o755);
+	const originalPath = process.env["PATH"];
+	process.env["PATH"] = [binDir, originalPath].join(path.delimiter);
+	try {
+		for (const name of LIFECYCLE_TOOLS) {
+			const refused = await callTool(
+				byName[name],
+				{ branch: "feat/relative", repoPath: "relative/to/the/engine" },
+				plainCtx(repo),
+			);
+			assert.equal(refused.isError, true, `${name} must refuse`);
+			assert.equal(
+				refused.content[0].text,
+				"error: repoPath must be an absolute path",
+				`${name} refusal text`,
+			);
+		}
+		assert.equal(existsSync(marker), false, "a relative repoPath ran git");
+	} finally {
+		process.env["PATH"] = originalPath;
+		rmSync(binDir, { recursive: true, force: true });
 	}
 });
 

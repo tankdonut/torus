@@ -120,6 +120,26 @@ export async function mainRoot(from: string): Promise<string | null> {
 	return realpathSync(path.dirname(commonDir));
 }
 
+/**
+ * The repository a tool acts on: `repoPath` when the caller names a primary
+ * checkout by absolute path (a session can sit outside the repository it
+ * manages worktrees in), else the session's cwd. A relative `repoPath` is
+ * refused before any git runs: git resolves a relative spawn cwd against the
+ * engine process's cwd, which is not necessarily the session's.
+ */
+async function resolveRepo(
+	repoPath: string | undefined,
+	cwd: string,
+): Promise<{ ok: true; root: string } | { ok: false; error: string }> {
+	if (repoPath !== undefined && !path.isAbsolute(repoPath)) {
+		return { ok: false, error: "repoPath must be an absolute path" };
+	}
+	const from = repoPath ?? cwd;
+	const root = await mainRoot(from);
+	if (!root) return { ok: false, error: `${from} is not inside a git work tree` };
+	return { ok: true, root };
+}
+
 /** Clean = no changes to tracked files, staged or unstaged; untracked files
  * never count as dirty (remove refuses on "uncommitted (tracked) changes"). */
 async function isClean(repoDir: string): Promise<boolean> {
@@ -447,12 +467,17 @@ export default function worktreesExtension(pi: ExtensionAPI): void {
 							"Shell snippet run inside the new worktree instead of the auto-detected dependency setup (detected: go mod download / npm ci|install / cargo fetch / uv sync / pip install)",
 					}),
 				),
+				repoPath: Type.Optional(
+					Type.String({
+						description:
+							"the primary checkout of the repository to act on, as an absolute path; defaults to the session's working directory",
+					}),
+				),
 			}),
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const root = await mainRoot(ctx.cwd);
-				if (!root)
-					return toolOutput({ ok: false, error: `${ctx.cwd} is not inside a git work tree` });
-				const result = await performCreate(root, params.branch, { ...params, signal });
+				const repo = await resolveRepo(params.repoPath, ctx.cwd);
+				if (!repo.ok) return toolOutput(repo);
+				const result = await performCreate(repo.root, params.branch, { ...params, signal });
 				if (result.ok) {
 					sessionBranches.add(params.branch);
 					refreshWorktreeChip(ctx);
@@ -493,12 +518,17 @@ export default function worktreesExtension(pi: ExtensionAPI): void {
 							"Best-effort shell snippet run inside the worktree before its removal after a successful merge (skipped with keep=true)",
 					}),
 				),
+				repoPath: Type.Optional(
+					Type.String({
+						description:
+							"the primary checkout of the repository to act on, as an absolute path; defaults to the session's working directory",
+					}),
+				),
 			}),
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const root = await mainRoot(ctx.cwd);
-				if (!root)
-					return toolOutput({ ok: false, error: `${ctx.cwd} is not inside a git work tree` });
-				const result = await performMerge(root, params.branch, { ...params, signal });
+				const repo = await resolveRepo(params.repoPath, ctx.cwd);
+				if (!repo.ok) return toolOutput(repo);
+				const result = await performMerge(repo.root, params.branch, { ...params, signal });
 				if (result.ok) {
 					if (!params.keep) sessionBranches.delete(params.branch);
 					refreshWorktreeChip(ctx);
@@ -524,12 +554,17 @@ export default function worktreesExtension(pi: ExtensionAPI): void {
 						description: "Best-effort shell snippet run inside the worktree before removal",
 					}),
 				),
+				repoPath: Type.Optional(
+					Type.String({
+						description:
+							"the primary checkout of the repository to act on, as an absolute path; defaults to the session's working directory",
+					}),
+				),
 			}),
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const root = await mainRoot(ctx.cwd);
-				if (!root)
-					return toolOutput({ ok: false, error: `${ctx.cwd} is not inside a git work tree` });
-				const result = await performRemove(root, params.branch, { ...params, signal });
+				const repo = await resolveRepo(params.repoPath, ctx.cwd);
+				if (!repo.ok) return toolOutput(repo);
+				const result = await performRemove(repo.root, params.branch, { ...params, signal });
 				if (result.ok) {
 					sessionBranches.delete(params.branch);
 					refreshWorktreeChip(ctx);
