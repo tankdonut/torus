@@ -308,6 +308,19 @@ test("the planning interview, the new-seam rule, the blocking-edge grammar and t
 	);
 });
 
+test("torus-execute routes by the frontier and lands each dispatched batch one at a time", () => {
+	assert.ok(
+		executeSkill.includes(
+			"A task whose `Blocked by:` line names another open task of its wave is not dispatched until that task lands",
+		),
+		"torus-execute lost the rule that a task blocked inside its wave waits",
+	);
+	assert.ok(
+		executeSkill.includes("never merge while siblings dispatched with it still run"),
+		"torus-execute lost the landing rule scoped to the dispatched batch",
+	);
+});
+
 test("the Seams wiring from torus-plan through torus-execute to torus-tdd cannot drift", () => {
 	assert.ok(
 		planSkill.includes("One that is new, or open in shape, is asked as an owner-decision (step 2)"),
