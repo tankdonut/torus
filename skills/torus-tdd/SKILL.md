@@ -40,11 +40,12 @@ Design a boundary so a test can stand in for it: pass the dependency in instead 
 
 ## Anti-patterns
 
-Three shapes make a test worth less than the code it took to write:
+Four shapes make a test worth less than the code it took to write:
 
 - **Implementation-coupled**: the test mocks an internal collaborator, tests a private method, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor and behavior has not changed.
 - **Tautological**: the assertion recomputes the expected value the way the code does, so the test passes by construction and cannot disagree with the code. Expected values come from an independent source of truth.
 - **Horizontal slicing**: all the tests first, then all the implementation. Bulk tests verify imagined behavior: the shape of things rather than what a caller sees. They go insensitive to real changes, and they lock the test structure in before anyone understands the implementation. Work in vertical slices instead: one test, then its implementation, then repeat, each test answering what the last cycle taught.
+- **Mock drift**: a boundary mock returns, raises, or writes something the real dependency never would, so the test passes against behavior that does not exist. The tell: the test cannot fail on a change in the dependency's real response. Expected behavior comes from an independent source of truth too: a recorded response, the dependency's documentation or types, or a contract test.
 
 ## Rules of the loop
 
@@ -55,4 +56,4 @@ Three shapes make a test worth less than the code it took to write:
 
 ## Credit
 
-Adapted from the `tdd` skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license: the seams, the three anti-patterns, the rules of the loop, and mocking at system boundaries.
+Adapted from the `tdd` skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license: the seams, the four anti-patterns, the rules of the loop, and mocking at system boundaries.

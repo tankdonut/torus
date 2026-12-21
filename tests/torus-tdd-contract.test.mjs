@@ -58,8 +58,13 @@ test("the mock rule cannot drift", () => {
 	);
 });
 
-test("the three anti-patterns and their tells cannot drift", () => {
-	for (const name of ["Implementation-coupled", "Tautological", "Horizontal slicing"]) {
+test("the four anti-patterns and their tells cannot drift", () => {
+	for (const name of [
+		"Implementation-coupled",
+		"Tautological",
+		"Horizontal slicing",
+		"Mock drift",
+	]) {
 		assert.ok(skill.includes(`**${name}**`), `torus-tdd lost the ${name} anti-pattern`);
 	}
 	assert.ok(
@@ -77,6 +82,10 @@ test("the three anti-patterns and their tells cannot drift", () => {
 	assert.ok(
 		skill.includes("one test, then its implementation, then repeat"),
 		"torus-tdd lost the vertical slice",
+	);
+	assert.ok(
+		skill.includes("the test cannot fail on a change in the dependency's real response"),
+		"torus-tdd lost the tell of mock drift",
 	);
 });
 
