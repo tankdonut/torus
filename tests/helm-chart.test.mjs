@@ -24,13 +24,14 @@ function parse(text) {
 		.filter((document) => document !== null && document !== undefined);
 }
 
-test("helm chart: appVersion tracks package.json (release-please bumps both)", () => {
+test("helm chart: version and appVersion track package.json (release-please bumps both)", () => {
+	const text = readFileSync(path.join(chartDir, "Chart.yaml"), "utf8");
 	assert.equal(chart.appVersion, pkg.version);
-	assert.match(
-		readFileSync(path.join(chartDir, "Chart.yaml"), "utf8"),
-		/^appVersion:[^\n]*# x-release-please-version$/m,
-		"release-please only bumps the line that carries its marker",
-	);
+	// The published chart is versioned by the torus release, so both lines
+	// carry the marker: release-please bumps only the lines that do.
+	assert.equal(chart.version, pkg.version);
+	assert.match(text, /^appVersion:[^\n]*# x-release-please-version$/m);
+	assert.match(text, /^version:[^\n]*# x-release-please-version$/m);
 });
 
 test("helm chart: release-please reaches Chart.yaml through the generic updater only", () => {

@@ -5,7 +5,7 @@ home: https://github.com/tankdonut/torus
 sources:
   - https://github.com/tankdonut/torus
 type: application
-# Chart version: bump when templates or values change.
-version: 0.1.0
+# Chart version: follows the torus release; release-please bumps the marked lines, and CI publishes the chart at the release tag.
+version: 0.25.0 # x-release-please-version
 # App version tracks package.json (release-please bumps both; tests/helm-chart.test.mjs asserts they match).
 appVersion: "0.25.0" # x-release-please-version

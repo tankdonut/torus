@@ -4,7 +4,15 @@ The torus Helm chart deploys two things, together or apart: the `torus serve` HT
 
 ## Install the chart
 
-The chart lives in the repository under `deploy/helm/torus`; no chart repository is published. You need Helm 3 or newer and a cluster with a default StorageClass.
+The chart is published at <https://tankdonut.github.io/charts> when a torus release is tagged, under the release's version. You need Helm 3 or newer and a cluster with a default StorageClass.
+
+```sh
+helm repo add tankdonut https://tankdonut.github.io/charts
+helm repo update tankdonut
+helm upgrade --install torus tankdonut/torus --namespace torus --create-namespace --wait
+```
+
+To install straight from a checkout instead:
 
 ```sh
 git clone https://github.com/tankdonut/torus.git && cd torus

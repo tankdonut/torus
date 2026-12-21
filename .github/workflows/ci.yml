@@ -467,6 +467,52 @@ jobs:
             type=gha,mode=max,scope=torus-kagent-amd64
             type=gha,mode=max,scope=torus-kagent-arm64
 
+  # Publishes the Helm chart to tankdonut/charts (served by GitHub Pages)
+  # when a release tag is pushed, or by hand from a dispatched run on main.
+  chart:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [lint-typecheck]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to publish outside tankdonut/torus
+        if: github.repository != 'tankdonut/torus'
+        run: |
+          echo "::error::publishing workflow copied to ${GITHUB_REPOSITORY}"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Lint and package the chart
+        run: |
+          set -euo pipefail
+          helm lint --strict --quiet deploy/helm/torus
+          version="$(helm show chart deploy/helm/torus | awk '$1 == "version:" { print $2 }')"
+          mkdir -p "$RUNNER_TEMP/chart"
+          helm package deploy/helm/torus --destination "$RUNNER_TEMP/chart" >/dev/null
+          echo "version=$version" >> "$GITHUB_ENV"
+      - name: Publish to tankdonut/charts
+        env:
+          CHARTS_DEPLOY_KEY: ${{ secrets.CHARTS_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          : "${CHARTS_DEPLOY_KEY:?the CHARTS_DEPLOY_KEY repository secret is not set}"
+          mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$CHARTS_DEPLOY_KEY" > "$HOME/.ssh/chart_deploy_key"
+          chmod 600 "$HOME/.ssh/chart_deploy_key"
+          ssh-keyscan -t ed25519 github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/chart_deploy_key -o IdentitiesOnly=yes"
+          git clone --quiet git@github.com:tankdonut/charts.git "$RUNNER_TEMP/charts"
+          cd "$RUNNER_TEMP/charts"
+          if [ -e "torus-$version.tgz" ]; then
+            echo "torus $version is already published"
+            exit 0
+          fi
+          cp "$RUNNER_TEMP"/chart/*.tgz .
+          helm repo index . --url https://tankdonut.github.io/charts
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "torus $version"
+          git push
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [audit, lint-typecheck, smoke, build, container-publish, harness]
