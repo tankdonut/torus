@@ -33,10 +33,15 @@
  *   after that snapshot counts — the same freshness mechanism as the plan
  *   stage's set-difference listing, so re-running the chain with
  *   `--plan <path>` cannot accept the previous run's verdict.
- * - EXECUTE: a `runDelegation` child (agent `builder`) bound with
+ * - EXECUTE: a ROOT one-shot (same anchor as the gate) running the
+ *   torus-execute skill. The driver first checks that the driven checkout's
+ *   HEAD is `main` (its worktree tools merge into the primary checkout,
+ *   and git refuses one branch in two worktrees), then spawns the one-shot
+ *   with a prompt that binds the work with
  *   `work_start(<planPath>, assumeApproved: true)` — the unattended driver
- *   is the approving authority, journaled approval:"assumed" — then polls
- *   `<stateDir>/work/<slug>.json` for `"status": "complete"`.
+ *   is the approving authority, journaled approval:"assumed" — and polls
+ *   `<stateDir>/work/<slug>.json` for `"status": "complete"` while the
+ *   session runs each wave's frontier in parallel.
  * - LENS: a root one-shot (`/skill:lens-review` bound to the work slug),
  *   spawned in the same invocation directory (same anchor as the gate).
  *   Acceptance, exactly: poll the bound ledger
@@ -60,8 +65,8 @@
  * State root: all coordination artifacts live in the DRIVER's invocation-cwd
  * project state, `projectStateDir()` with no argument — exactly the state
  * root the driver process itself uses; the driven repo hosts only the code
- * changes. A session's project anchor is its cwd, so the gate and lens
- * one-shots must spawn in the driver's invocation directory: anchored there,
+ * changes. A session's project anchor is its cwd, so the gate, execute and
+ * lens one-shots must spawn in the driver's invocation directory: anchored there,
  * their project is the artifact root and their writes to driverState are
  * same-project legal (spawned in the driven cwd instead, the foreign-state-
  * key guard blocks the gate report and it lands under the driven repo's
@@ -72,7 +77,7 @@
  * spread, and delegation children re-pin to the parent session's project
  * (engineChildEnv's child-session model — engine children always share the
  * parent project's state), so the driver's polls, the plan child's write,
- * the execute child's work state, and the gate and lens reports all agree on
+ * the execute one-shot's work state, and the gate and lens reports all agree on
  * one state root. The module never reads TORUS_*
  * knobs: behavior comes from options only; the TORUS_AUTO_BOOTSTRAPPED
  * re-exec marker lives in runtime/bin/torus.mjs like
@@ -80,6 +85,8 @@
  *
  * `--cwd` is REQUIRED: without it startAuto refuses (AutoRefusal) —
  * unattended execution must never land in the live checkout by accident.
+ * The driven checkout is a clone whose primary checkout is on `main`,
+ * reached by absolute path only.
  */
 
 import { execFile, spawn } from "node:child_process";
@@ -115,9 +122,9 @@ export interface StageContext {
 	skills: string[];
 	/**
 	 * The driver process's own cwd, captured before any stage fires. A
-	 * one-shot's session project anchors to its spawn cwd, so the gate and
-	 * lens children spawn HERE — their project matches the state root their
-	 * coordination artifacts live in (the driven cwd is ctx.cwd).
+	 * one-shot's session project anchors to its spawn cwd, so the gate,
+	 * execute and lens children spawn HERE — their project matches the state
+	 * root their coordination artifacts live in (the driven cwd is ctx.cwd).
 	 */
 	invocationDir: string;
 	/** Roadmap path for the plan stage's stamp brief (undefined = unstamped). */
@@ -139,7 +146,7 @@ export interface AutoOptions {
 	roadmapPath?: string;
 	/** Pre-existing plan: skips the PLAN stage and gates on this file. */
 	planPath?: string;
-	/** REQUIRED — the driven checkout (worktree or scratch copy). */
+	/** REQUIRED — the driven checkout: a clone whose primary checkout is on `main`. */
 	cwd: string;
 	stageTimeoutMs?: number;
 	skills?: string[];
@@ -224,15 +231,16 @@ export function composePlanTask(objective: string, stateDir: string, roadmapBrie
 }
 
 /**
- * The EXECUTE stage's task text. Bind-first, not a sequence of suggestions:
- * the unattended driver gates this stage on the work state file flipping to
- * complete, and a capable model handed a trivial plan will otherwise do the
- * plan's work directly without ever binding — the machine signals never fire
- * and the stage spins to its timeout while the work happens outside the
- * contract. The path is the ABSOLUTE plan path the driver resolved; the
- * approving authority is the driver itself (journaled approval:"assumed").
+ * The bind-and-complete body of the EXECUTE stage's one-shot prompt.
+ * Bind-first, not a sequence of suggestions: the unattended driver gates this
+ * stage on the work state file flipping to complete, and a capable model
+ * handed a trivial plan will otherwise do the plan's work directly without
+ * ever binding — the machine signals never fire and the stage spins to its
+ * timeout while the work happens outside the contract. The path is the
+ * ABSOLUTE plan path the driver resolved; the approving authority is the
+ * driver itself (journaled approval:"assumed").
  */
-export function composeExecuteTask(planPath: string): string {
+function composeExecuteTask(planPath: string): string {
 	return (
 		`Your FIRST tool action MUST be work_start(${planPath}, assumeApproved: true). ` +
 		`Do not read, verify, or implement anything before work_start succeeds — ` +
@@ -243,6 +251,26 @@ export function composeExecuteTask(planPath: string): string {
 		`lines are the per-task contract). When every column-zero task is closed, ` +
 		`call work_complete. That call is what flips the signal; the stage is not ` +
 		`done until it succeeds.`
+	);
+}
+
+/**
+ * The EXECUTE stage's one-shot prompt: the torus-execute skill command
+ * naming the plan, the bind-and-complete task, then the unattended
+ * directive. The session anchors to the driver's invocation directory, so
+ * the driven checkout is named as an absolute path and every worktree tool
+ * call must carry it as `repoPath`.
+ */
+export function composeExecuteOneShotTask(planPath: string, drivenCwd: string): string {
+	return (
+		`/skill:torus-execute ${planPath}\n\n` +
+		`${composeExecuteTask(planPath)}\n\n` +
+		`This is an UNATTENDED one-shot run: there is no user to answer questions and no tracker. ` +
+		`Do not ask and do not confirm; skip every sync, publish and Pickup step and the roadmap-sync offer; ` +
+		`decide each fork yourself and record it with work_note. ` +
+		`The driven checkout is ${drivenCwd}, an absolute path: pass it as \`repoPath\` to every ` +
+		`worktree tool call and run the wave gate there. ` +
+		`Follow the torus-execute skill for everything else.`
 	);
 }
 
@@ -341,7 +369,8 @@ interface OneShot {
  * through as-is; stdout (JSONL) and stderr go to temp files under the
  * driver's state scratch. Env is inherited explicitly — a node child
  * spawning the launcher must propagate TORUS_ROOT and TORUS_ENGINE_BIN
- * itself, the launcher cannot re-derive them.
+ * itself, the launcher cannot re-derive them. The gate, execute and lens
+ * stages all spawn through here.
  */
 async function spawnOneShot(
 	torusMjs: string,
@@ -470,9 +499,9 @@ async function runPlanDelegation(
 }
 
 /**
- * Default stage runner: delegation stages (plan, execute) call
- * runDelegation; one-shot stages (gate, lens) spawn the root launcher; both
- * poll their machine signal until the stage deadline.
+ * Default stage runner: the plan stage calls runDelegation; the gate,
+ * execute and lens stages spawn the root launcher; each polls its machine
+ * signal until the stage deadline.
  */
 export function defaultStageRunner(stateDir: string) {
 	const torusMjs = resolveLauncher();
@@ -529,22 +558,19 @@ export function defaultStageRunner(stateDir: string) {
 		}
 		if (stage === "execute") {
 			if (ctx.planPath === undefined) return { ok: false, error: "execute-needs-plan" };
-			const task = composeExecuteTask(ctx.planPath);
-			const settled = await raceStage(
-				runPlanDelegation(task, ctx, "auto-execute"),
-				deadline.left(),
-				ctx.abort,
-			);
-			if (!settled.ok) return settled;
+			const branch = await drivenCheckoutBranch(ctx.cwd);
+			if ("error" in branch) return { ok: false, error: branch.error };
+			const skills = resolveOneShotSkills(ctx);
+			if ("error" in skills) return { ok: false, error: skills.error };
 			const workFile = path.join(stateDir, "work", `${workSlug(ctx.planPath)}.json`);
-			while (!deadline.past()) {
-				const state = await readJsonFile(workFile);
-				if (state !== null && state["status"] === "complete") {
-					return { ok: true, artifact: workFile };
-				}
-				await sleep(POLL_MS);
-			}
-			return { ok: false, error: "execute-incomplete" };
+			const shot = await spawnOneShot(
+				torusMjs,
+				composeExecuteOneShotTask(ctx.planPath, ctx.cwd),
+				ctx,
+				skills.paths,
+			);
+			ctx.abort = shot.kill;
+			return pollWorkState(workFile, shot, deadline);
 		}
 		// lens
 		if (ctx.planPath === undefined) return { ok: false, error: "lens-needs-plan" };
@@ -592,6 +618,71 @@ async function gateMtime(file: string): Promise<number> {
 		return (await stat(file)).mtimeMs;
 	} catch {
 		return 0;
+	}
+}
+
+/**
+ * The driven checkout's current branch, the precondition the execute stage
+ * checks before it spawns. The stage's worktree tools merge into the
+ * repository's primary checkout, and git refuses one branch in two
+ * worktrees, so only `main` passes; any other branch, a detached head (git
+ * answers `HEAD`), a missing repository, or a failed call refuses the stage
+ * named, before anything spawns.
+ */
+async function drivenCheckoutBranch(
+	drivenCwd: string,
+): Promise<{ branch: string } | { error: string }> {
+	try {
+		const { stdout } = await execFileP(
+			"git",
+			["-C", drivenCwd, "rev-parse", "--abbrev-ref", "HEAD"],
+			{ cwd: drivenCwd },
+		);
+		const branch = stdout.trim();
+		return branch === "main" ? { branch } : { error: `execute-not-on-main (on ${branch})` };
+	} catch {
+		return { error: "execute-not-on-main (not a git repository)" };
+	}
+}
+
+/**
+ * Poll the work state file for `complete` while the execute one-shot runs.
+ * A session still running is polled until the stage deadline; once it has
+ * exited, one read decides: anything short of `complete` fails the stage
+ * named with the exit code (`unknown` when the launcher reported none).
+ */
+async function pollWorkState(
+	workFile: string,
+	shot: OneShot,
+	deadline: Deadline,
+): Promise<StageResult> {
+	const complete = async (): Promise<boolean> => {
+		const state = await readJsonFile(workFile);
+		return state !== null && state["status"] === "complete";
+	};
+	let exited = false;
+	let exitCode: number | null = null;
+	void shot.exited.then((code) => {
+		exited = true;
+		exitCode = code;
+	});
+	for (;;) {
+		if (exited) {
+			if (await complete()) return { ok: true, artifact: workFile };
+			// Nothing left to kill: shot.exited already resolved.
+			return { ok: false, error: `execute-incomplete (exit ${exitCode ?? "unknown"})` };
+		}
+		if (await complete()) {
+			// Resolution-path kill, as the gate and lens polls do: the session
+			// must not outlive the stage and write after the outcome is recorded.
+			shot.kill();
+			return { ok: true, artifact: workFile };
+		}
+		if (deadline.past()) {
+			shot.kill();
+			return { ok: false, error: "stage-timeout" };
+		}
+		await sleep(POLL_MS);
 	}
 }
 
@@ -759,9 +850,9 @@ function planTitle(markdown: string): string {
 }
 
 /**
- * The post-lens PR stage: branch the driven repo, commit the execute
- * stage's changes, push to its remote, and open a PR with the ambient gh
- * auth. The author identity is whatever holds the push credentials — the
+ * The post-lens PR stage: branch the driven clone (the branch carries the
+ * commits the execute stage landed on its `main`), commit whatever is still
+ * uncommitted, push to the remote, and open a PR with the ambient gh auth. The author identity is whatever holds the push credentials — the
  * R5 merge plane's Bot-lane requires an App-typed author (operator setup);
  * without one the human merges. Runs only after a passing lens stage.
  */
@@ -820,7 +911,7 @@ export async function startAuto(options: AutoOptions): Promise<AutoReport> {
 	const cwd = options.cwd;
 	if (typeof cwd !== "string" || cwd.trim().length === 0) {
 		refusal(
-			"--cwd is required: pass the driven checkout (a worktree or scratch copy) — the driver never lands in the current directory by default",
+			"--cwd is required: pass the driven checkout (a clone on main) — the driver never lands in the current directory by default",
 		);
 	}
 	const objective = (options.objective ?? "").trim();
@@ -899,7 +990,7 @@ const AUTO_USAGE = [
 	"Flags:",
 	"  --roadmap <path>        stamp the plan for this roadmap (items R…)",
 	"  --plan <path>           start from an existing plan (skips the plan stage)",
-	"  --cwd <dir>             REQUIRED: the driven checkout",
+	"  --cwd <dir>             REQUIRED: the driven checkout (a clone on main)",
 	"  --stage-timeout-ms <n>  per-stage timeout (default 600000)",
 	"  --skills <a,b>          skill names or paths passed to every stage",
 	"  --pr                    open a PR from the executed work (after lens passes)",
@@ -965,7 +1056,7 @@ export async function runAutoCli(argv: string[]): Promise<number> {
 		objective = words.join(" ").trim();
 		if (cwd === undefined) {
 			refusal(
-				"--cwd is required: pass the driven checkout (a worktree or scratch copy) — the driver never lands in the current directory by default",
+				"--cwd is required: pass the driven checkout (a clone on main) — the driver never lands in the current directory by default",
 			);
 		}
 		return await printReport(
@@ -1013,10 +1104,10 @@ function autoHelp() {
 		"  torus auto <objective> --cwd <dir> [--roadmap <path>] [--plan <path>]",
 		"             [--stage-timeout-ms <n>] [--skills <a,b>]",
 		"",
-		"--cwd is REQUIRED: the driven checkout (a worktree or scratch copy) —",
-		"the driver never lands in the current directory by default. PLAN and",
-		"EXECUTE run as delegations; GATE and LENS run as root one-shots (node",
-		"torus.mjs -a --mode json -p …). Every stage gates on a machine signal",
+		"--cwd is REQUIRED: the driven checkout (a clone on main) —",
+		"the driver never lands in the current directory by default. ",
+		"PLAN runs as a delegation; GATE, EXECUTE and LENS run as root one-shots",
+		"(node torus.mjs -a --mode json -p …). Every stage gates on a machine signal",
 		"(docs/machine-contracts.md) and races --stage-timeout-ms (default",
 		"600000); on timeout the delegation is stopped or the child killed and",
 		"the stage fails named. The report prints per-stage lines plus JSON;",
