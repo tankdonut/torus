@@ -107,7 +107,7 @@ const EXEMPT_MENTIONS = [
 	'124 team mentions task as "task"',
 	'132 wake marker mentions task as "task"',
 	'142 plan stem mentions extension as "extension"',
-	'244 retro mentions land as "lands"',
+	'252 retro mentions land as "lands"',
 ];
 
 test("GLOSSARY.md keeps the entry shape, and the checker catches a broken entry", () => {

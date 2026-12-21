@@ -26,7 +26,7 @@ import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { displayPath, projectStateDir, readJson, torusHome, writeJson } from "../fsutil.ts";
 import { TORUS_MARKER } from "../markers.ts";
-import { lintPlan, parsePlan } from "../plangrammar.ts";
+import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { currentSessionId } from "../registry.ts";
 
@@ -115,9 +115,15 @@ export interface LedgerEntry {
 export interface ParsedTask {
 	/** 1-based line number of the checkbox row. */
 	line: number;
+	/** The row's `N.` or `F<n>.` prefix without the dot; "" when the row has none. */
+	id: string;
 	checked: boolean;
 	/** Closed with a recorded gap (`- [~]`): counts as done for the gate, never picked as next. */
 	blocked: boolean;
+	/** The owning `### Wave N` heading's N; null in the final verification wave and outside every wave heading. */
+	wave: number | null;
+	/** The task ids the row's `Blocked by:` line names; a row without the line names nothing. */
+	blockers: string[];
 	title: string;
 }
 
@@ -135,13 +141,68 @@ const APPROVAL_RE = /^Approval: (.+)$/;
 export function parsePlanTasks(markdown: string): { tasks: ParsedTask[]; done: number } {
 	const tasks: ParsedTask[] = parsePlan(markdown).tasks.map((task) => ({
 		line: task.line,
+		id: task.id,
 		checked: task.state === "done",
 		// `~` closes a task with a recorded gap: it satisfies the gate and the
 		// progress totals, but it is never the next task.
 		blocked: task.state === "gap",
+		wave: task.wave,
+		blockers: taskBlockers(task),
 		title: task.id === "" ? task.title : `${task.id}. ${task.title}`,
 	}));
 	return { tasks, done: tasks.filter((t) => t.checked || t.blocked).length };
+}
+
+/** Open: neither checked nor closed with a gap. Only an open task can be worked or block. */
+function isOpen(t: ParsedTask): boolean {
+	return !t.checked && !t.blocked;
+}
+
+/** Waves rank by number; the final verification wave and rows outside every wave heading rank behind them all. */
+function waveRank(t: ParsedTask): number {
+	return t.wave ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The plan's frontier: the open tasks that can run now, in file order. A task
+ * is on it when it is open, sits in the earliest wave that still has an open
+ * task, and every id on its `Blocked by:` line names a closed task. Ids match
+ * as exact strings and a repeated id resolves to its first row, as the lint
+ * resolves them; an id naming no task never blocks.
+ */
+export function frontierTasks(tasks: ParsedTask[]): ParsedTask[] {
+	const open = tasks.filter(isOpen);
+	if (open.length === 0) return [];
+	const earliest = Math.min(...open.map(waveRank));
+	const closedById = new Map<string, boolean>();
+	for (const t of tasks) {
+		if (t.id !== "" && !closedById.has(t.id)) closedById.set(t.id, !isOpen(t));
+	}
+	// A closed blocker (true) or an unknown id (undefined) never holds a task back; an open one (false) does.
+	return open.filter(
+		(t) => waveRank(t) === earliest && t.blockers.every((id) => closedById.get(id) !== false),
+	);
+}
+
+/** `Frontier:` lines name at most nine tasks; a tenth line counts the rest. */
+const FRONTIER_TASK_LINES = 9;
+
+/**
+ * `Next:` naming the first frontier task, then a `Frontier:` line per further
+ * task of a numbered wave, titles sliced to `titleWidth` (`Infinity` leaves
+ * them whole). Rows of the final verification wave get the one `Next:` line
+ * at most: they run in order, never as a choice.
+ */
+function frontierLines(frontier: ParsedTask[], titleWidth: number): string[] {
+	const [first, ...rest] = frontier;
+	if (first === undefined) return [];
+	const further = rest.filter((t) => t.wave !== null);
+	const shown = further
+		.slice(0, FRONTIER_TASK_LINES)
+		.map((t) => `Frontier: L${t.line} ${t.title.slice(0, titleWidth)}`);
+	const unshown = further.length - shown.length;
+	if (unshown > 0) shown.push(`Frontier: …and ${unshown} more`);
+	return [`Next: L${first.line} ${first.title.slice(0, titleWidth)}`, ...shown];
 }
 
 /**
@@ -519,7 +580,9 @@ export function ledgerAppendError(slug: string): string | null {
  * The per-turn active-work block. The plan and ledger tail are re-read from
  * disk every turn — that is what makes execution survive compaction and
  * session restarts; only the session→work binding is cached (see
- * activeWorkCache), and any mutation clears it.
+ * activeWorkCache), and any mutation clears it. `Next:` and `Frontier:` name
+ * the plan's frontier (frontierTasks); when open tasks all wait on open
+ * blockers, a `Blocked:` line stands in for them.
  */
 export function workContextBlock(sessionId: string | null): string {
 	const state = activeWorkFor(sessionId);
@@ -532,7 +595,8 @@ export function workContextBlock(sessionId: string | null): string {
 	}
 	const { tasks, done } = parsePlanTasks(markdown);
 	const gaps = tasks.filter((t) => t.blocked).length;
-	const next = tasks.find((t) => !t.checked && !t.blocked);
+	const frontier = frontierTasks(tasks);
+	const open = tasks.filter(isOpen).length;
 	const tail = readLedger(state.slug, 2);
 	const tailLines =
 		tail.length > 0
@@ -543,12 +607,17 @@ export function workContextBlock(sessionId: string | null): string {
 		gaps > 0
 			? `${done}/${tasks.length} tasks checked (${gaps} closed with gaps, ${elapsed})`
 			: `${done}/${tasks.length} tasks checked (${elapsed})`;
-	const nextLine = next
-		? `Next: L${next.line} ${next.title.slice(0, 100)}`
-		: "All tasks checked — run the plan's final verification wave, then work_complete";
+	const pick =
+		frontier.length > 0
+			? frontierLines(frontier, 100)
+			: [
+					open > 0
+						? `Blocked: ${open} open task(s) wait on open blockers; check the plan's Blocked by lines`
+						: "All tasks checked — run the plan's final verification wave, then work_complete",
+				];
 	return `[torus work — active plan execution; the plan file is the contract, resume from it and the ledger, never from memory]
 Plan: ${displayPath(state.planPath)} — ${progress}
-${nextLine}${tailLines}
+${pick.join("\n")}${tailLines}
 Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`;
 }
 
@@ -602,7 +671,7 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_start",
 				label: "Work Start",
 				description:
-					'Bind a torus-plan plan file to this session as active work. Approval gate: refuses unless the plan carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the plan\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the next task, and injects an active-work context block into every turn until work_complete. Rebinding an existing plan resumes it (elapsed time spans runs). Use with the torus-execute skill. Parent sessions only — delegated children never rebind work.',
+					'Bind a torus-plan plan file to this session as active work. Approval gate: refuses unless the plan carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the plan\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the plan\'s frontier (the next task, then the further tasks that can run now), and injects a work block into every turn until work_complete. Rebinding an existing plan resumes it (elapsed time spans runs). Use with the torus-execute skill. Parent sessions only — delegated children never rebind work.',
 				parameters: Type.Object({
 					plan: Type.String({
 						description:
@@ -696,13 +765,13 @@ export function registerWork(pi: ExtensionAPI): void {
 						text: prior ? "work rebound to a new session (resume)" : "work started",
 						approval,
 					});
-					const next = tasks.find((t) => !t.checked && !t.blocked);
+					const frontier = frontierTasks(tasks);
 					const body = [
 						`${prior ? "Resumed" : "Started"}: ${displayPath(resolved.planPath)}`,
 						`Progress: ${done}/${tasks.length} tasks checked (${formatElapsed(now - state.startedAt)} elapsed)`,
-						next
-							? `Next: L${next.line} ${next.title}`
-							: "All tasks checked — run the final verification wave, then work_complete",
+						...(frontier.length > 0
+							? frontierLines(frontier, Infinity)
+							: ["All tasks checked — run the final verification wave, then work_complete"]),
 					].join("\n");
 					return { content: [{ type: "text", text: body }], details: { slug: resolved.slug } };
 				},

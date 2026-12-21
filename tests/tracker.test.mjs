@@ -1205,7 +1205,7 @@ const FORGED_TASK = parsePlan(
 	].join("\n"),
 ).waves[0].tasks[0];
 
-test("core: ticketBody leaves the Gap and Blocked by detail keys out, so a plan row cannot forge a fact line", () => {
+test("core: ticketBody leaves the Gap key out, and a plan row's Blocked by becomes the ticket's edges and never a body line", () => {
 	assert.deepEqual(Object.keys(FORGED_TASK.detail), ["Change", "Blocked by", "QA", "Gap"]);
 	const body = ticketBody(FORGED_TASK, STEM);
 	assert.equal(body.includes("\nGap:"), false);

@@ -14,6 +14,13 @@
  * from the Acceptance-detail check — the grammar gives them their own
  * detail lines (review delegation, QA capture, ideal-state fidelity), so
  * the Acceptance requirement scopes to wave tasks.
+ *
+ * A task row's `Blocked by: <id>, <id>` detail line names the task rows it
+ * waits on (`taskBlockers` reads the ids); the lowercase `blocked by:` of a
+ * gap row is its recorded reason, a different key. Two lint checks ride on
+ * the ids of every task row, F-task rows included: a repeated id is a
+ * violation at each later row carrying it, and a Blocked by line must name
+ * rows that exist and sit before its own.
  */
 
 export interface PlanLintViolation {
@@ -77,6 +84,9 @@ const H1_HEADING_RE = /^# /;
 
 /** `## Stopping condition`: the section key, so trailing whitespace on the heading never matters. */
 const STOPPING_CONDITION_SECTION = "Stopping condition";
+
+/** The detail key of a task row's `Blocked by: 1, 3` line, naming the task rows it waits on; the lowercase `blocked by` is a gap row's reason, another key. */
+const BLOCKED_BY_KEY = "Blocked by";
 
 /** Indented `Key: value` detail line of a task's block. */
 const DETAIL_RE = /^\s+([^:]+):\s*(.*)$/;
@@ -151,8 +161,10 @@ export function parsePlan(markdown: string): ParsedPlan {
 /**
  * Lint a plan's markdown against the plan grammar: wave headings, task
  * rows with Acceptance: detail lines, a final verification wave with
- * F-task rows, and a Stopping condition section. Violations are 1-indexed
- * by source line (0 for file-level absence), sorted by line, deduplicated.
+ * F-task rows, a Stopping condition section, task ids carried by one row
+ * each, and `Blocked by` lines naming rows that exist and sit before their
+ * own. Violations are 1-indexed by source line (0 for file-level absence),
+ * sorted by line, deduplicated.
  */
 export function lintPlan(markdown: string): PlanLintViolation[] {
 	const violations: PlanLintViolation[] = [];
@@ -166,6 +178,38 @@ export function lintPlan(markdown: string): PlanLintViolation[] {
 		if (isFTask(task)) continue;
 		if (task.detail["Acceptance"] === undefined) {
 			add(task.line, "task row has no Acceptance: detail line");
+		}
+	}
+
+	// Ids are matched as exact strings, and a Blocked by id resolves to the
+	// first row carrying it; the later rows carrying it are the repeats
+	// reported here. Every task row is checked, F rows included.
+	const firstLineById = new Map<string, number>();
+	for (const task of plan.tasks) {
+		if (task.id === "") continue;
+		if (firstLineById.has(task.id)) add(task.line, `task id appears more than once: ${task.id}`);
+		else firstLineById.set(task.id, task.line);
+	}
+
+	for (const task of plan.tasks) {
+		const blockers = taskBlockers(task);
+		// The lowercase key is a gap row's recorded reason; on any other row it
+		// silently drops the order the author meant to add.
+		if (task.detail["blocked by"] !== undefined && task.state !== "gap") {
+			add(
+				task.line,
+				"blocked by is the reason of a row closed with a gap; a task's order uses Blocked by",
+			);
+		}
+		if (task.detail[BLOCKED_BY_KEY] !== undefined && blockers.length === 0) {
+			add(task.line, "Blocked by is empty");
+		}
+		for (const id of blockers) {
+			const line = firstLineById.get(id);
+			if (line === undefined) add(task.line, `Blocked by names no task row: ${id}`);
+			else if (line >= task.line) {
+				add(task.line, `Blocked by names a task row at or after its own: ${id}`);
+			}
 		}
 	}
 
@@ -326,6 +370,18 @@ function parseTitle(lines: string[]): string {
 /** F-task rows (`F<n>. <title>`) carry their own detail lines, so no Acceptance: line is required of them; the tracker never publishes them. */
 export function isFTask(task: PlanTask): boolean {
 	return F_TASK_RE.test(task.id === "" ? task.title : `${task.id}. ${task.title}`);
+}
+
+/**
+ * The ids a task row's `Blocked by: 1, 3` line names, in written order: the
+ * value split on commas, each item trimmed, empty items dropped. A row
+ * without the line names nothing.
+ */
+export function taskBlockers(task: PlanTask): string[] {
+	return (task.detail[BLOCKED_BY_KEY] ?? "")
+		.split(",")
+		.map((item) => item.trim())
+		.filter((item) => item !== "");
 }
 
 function dedupeByLine(violations: PlanLintViolation[]): PlanLintViolation[] {

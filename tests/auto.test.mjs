@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +41,7 @@ process.env.TORUS_ENGINE_BIN = ARGS_ENGINE;
 process.env.TORUS_ARGS_DIR = ARGS_DIR;
 
 const {
-	composeExecuteTask,
+	composeExecuteOneShotTask,
 	composeGateTask,
 	composePlanTask,
 	defaultStageRunner,
@@ -66,6 +68,24 @@ function fixtureDir(name) {
 }
 
 const PLAN_FILE = "/plans/2026-01-01-fake-plan.md";
+
+/** A driven checkout the execute stage accepts: a repository on `main` with one commit. */
+function gitRepoOnMain(dir) {
+	execFileSync("git", ["init", "-q", "-b", "main", dir]);
+	writeFileSync(path.join(dir, "file.txt"), "one\n");
+	execFileSync("git", ["-C", dir, "add", "-A"]);
+	execFileSync("git", [
+		"-C",
+		dir,
+		"-c",
+		"user.email=t@x",
+		"-c",
+		"user.name=t",
+		"commit",
+		"-qm",
+		"init",
+	]);
+}
 
 /** Injected runner recording stage order; later tests override per-stage results. */
 function fakeRunner(results = {}, record = []) {
@@ -464,19 +484,38 @@ test("the gate prompt carries the no-questions directive and the absolute gate-r
 	assert.doesNotMatch(prompt, /\$TORUS_STATE_DIR/);
 });
 
-// Contract: the execute task is bind-FIRST — the unattended driver gates the
-// stage on the work state file flipping to complete, so the child's first
-// action must be work_start (a model that does the plan's work without
-// binding starves the poll and the stage times out), and work_complete is
-// what flips the signal. The task names the ABSOLUTE plan path.
-test("the execute task leads with the bind-first directive and requires work_complete", () => {
+// Contract: the execute one-shot prompt loads the torus-execute skill (the
+// `/skill:` line comes first, so the launcher expands it), then carries the
+// bind-first task verbatim (the unattended driver gates the stage on the work
+// state file flipping to complete, so the session's first action must be
+// work_start, and work_complete is what flips the signal), then the
+// unattended paragraph naming the driven checkout's absolute path.
+test("the execute one-shot prompt leads with the skill line, carries the bind-first directive, and names the driven checkout", () => {
 	const planPath = path.join(projectStateDir(), "plans", "2026-01-01-execute-plan.md");
-	const task = composeExecuteTask(planPath);
-	assert.match(task, /Your FIRST tool action MUST be work_start\(/);
-	assert.ok(task.includes(planPath), `task must carry the absolute plan path: ${task}`);
-	assert.match(task, /Do not read, verify, or implement anything before work_start succeeds/);
-	assert.match(task, /call work_complete/);
-	assert.match(task, /the stage is not done until it succeeds/);
+	const drivenCwd = path.join(tmpdir(), "driven-clone");
+	const prompt = composeExecuteOneShotTask(planPath, drivenCwd);
+	assert.ok(
+		prompt.startsWith(`/skill:torus-execute ${planPath}\n\n`),
+		`skill line first: ${prompt}`,
+	);
+	assert.match(prompt, /\n\nYour FIRST tool action MUST be work_start\(/);
+	assert.ok(prompt.includes(planPath), `prompt must carry the absolute plan path: ${prompt}`);
+	assert.match(prompt, /Do not read, verify, or implement anything before work_start succeeds/);
+	assert.match(prompt, /call work_complete/);
+	assert.match(prompt, /the stage is not done until it succeeds\.\n\n/);
+	const unattended = prompt.slice(prompt.lastIndexOf("\n\n") + 2);
+	assert.ok(
+		unattended.startsWith(
+			"This is an UNATTENDED one-shot run: there is no user to answer questions",
+		),
+		`unattended paragraph last: ${unattended}`,
+	);
+	assert.ok(
+		unattended.includes(`The driven checkout is ${drivenCwd}, an absolute path`),
+		unattended,
+	);
+	assert.match(unattended, /pass it as `repoPath` to every worktree tool call/);
+	assert.match(unattended, /run the wave gate there/);
 });
 
 // Integration leg: one real delegation end-to-end through runDelegation with
@@ -835,15 +874,16 @@ test("torus auto --help prints usage without touching the engine", () => {
 	assert.match(run.stdout, /--cwd is REQUIRED/);
 });
 
-// Contract: the gate and lens one-shot children spawn in the driver's
+// Contract: the gate, execute and lens one-shot children spawn in the driver's
 // invocation directory — a session's project anchor is its cwd, so the
 // children must anchor to the project their coordination artifacts live
 // in (spawned in the driven cwd instead, the foreign-state-key guard
-// blocks the gate report and it lands where the driver never polls).
-// The stub records its cwd on every spawn; both stages must record the
+// blocks the signal file and it lands where the driver never polls).
+// The stub records its cwd on every spawn; every stage must record the
 // test process's cwd, never the fixture.
-test("gate and lens one-shots spawn in the driver's invocation directory, not the driven cwd", async () => {
+test("gate, execute and lens one-shots spawn in the driver's invocation directory, not the driven cwd", async () => {
 	const fixture = fixtureDir("one-shot-anchor");
+	gitRepoOnMain(fixture);
 	const stateDir = projectStateDir();
 	const plansDir = path.join(stateDir, "plans");
 	const planPath = path.join(plansDir, "2026-01-01-anchor-plan.md");
@@ -855,13 +895,18 @@ import path from "node:path";
 const dir = path.join(process.env.TORUS_STATE_DIR, "cwd-records");
 mkdirSync(dir, { recursive: true });
 appendFileSync(path.join(dir, "cwd.txt"), process.cwd() + "\\n");
+appendFileSync(path.join(dir, "argv.txt"), JSON.stringify(process.argv.slice(2)) + "\\n");
 const prompt = process.argv[process.argv.length - 1];
+const planPath = prompt.split(/\\s+/)[1];
+const stem = path.basename(planPath, ".md");
 if (prompt.includes("torus-plan-review")) {
-	const planPath = prompt.split(/\\s+/)[1];
-	const stem = path.basename(planPath, ".md");
 	const gateDir = path.join(process.env.TORUS_STATE_DIR, "plans", "gates");
 	mkdirSync(gateDir, { recursive: true });
 	writeFileSync(path.join(gateDir, stem + ".gate.md"), "GATE PASS\\n");
+} else if (prompt.startsWith("/skill:torus-execute ")) {
+	const workDir = path.join(process.env.TORUS_STATE_DIR, "work");
+	mkdirSync(workDir, { recursive: true });
+	writeFileSync(path.join(workDir, stem + ".json"), JSON.stringify({ status: "complete" }));
 } else {
 	console.log("VERDICT: OKAY");
 }
@@ -883,19 +928,210 @@ if (prompt.includes("torus-plan-review")) {
 		};
 		const gate = await runner("gate", ctx);
 		assert.equal(gate.ok, true, JSON.stringify(gate));
+		const execute = await runner("execute", ctx);
+		assert.equal(execute.ok, true, JSON.stringify(execute));
+		assert.equal(execute.artifact, path.join(stateDir, "work", "2026-01-01-anchor-plan.json"));
 		const lens = await runner("lens", ctx);
 		assert.equal(lens.ok, true, JSON.stringify(lens));
 		const recorded = readFileSync(path.join(stateDir, "cwd-records", "cwd.txt"), "utf8")
 			.trim()
 			.split("\n");
-		assert.equal(recorded.length, 2, "both one-shot spawns must record their cwd");
+		assert.equal(recorded.length, 3, "every one-shot spawn must record its cwd");
 		for (const cwd of recorded) {
 			assert.equal(cwd, process.cwd(), "the one-shot must anchor to the invocation directory");
 			assert.notEqual(cwd, fixture, "the one-shot must not anchor to the driven cwd");
 		}
+		const argv = readFileSync(path.join(stateDir, "cwd-records", "argv.txt"), "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		const executeArgv = argv.find((a) => a.at(-1)?.startsWith("/skill:torus-execute "));
+		assert.ok(
+			executeArgv,
+			`the execute spawn must carry the skill prompt: ${JSON.stringify(argv)}`,
+		);
+		assert.deepEqual(executeArgv.slice(0, 4), ["-a", "--mode", "json", "-p"]);
+		assert.equal(executeArgv.length, 5);
+		assert.ok(executeArgv[4].includes(`The driven checkout is ${fixture}, an absolute path`));
 	});
 	rmSync(stubRoot, { recursive: true, force: true });
 	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+});
+
+// Contract: the execute stage spawns only against a driven checkout whose
+// HEAD is `main`: its worktree tools merge into the primary checkout, and
+// git refuses one branch in two worktrees. Another branch, a detached head,
+// or no repository at all fails the stage named before any spawn (the stub
+// launcher writes a marker if it ever runs).
+test("execute fails named execute-not-on-main on another branch, a detached head, or no repository, before any spawn", async () => {
+	const stateDir = projectStateDir();
+	const planPath = path.join(stateDir, "plans", "2026-01-01-branch-plan.md");
+	const body = `
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+mkdirSync(process.env.TORUS_STATE_DIR, { recursive: true });
+writeFileSync(path.join(process.env.TORUS_STATE_DIR, "execute-spawned.txt"), "spawned\\n");
+`;
+	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
+	const cases = [
+		[
+			"another branch",
+			(fixture) => execFileSync("git", ["-C", fixture, "checkout", "-q", "-b", "feature"]),
+			"execute-not-on-main (on feature)",
+		],
+		[
+			"detached head",
+			(fixture) => execFileSync("git", ["-C", fixture, "checkout", "-q", "--detach"]),
+			"execute-not-on-main (on HEAD)",
+		],
+		["no repository", () => {}, "execute-not-on-main (not a git repository)"],
+	];
+	try {
+		await withStubRoot(stubRoot, async () => {
+			process.env.TORUS_STATE_DIR = stateDir;
+			const runner = defaultStageRunner(stateDir);
+			for (const [label, arrange, expectedError] of cases) {
+				const fixture = fixtureDir(`execute-branch-${label.replace(/\s+/g, "-")}`);
+				if (label !== "no repository") gitRepoOnMain(fixture);
+				arrange(fixture);
+				const result = await runner("execute", {
+					objective: "x",
+					cwd: fixture,
+					invocationDir: process.cwd(),
+					stateDir,
+					stageTimeoutMs: 15_000,
+					skills: [],
+					planPath,
+					planStem: "2026-01-01-branch-plan",
+					abort: () => {},
+				});
+				assert.equal(result.ok, false, `${label}: ${JSON.stringify(result)}`);
+				assert.equal(result.error, expectedError, label);
+			}
+			assert.equal(
+				existsSync(path.join(stateDir, "execute-spawned.txt")),
+				false,
+				"nothing may spawn on a refused checkout",
+			);
+		});
+	} finally {
+		rmSync(stubRoot, { recursive: true, force: true });
+		rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+	}
+});
+
+// Contract: an execute one-shot that exits leaves the work state file one
+// read; anything short of "complete" (another status, or no file at all)
+// fails the stage named execute-incomplete, carrying the exit code.
+test("an execute one-shot that exits short of complete fails named execute-incomplete with the exit code", async () => {
+	const cases = [
+		['{ status: "active" }', 3, "execute-incomplete (exit 3)"],
+		["null", 0, "execute-incomplete (exit 0)"],
+	];
+	for (const [workState, exitCode, expectedError] of cases) {
+		const fixture = fixtureDir("execute-incomplete");
+		gitRepoOnMain(fixture);
+		const stateDir = projectStateDir();
+		const planPath = path.join(stateDir, "plans", "2026-01-01-incomplete-plan.md");
+		const body = `
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const workDir = path.join(process.env.TORUS_STATE_DIR, "work");
+mkdirSync(workDir, { recursive: true });
+const state = ${workState};
+if (state) writeFileSync(path.join(workDir, "2026-01-01-incomplete-plan.json"), JSON.stringify(state));
+process.exit(${exitCode});
+`;
+		const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
+		try {
+			await withStubRoot(stubRoot, async () => {
+				process.env.TORUS_STATE_DIR = stateDir;
+				const runner = defaultStageRunner(stateDir);
+				const result = await runner("execute", {
+					objective: "x",
+					cwd: fixture,
+					invocationDir: process.cwd(),
+					stateDir,
+					stageTimeoutMs: 15_000,
+					skills: [],
+					planPath,
+					planStem: "2026-01-01-incomplete-plan",
+					abort: () => {},
+				});
+				assert.equal(result.ok, false, JSON.stringify(result));
+				assert.equal(result.error, expectedError);
+			});
+		} finally {
+			rmSync(stubRoot, { recursive: true, force: true });
+			rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+		}
+	}
+});
+
+test("a complete work state left by an earlier run does not pass the execute stage", async () => {
+	const fixture = fixtureDir("execute-stale-complete");
+	gitRepoOnMain(fixture);
+	const stateDir = projectStateDir();
+	const stem = "2026-01-01-stale-plan";
+	const planPath = path.join(stateDir, "plans", `${stem}.md`);
+	const workDir = path.join(stateDir, "work");
+	mkdirSync(workDir, { recursive: true });
+	const workFile = path.join(workDir, `${stem}.json`);
+	writeFileSync(workFile, JSON.stringify({ status: "complete" }));
+	const old = new Date(Date.now() - 60_000);
+	utimesSync(workFile, old, old);
+	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), "process.exit(0);");
+	try {
+		await withStubRoot(stubRoot, async () => {
+			process.env.TORUS_STATE_DIR = stateDir;
+			const runner = defaultStageRunner(stateDir);
+			const result = await runner("execute", {
+				objective: "x",
+				cwd: fixture,
+				invocationDir: process.cwd(),
+				stateDir,
+				stageTimeoutMs: 15_000,
+				skills: [],
+				planPath,
+				planStem: stem,
+				abort: () => {},
+			});
+			assert.equal(result.ok, false, JSON.stringify(result));
+			assert.equal(result.error, "execute-incomplete (exit 0)");
+		});
+	} finally {
+		rmSync(stubRoot, { recursive: true, force: true });
+		rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+	}
+});
+
+// Contract: both copies of the help text (the module's autoHelp and the
+// launcher's, printed before the module loads) name execute among the root
+// one-shots.
+test("the help text in both copies names execute among the root one-shots", async () => {
+	const sentence = "PLAN runs as a delegation; GATE, EXECUTE and LENS run as root one-shots";
+	const chunks = [];
+	const origWrite = process.stdout.write;
+	try {
+		process.stdout.write = (chunk) => {
+			chunks.push(String(chunk));
+			return true;
+		};
+		const code = await runAutoCli(["--help"]);
+		assert.equal(code, 0);
+	} finally {
+		process.stdout.write = origWrite;
+	}
+	assert.ok(chunks.join("").includes(sentence), `module help: ${chunks.join("")}`);
+	const launcher = readFileSync(path.join(REPO_ROOT, "runtime", "bin", "torus.mjs"), "utf8");
+	assert.ok(launcher.includes(sentence), "launcher help copy");
+	const run = spawnSync(
+		process.execPath,
+		[path.join(REPO_ROOT, "runtime", "bin", "torus.mjs"), "auto", "--help"],
+		{ encoding: "utf8", env: { ...process.env, TORUS_ROOT: REPO_ROOT } },
+	);
+	assert.equal(run.status, 0, run.stderr);
+	assert.ok(run.stdout.includes(sentence), `launcher help output: ${run.stdout}`);
 });
 
 // --- the PR stage: branch, push to a local bare remote, gh argv assert ---
@@ -1077,8 +1313,8 @@ test("the PR stage fails named when the driven repo has no origin remote", async
 });
 
 // End-to-end CLI leg: the real chain through runAutoCli with the default
-// stage runner — the gate/lens one-shots against a stub launcher, the
-// execute delegation against an engine stub that flips the work state file,
+// stage runner — the gate, execute and lens one-shots against a stub
+// launcher that writes the gate report and flips the work state file,
 // the PR stage against a bare remote and a gh stub. Proves the --pr and
 // --pr-title parse (the flags' only CLI route) populate pr AND that the PR
 // stage consumes the parsed title.
@@ -1086,22 +1322,8 @@ test("runAutoCli parses --pr/--pr-title and the PR stage consumes the parsed tit
 	const S = mkdtempSync(path.join(tmpdir(), "auto-cli-pr-"));
 	const fixture = path.join(S, "repo");
 	const bare = path.join(S, "origin.git");
-	mkdirSync(fixture, { recursive: true });
 	execFileSync("git", ["init", "-q", "--bare", bare]);
-	execFileSync("git", ["init", "-q", fixture]);
-	writeFileSync(path.join(fixture, "fixture.txt"), "one\ntwo\n");
-	execFileSync("git", ["-C", fixture, "add", "-A"]);
-	execFileSync("git", [
-		"-C",
-		fixture,
-		"-c",
-		"user.email=t@x",
-		"-c",
-		"user.name=t",
-		"commit",
-		"-qm",
-		"init",
-	]);
+	gitRepoOnMain(fixture);
 	execFileSync("git", ["-C", fixture, "remote", "add", "origin", bare]);
 
 	const ghDir = path.join(S, "ghbin");
@@ -1119,7 +1341,8 @@ test("runAutoCli parses --pr/--pr-title and the PR stage consumes the parsed tit
 	const planPath = path.join(plansDir, "2026-01-01-cli-pr-plan.md");
 	writeFileSync(planPath, "# Plan\n\ndone.\n", "utf8");
 
-	// Gate writes its report; lens lands the stdout VERDICT fallback.
+	// Gate writes its report; execute writes the work state file; lens lands
+	// the stdout VERDICT fallback. Every stage runs through the stub launcher.
 	const body = `
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -1130,42 +1353,20 @@ if (prompt.includes("torus-plan-review")) {
 	const gateDir = path.join(process.env.TORUS_STATE_DIR, "plans", "gates");
 	mkdirSync(gateDir, { recursive: true });
 	writeFileSync(path.join(gateDir, stem + ".gate.md"), "GATE PASS\\n");
+} else if (prompt.startsWith("/skill:torus-execute ")) {
+	const workDir = path.join(process.env.TORUS_STATE_DIR, "work");
+	mkdirSync(workDir, { recursive: true });
+	writeFileSync(path.join(workDir, stem + ".json"), JSON.stringify({ status: "complete" }));
 } else {
 	console.log("VERDICT: OKAY");
 }
 `;
 	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
 
-	// The execute delegation spawns the engine directly (TORUS_ENGINE_BIN,
-	// not the launcher), so this variant also flips the work state file the
-	// execute stage polls for its machine signal.
-	const executeEngine = path.join(S, "execute-engine.mjs");
-	writeFileSync(
-		executeEngine,
-		`#!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
-const task = process.argv.slice(2).join(" ");
-const m = task.match(/work_start\\(([^,\\s)]+)/);
-if (m) {
-	const slug =
-		path.basename(m[1], ".md").replace(/[^a-zA-Z0-9._-]/g, "-").replace(/-+/g, "-").slice(0, 120) || "plan";
-	const workDir = path.join(process.env.TORUS_STATE_DIR, "work");
-	mkdirSync(workDir, { recursive: true });
-	writeFileSync(path.join(workDir, slug + ".json"), JSON.stringify({ status: "complete" }));
-}
-console.log('{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"usage":{"input":10,"output":20}}}');
-`,
-		"utf8",
-	);
-	chmodSync(executeEngine, 0o755);
-
-	const prevEngine = process.env.TORUS_ENGINE_BIN;
 	const originalPath = process.env.PATH;
 	const chunks = [];
 	const origWrite = process.stdout.write;
 	try {
-		process.env.TORUS_ENGINE_BIN = executeEngine;
 		process.env.PATH = [ghDir, originalPath].join(path.delimiter);
 		process.stdout.write = (chunk) => {
 			chunks.push(String(chunk));
@@ -1187,7 +1388,6 @@ console.log('{"type":"message_end","message":{"role":"assistant","content":[{"ty
 		assert.equal(code, 0, chunks.join(""));
 	} finally {
 		process.stdout.write = origWrite;
-		process.env.TORUS_ENGINE_BIN = prevEngine;
 		process.env.PATH = originalPath;
 	}
 	const reportLine = chunks

@@ -18,6 +18,7 @@ process.env["TORUS_HOME"] = HOME;
 
 const {
 	parsePlanTasks,
+	frontierTasks,
 	completionBlocker,
 	approvalBlocker,
 	planLintBlocker,
@@ -58,11 +59,13 @@ function plantPlan(name, body) {
  * A minimal plan that passes the plan-lint grammar: a wave heading, task rows
  * with Acceptance: detail, a final verification wave with an F-task, and a
  * Stopping condition section. `approval` may be null to omit the marker (the
- * lint does not check approval — the work_start approval gate does).
+ * lint does not check approval — the work_start approval gate does). A task
+ * row may carry its own detail lines; `finals` is the final wave's rows.
  */
 function validPlanBody({
 	approval = "Approval: tankdonut 2026-10-07",
 	tasks = ["- [ ] 1. A"],
+	finals = ["- [ ] F1. Verify the work end to end"],
 } = {}) {
 	const rows = [];
 	if (approval !== null) rows.push(approval, "");
@@ -72,7 +75,7 @@ function validPlanBody({
 		"",
 		"### Final verification wave",
 		"",
-		"- [ ] F1. Verify the work end to end",
+		...finals,
 		"  Acceptance: verification evidence recorded",
 		"",
 		"## Stopping condition",
@@ -163,6 +166,65 @@ test("parsePlanTasks marks `- [~]` rows blocked, not checked, and counts them in
 			[5, false, false, "3. Three"],
 		],
 	);
+});
+
+/** The frontier of a plan's markdown as `L<line> <title>` lines. */
+function frontierOf(md) {
+	return frontierTasks(parsePlanTasks(md).tasks).map((t) => `L${t.line} ${t.title}`);
+}
+
+test("frontierTasks: every open task of a plan without Blocked by lines, in file order", () => {
+	assert.deepEqual(frontierOf(validPlanBody()), ["L5 1. A"]);
+	assert.deepEqual(frontierOf(validPlanBody({ tasks: ["- [ ] 1. A", "- [ ] 2. B"] })), [
+		"L5 1. A",
+		"L7 2. B",
+	]);
+});
+
+test("frontierTasks: a task blocked by an open task waits; a checked or gap-closed blocker releases it", () => {
+	const md = (first) =>
+		["### Wave 1 — w", "", first, "- [ ] 2. Two", "  Blocked by: 1", ""].join("\n");
+	assert.deepEqual(frontierOf(md("- [ ] 1. One")), ["L3 1. One"]);
+	assert.deepEqual(frontierOf(md("- [x] 1. One")), ["L4 2. Two"]);
+	assert.deepEqual(frontierOf(md("- [~] 1. One")), ["L4 2. Two"], "a gap closes a task");
+});
+
+test("frontierTasks: a Blocked by id naming no task never blocks; ids match exactly", () => {
+	for (const id of ["9", "#1"]) {
+		const md = [
+			"### Wave 1 — w",
+			"",
+			"- [ ] 1. One",
+			"- [ ] 2. Two",
+			`  Blocked by: ${id}`,
+			"",
+		].join("\n");
+		assert.deepEqual(frontierOf(md), ["L3 1. One", "L4 2. Two"], `Blocked by: ${id}`);
+	}
+});
+
+test("frontierTasks: a later wave waits behind the earliest wave with open work; rows of no numbered wave wait behind them all", () => {
+	const all = [
+		"### Wave 1 — w",
+		"",
+		"- [ ] 1. One",
+		"",
+		"### Wave 2 — w",
+		"",
+		"- [ ] 2. Two",
+		"",
+		"### Final verification wave",
+		"",
+		"- [ ] F1. Verify",
+		"- [ ] 9. Loose",
+		"",
+	].join("\n");
+	assert.deepEqual(frontierOf(all), ["L3 1. One"]);
+	assert.deepEqual(frontierOf(all.replace("- [ ] 1.", "- [x] 1.")), ["L7 2. Two"]);
+	const wavesClosed = all.replace("- [ ] 1.", "- [x] 1.").replace("- [ ] 2.", "- [x] 2.");
+	assert.deepEqual(frontierOf(wavesClosed), ["L11 F1. Verify", "L12 9. Loose"]);
+	const allClosed = wavesClosed.replace("- [ ] F1.", "- [x] F1.").replace("- [ ] 9.", "- [x] 9.");
+	assert.deepEqual(frontierOf(allClosed), []);
 });
 
 test("completionBlocker: null when all checked, lists remainder otherwise, errors on no tasks", () => {
@@ -489,6 +551,96 @@ test("workContextBlock caches the active-work lookup: the no-work case skips dis
 	assert.equal(_workStats().listScans, before + 2, "invalidated entry forces one rescan");
 });
 
+/** Plant `md` as plan `<name>` bound to its own session and return that session's per-turn work block. */
+function blockFor(name, md) {
+	const file = plantPlan(name, md);
+	plantState({ slug: name, planPath: file, sessionId: `ses-${name}`, lastActiveAt: 1000 });
+	return workContextBlock(`ses-${name}`);
+}
+
+/** The block with its elapsed clock masked, so the whole text can be pinned. */
+function clockless(block) {
+	return block.replace(/tasks checked \([^)]*\)/, "tasks checked (T)");
+}
+
+test("workContextBlock: a plan with no Blocked by lines and one open task reads exactly as before", () => {
+	const block = clockless(blockFor("ctx-plain", validPlanBody()));
+	assert.equal(
+		block,
+		[
+			"[torus work — active plan execution; the plan file is the contract, resume from it and the ledger, never from memory]",
+			"Plan: $TORUS_STATE_DIR/plans/ctx-plain.md — 0/2 tasks checked (T)",
+			"Next: L5 1. A",
+			"Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.",
+		].join("\n"),
+	);
+});
+
+test("workContextBlock: two open tasks of one wave both appear, the first as Next and the second as Frontier", () => {
+	const block = blockFor("ctx-frontier", validPlanBody({ tasks: ["- [ ] 1. A", "- [ ] 2. B"] }));
+	assert.ok(block.includes("\nNext: L5 1. A\nFrontier: L7 2. B\n"), block);
+	assert.ok(!block.includes("F1."), "the final wave waits behind the open numbered wave");
+});
+
+test("workContextBlock: twelve frontier tasks print nine Frontier task lines, then a line counting the other two", () => {
+	const rows = Array.from({ length: 12 }, (_, i) => `${i + 1}. T${i + 1}`);
+	const block = blockFor("ctx-twelve", validPlanBody({ tasks: rows.map((row) => `- [ ] ${row}`) }));
+	const frontier = block.split("\n").filter((line) => line.startsWith("Frontier:"));
+	assert.equal(frontier.length, 10);
+	assert.deepEqual(
+		frontier.slice(0, 9),
+		rows.slice(1, 10).map((row, i) => `Frontier: L${7 + 2 * i} ${row}`),
+	);
+	assert.equal(frontier[9], "Frontier: …and 2 more");
+	assert.ok(block.includes("\nNext: L5 1. T1\n"), block);
+	assert.ok(
+		!block.includes("T11") && !block.includes("T12"),
+		"the eleventh and twelfth are only counted",
+	);
+});
+
+test("workContextBlock: only final-verification rows open keeps one Next line and prints no Frontier line", () => {
+	const block = blockFor(
+		"ctx-final-only",
+		validPlanBody({
+			tasks: ["- [x] 1. A"],
+			finals: ["- [ ] F1. Verify the work end to end", "- [ ] F2. Stopping-condition QA"],
+		}),
+	);
+	assert.deepEqual(
+		block.split("\n").filter((line) => line.startsWith("Next:") || line.startsWith("Frontier:")),
+		["Next: L10 F1. Verify the work end to end"],
+	);
+});
+
+test("a plan edited into a blocking cycle after binding empties the frontier: the block says Blocked, a fresh work_start refuses on the lint", async () => {
+	setCurrentSessionId("ses-cycle");
+	const file = plantPlan("cycle", validPlanBody());
+	const started = await workTools().work_start.execute("t", { plan: "cycle" });
+	assert.equal(started.isError, undefined);
+
+	writeFileSync(
+		file,
+		validPlanBody({ tasks: ["- [ ] 1. A\n  Blocked by: 2", "- [ ] 2. B\n  Blocked by: 1"] }),
+		"utf-8",
+	);
+	const block = workContextBlock("ses-cycle");
+	assert.ok(
+		block.includes(
+			"\nBlocked: 3 open task(s) wait on open blockers; check the plan's Blocked by lines\n",
+		),
+		block,
+	);
+	assert.ok(!block.includes("\nNext:"), "no task can run, so none is named next");
+
+	const refused = await workTools().work_start.execute("t", { plan: "cycle" });
+	assert.equal(refused.isError, true);
+	assert.equal(
+		refused.content[0].text,
+		"REFUSED — plan lint: line 5: Blocked by names a task row at or after its own: 2",
+	);
+});
+
 function workTools(pi = {}) {
 	const tools = [];
 	const ambientChild = process.env["TORUS_ENGINE_CHILD"];
@@ -613,6 +765,21 @@ test("work_start skips gap-closed rows when reporting the next task", async () =
 	assert.equal(out.isError, undefined);
 	assert.match(out.content[0].text, /1\/3 tasks checked/);
 	assert.match(out.content[0].text, /Next: L7 2\. B/);
+});
+
+test("work_start's reply names the whole frontier: Next, then a Frontier line per further task, titles unsliced", async () => {
+	setCurrentSessionId("ses-frontier-reply");
+	const long = `2. ${"b ".repeat(60).trim()}`;
+	plantPlan("frontier-reply", validPlanBody({ tasks: ["- [ ] 1. A", `- [ ] ${long}`] }));
+	const out = await workTools().work_start.execute("t", { plan: "frontier-reply" });
+	assert.equal(out.isError, undefined);
+	assert.ok(
+		out.content[0].text.endsWith(`\nNext: L5 1. A\nFrontier: L7 ${long}`),
+		out.content[0].text,
+	);
+
+	const block = workContextBlock("ses-frontier-reply");
+	assert.ok(block.includes(`\nNext: L5 1. A\nFrontier: L7 ${long.slice(0, 100)}\n`), block);
 });
 
 test("work_note admits converge rows: append via the tool, tail keeps the event intact", async () => {

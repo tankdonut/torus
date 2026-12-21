@@ -644,7 +644,11 @@ Plan-execution state: binds a torus-plan plan file to a session so execution sur
 - **Hooks:** `context`: inject work block for the newest active binding of the session
 - **Interactions:** delegated child engines load the extension but get only `work_note`: `work_start`/`work_complete` skip registration when `TORUS_ENGINE_CHILD=1`, so children can journal into a plan's ledger but never rebind or complete work
 
-State at `$TORUS_STATE_DIR/work/<slug>.json` (plan↔session binding, status, elapsed); evidence in an append-only `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`. Progress is never cached: it is parsed live from the plan's column-zero checkbox rows (`- [ ]` / `- [x]` / `- [~]`), so the plan file stays the single source of truth; closed-with-gap rows (`- [~]`) count as done for the gate, are skipped by next-task selection, and are named in the completion report. While active, every turn injects a work block (plan path, done/total, next unchecked task, ledger tail).
+State at `$TORUS_STATE_DIR/work/<slug>.json` (plan↔session binding, status, elapsed); evidence in an append-only `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`. Progress is never cached: it is parsed live from the plan's column-zero checkbox rows (`- [ ]` / `- [x]` / `- [~]`), so the plan file stays the single source of truth; closed-with-gap rows (`- [~]`) count as done for the gate, are skipped by next-task selection, and are named in the completion report. While active, every turn injects a work block (plan path, done/total, the plan's frontier, ledger tail).
+
+The [frontier](../GLOSSARY.md) is the open tasks that can run now. It takes the earliest wave with open work and skips tasks whose `Blocked by:` ids name open tasks.
+
+The block prints the first as `Next:` and each further task as `Frontier:`, ten `Frontier:` lines at most. The tenth line counts the rest instead of naming a task. Rows of the final verification wave get no `Frontier:` line. When every open task waits on an open blocker, a `Blocked:` line stands in for `Next:` and counts them.
 
 Companion skill: `torus-execute` (writes checkboxes in the plan, journals via `work_note`, ends via `work_complete`). Plan coordinates (waves, tasks, slugs) stay in the plan and ledger; landed commits and code comments never carry them.
 
@@ -676,12 +680,14 @@ Git-worktree lifecycle under one canonical root outside the repo (`$TORUS_HOME/w
 
 | Tool | Purpose |
 | --- | --- |
-| `worktree_create` | Create a worktree (branch, base, setupCommand); sets up dependencies (explicit command or detected: go/npm/cargo/uv/pip) |
-| `worktree_merge` | Merge back (branch, subject, strategy squash\|ff, keep, integrationBranch, teardownCommand): rebase → squash (or opt-in ff) → tree-identity proof → best-effort teardown → only then branch delete, with clean conflict aborts |
-| `worktree_remove` | Remove (branch, force, teardownCommand); never deletes the branch |
+| `worktree_create` | Create a worktree (branch, base, setupCommand, repoPath); sets up dependencies (explicit command or detected: go/npm/cargo/uv/pip) |
+| `worktree_merge` | Merge back (branch, subject, strategy squash\|ff, keep, integrationBranch, teardownCommand, repoPath): rebase → squash (or opt-in ff) → tree-identity proof → best-effort teardown → only then branch delete, with clean conflict aborts |
+| `worktree_remove` | Remove (branch, force, teardownCommand, repoPath); never deletes the branch |
 
 - **Env:** `TORUS_WORKTREES_ROOT` (root override)
 - **Interactions:** registration is skipped entirely when `TORUS_ENGINE_CHILD=1` (parent sessions only)
+
+Each tool takes `repoPath`, the absolute path of the primary checkout, so a session whose working directory is elsewhere can manage that repository's worktrees; a relative value is refused. Omitted, the tools act on the repository around the session's working directory.
 
 A `torus:worktree` statusline chip counts this session's live worktrees as `wt:N` (create increments; merge without `keep` and remove decrement). The count is session-scoped: other sessions' worktrees never appear in it, and branch names stay in the tool output and the fleet view.
 

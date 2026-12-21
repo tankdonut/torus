@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { lintPlan } from "../extensions/plangrammar.ts";
 
 // Contract tests for skills/torus-plan/bin/plan-lint.mjs. The linter runs
 // as a child process against fixtures derived from one canonical plan:
@@ -546,6 +547,142 @@ test("no Stopping condition section: exit 1", () => {
 		"no-stopping",
 		[["## Stopping condition", "## Done when"]],
 		["no Stopping condition section"],
+	);
+});
+
+// Task edges: a `Blocked by: <id>, <id>` line names the task rows a row waits
+// on. Every line below names an earlier row, the F row's included, so the lint
+// is silent; each case changes one line and asserts the violation at the
+// naming row's own line (the lint's line number, before the CLI's
+// `<path>:<line>:` prefix).
+const EDGES = `# Plan — edges
+
+## Stopping condition
+
+The suite exits 0 on the edge cases.
+
+### Wave 1 — carry an edge
+
+- [ ] 1. One
+  Acceptance: none
+
+- [ ] 2. Two
+  Blocked by: 1
+  Acceptance: none
+
+### Wave 2 — carry two edges
+
+- [ ] 3. Three
+  Blocked by: 1, 2
+  Acceptance: none
+
+- [ ] 4. Four
+  Acceptance: none
+
+### Final verification wave
+
+- [ ] F1. Plan-compliance review
+  Blocked by: 3
+  Delegated to the reviewer.
+`;
+
+/** The 1-based line of `text` in `content`; 0, never a row's line, when it is missing. */
+const lineOf = (content, text) => content.split("\n").indexOf(text) + 1;
+
+test("Blocked by lines that all name earlier rows: the lint is silent", () => {
+	assert.deepEqual(lintPlan(EDGES), []);
+});
+
+test("an empty Blocked by line is reported at its own row", () => {
+	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by:\n");
+	assert.deepEqual(lintPlan(md), [
+		{ line: lineOf(md, "- [ ] 2. Two"), message: "Blocked by is empty" },
+	]);
+});
+
+test("a Blocked by id that no task row carries is reported at the naming row", () => {
+	const md = EDGES.replace("  Blocked by: 3\n", "  Blocked by: 9\n");
+	assert.deepEqual(lintPlan(md), [
+		{
+			line: lineOf(md, "- [ ] F1. Plan-compliance review"),
+			message: "Blocked by names no task row: 9",
+		},
+	]);
+});
+
+test("a Blocked by id whose row sits after the naming row is reported at the naming row", () => {
+	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by: 3\n");
+	assert.deepEqual(lintPlan(md), [
+		{
+			line: lineOf(md, "- [ ] 2. Two"),
+			message: "Blocked by names a task row at or after its own: 3",
+		},
+	]);
+});
+
+test("a lowercase blocked by line on a row that is not closed with a gap is reported at that row; a gap row keeps it", () => {
+	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  blocked by: 1\n");
+	assert.deepEqual(lintPlan(md), [
+		{
+			line: lineOf(md, "- [ ] 2. Two"),
+			message:
+				"blocked by is the reason of a row closed with a gap; a task's order uses Blocked by",
+		},
+	]);
+
+	const gap =
+		"- [ ] 1. One\n  Acceptance: none\n- [~] 2. Two\n  blocked by: waiting on a person\n  Acceptance: none\n";
+	assert.ok(!lintPlan(gap).some((v) => v.message.startsWith("blocked by is")));
+});
+
+test("a Blocked by line naming its own row is reported at that row", () => {
+	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by: 2\n");
+	assert.deepEqual(lintPlan(md), [
+		{
+			line: lineOf(md, "- [ ] 2. Two"),
+			message: "Blocked by names a task row at or after its own: 2",
+		},
+	]);
+});
+
+test("two rows carrying one id report the repeated id at the second row; a row without an id is never a duplicate", () => {
+	const md = EDGES.replace("- [ ] 4. Four", "- [ ] 1. Four");
+	assert.deepEqual(lintPlan(md), [
+		{ line: lineOf(md, "- [ ] 1. Four"), message: "task id appears more than once: 1" },
+	]);
+
+	const loose = "- [ ] loose one\n  Acceptance: none\n- [ ] loose two\n  Acceptance: none\n";
+	assert.ok(
+		lintPlan(loose).every((v) => v.line === 0),
+		"rows without an id are never duplicates",
+	);
+});
+
+test("a Blocked by line naming an earlier row: exit 0", () => {
+	const file = path.join(dir, "blocked-by-clean.md");
+	writeFileSync(
+		file,
+		PLAN.replace(
+			"  Executor: builder\n\n### Final verification wave",
+			"  Blocked by: 1\n  Executor: builder\n\n### Final verification wave",
+		),
+		"utf8",
+	);
+	const run = runLint([file]);
+	assert.equal(run.status, 0, `expected exit 0, got ${run.status}\nstdout:\n${run.stdout}`);
+});
+
+test("Blocked by line naming no task row: exit 1 naming the task's line", () => {
+	const taskLine = PLAN.split("\n").indexOf("- [ ] 2. Add the CLI wrapper") + 1;
+	expectViolation(
+		"blocked-by-no-row",
+		[
+			[
+				"  Executor: builder\n\n### Final verification wave",
+				"  Blocked by: 9\n  Executor: builder\n\n### Final verification wave",
+			],
+		],
+		[`${taskLine}: Blocked by names no task row: 9`],
 	);
 });
 

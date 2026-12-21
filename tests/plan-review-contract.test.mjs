@@ -287,6 +287,40 @@ test("lens-review conformance lens and smell baseline cannot drift", () => {
 	);
 });
 
+test("the planning interview, the new-seam rule, the blocking-edge grammar and the breakdown check cannot drift", () => {
+	assert.ok(
+		planSkill.includes("grill in rounds through `torus_ask`"),
+		"torus-plan lost the rounds interview",
+	);
+	assert.ok(
+		planSkill.includes(
+			"Of new seams, prefer the highest, the one nearest the surface a user or a caller touches, and the fewest",
+		),
+		"torus-plan lost the rule for choosing among new seams",
+	);
+	assert.ok(
+		planSkill.includes("a task with it waits for the tasks it names as well"),
+		"torus-plan lost the blocking-edge grammar",
+	);
+	assert.ok(
+		planSkill.includes("merge, split, or re-edge until the user accepts both"),
+		"torus-plan lost the breakdown check before approval",
+	);
+});
+
+test("torus-execute routes by the frontier and lands each dispatched batch one at a time", () => {
+	assert.ok(
+		executeSkill.includes(
+			"A task whose `Blocked by:` line names another open task of its wave is not dispatched until that task lands",
+		),
+		"torus-execute lost the rule that a task blocked inside its wave waits",
+	);
+	assert.ok(
+		executeSkill.includes("never merge while siblings dispatched with it still run"),
+		"torus-execute lost the landing rule scoped to the dispatched batch",
+	);
+});
+
 test("the Seams wiring from torus-plan through torus-execute to torus-tdd cannot drift", () => {
 	assert.ok(
 		planSkill.includes("One that is new, or open in shape, is asked as an owner-decision (step 2)"),
