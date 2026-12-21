@@ -213,7 +213,9 @@ function taskRow(task: PlanTask): string {
  * Detail keys that say where the work happens or who does it, not what the
  * ticket delivers: the published ticket leaves them to the plan file.
  * `Gap` and `Blocked by` are the backend's own fact lines (`listTickets`
- * reads them back): they only ever come from the backend, never a plan row.
+ * reads them back), never a body section: `Gap` comes from the backend
+ * only, and a plan row's `Blocked by` becomes the ticket's edges when the
+ * plan is published, the backend writing its line from them.
  */
 const UNPUBLISHED_KEYS = new Set(["Files", "References", "Executor", "Gap", "Blocked by"]);
 

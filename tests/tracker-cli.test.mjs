@@ -295,6 +295,43 @@ function disjointPlan(stem) {
 	return file;
 }
 
+/**
+ * A lint-clean plan under the fixture's stem, from the `Blocked by` value of each
+ * row: `[[null, "1"], ["2"]]` is wave 1 with task 2 waiting on task 1, and wave 2
+ * with task 3 waiting on task 2. Ids run from 1 through the waves in order; every
+ * row has an Acceptance line, and null is a row without a Blocked by line.
+ */
+function rowBlockersPlan(waves) {
+	const out = [
+		"# Plan — Row blockers",
+		"",
+		"## Destination",
+		"",
+		"A plan whose task rows name the tasks they wait on.",
+		"",
+		"## Stopping condition",
+		"",
+		"Every task is published with the edges its row names.",
+		"",
+		"## Waves",
+		"",
+	];
+	let id = 1;
+	for (const [index, rows] of waves.entries()) {
+		out.push(`### Wave ${index + 1} — Increment ${index + 1}`, "");
+		for (const blockedBy of rows) {
+			out.push(`- [ ] ${id}. Task ${id}`, "  Acceptance: node --version exits 0");
+			if (blockedBy !== null) out.push(`  Blocked by: ${blockedBy}`);
+			out.push("");
+			id += 1;
+		}
+	}
+	out.push("### Final verification wave", "", "- [ ] F1. Plan-compliance review", "");
+	const file = path.join(tmpDir("torus-tracker-cli-plan-"), `${STEM}.md`);
+	writeFileSync(file, out.join("\n"));
+	return file;
+}
+
 // ---- a roadmap projection ----
 
 const ROADMAP = path.join(root, "tests", "fixtures", "roadmap-sample.md");
@@ -732,6 +769,64 @@ test("local: publish-tickets on a plan that gained a wave publishes only the new
 		run(["frontier", "--stem", STEM], { cwd: fresh }).stdout,
 		"tracker-plan:\n#1\t1\tWrite the shared fixture\n#2\t2\tParse the plan once\n#3\t3\tRender the tracker\n",
 	);
+});
+
+test("local: a task whose row names another task of its own wave publishes blocked by that ticket", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const out = run(["publish-tickets", "--plan", rowBlockersPlan([[null, "1"]])], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), [
+		`publish-spec ${STEM} -> #0`,
+		"publish-ticket 1 -> #1",
+		"publish-ticket 2 -> #2",
+	]);
+	const second = readFileSync(ticketFile(dir, 2), "utf8");
+	assert.match(second, /^Blocked by: #1$/m);
+	assert.ok(!second.includes("## Blocked by"), "the row's line is an edge, never a body section");
+	assert.equal(
+		run(["frontier", "--stem", STEM], { cwd: fresh }).stdout,
+		"tracker-plan:\n#1\t1\tTask 1\n",
+	);
+});
+
+test("local: a task naming a task of an earlier wave publishes blocked by it once, beside the rest of the wave before", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const plan = rowBlockersPlan([[null, null], ["2", null], ["1"]]);
+	const out = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.match(readFileSync(ticketFile(dir, 3), "utf8"), /^Blocked by: #1, #2$/m);
+	assert.match(readFileSync(ticketFile(dir, 4), "utf8"), /^Blocked by: #1, #2$/m);
+	assert.match(readFileSync(ticketFile(dir, 5), "utf8"), /^Blocked by: #1, #3, #4$/m);
+});
+
+test("local: a named task of the wave before counts once toward the 50 blockers a ticket may carry", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const plan = rowBlockersPlan([[null], Array(50).fill(null), ["2"]]);
+	const out = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	const named = Array.from({ length: 50 }, (_, index) => `#${index + 2}`).join(", ");
+	assert.ok(readFileSync(ticketFile(dir, 52), "utf8").includes(`\nBlocked by: ${named}\n`));
+});
+
+test("local: a re-publish reuses the tickets, restates a named edge the tracker lost, and removes no edge", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const plan = rowBlockersPlan([[null, "1", null]]);
+	const first = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(first.status, 0, first.stderr);
+	// The store loses the named edge, and gains one the plan never wrote.
+	const file = ticketFile(dir, 2);
+	writeFileSync(file, readFileSync(file, "utf8").replace("\n\nBlocked by: #1\n", "\n"));
+	const extra = run(["edge", "--stem", STEM, "--task", "3", "--blocked-by", "1"], { cwd: fresh });
+	assert.equal(extra.status, 0, extra.stderr);
+	const rerun = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(rerun.status, 0, rerun.stderr);
+	assert.deepEqual(lines(rerun.stdout), ["edge 2 -> #2"]);
+	assert.match(readFileSync(file, "utf8"), /^Blocked by: #1$/m);
+	assert.match(readFileSync(ticketFile(dir, 3), "utf8"), /^Blocked by: #1$/m);
 });
 
 test("local: after sync a gap ticket stays off the frontier even with every blocker closed", () => {
@@ -2621,6 +2716,32 @@ test("limits: a roadmap of more than 100 planned items is refused before any wri
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "the local store is never created");
 });
 
+test("limits: a ticket that would have more than 50 blockers is refused before any write, on GitHub and locally", () => {
+	// Wave 2 holds fifty tasks, so task 52 waits on all of them and on task 1.
+	const plan = rowBlockersPlan([[null], Array(50).fill(null), ["1"]]);
+	const sb = githubSandbox();
+	const gh = sb.run(["publish-tickets", "--plan", plan]);
+	assert.equal(gh.status, 1);
+	assert.equal(
+		gh.stderr,
+		"tracker: refusing to publish: task 52 would have 51 blockers, the limit is 50\n",
+	);
+	assert.equal(gh.stdout, "");
+	assert.deepEqual(ghCallsOf(sb.calls(), "create"), []);
+
+	const fresh = gitRepo();
+	const local = run(["publish-tickets", "--plan", plan], { cwd: fresh });
+	assert.equal(local.status, 1);
+	assert.equal(
+		local.stderr,
+		"tracker: refusing to publish: task 52 would have 51 blockers, the limit is 50\n",
+	);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "the local store is never created");
+	const spec = run(["publish-spec", "--plan", plan], { cwd: fresh });
+	assert.equal(spec.status, 1);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "nor by publish-spec");
+});
+
 test("github: a task the tracker never published exits 1 naming it", () => {
 	const out = ghRun(["close", "--stem", STEM, "--task", "F1"], { cwd: ghRepo });
 	assert.equal(out.status, 1);
@@ -2672,6 +2793,90 @@ test("github: publish-tickets on a plan that gained a wave creates only the new 
 	assert.equal(
 		sb.run(["frontier", "--stem", STEM]).stdout,
 		"tracker-plan:\n#8\t1\tWrite the shared fixture\n#9\t2\tParse the plan once\n#10\t3\tRender the tracker\n",
+	);
+});
+
+/** The `--blocked-by` value of one `issue create` argv, or null when the create carries none. */
+const blockedByOf = (argv) =>
+	argv.includes("--blocked-by") ? argv[argv.indexOf("--blocked-by") + 1] : null;
+
+test("github: a task whose row names another task of its own wave is created blocked by that ticket", () => {
+	const sb = githubSandbox();
+	const out = sb.run(["publish-tickets", "--plan", rowBlockersPlan([[null, "1"]])]);
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), [
+		`publish-spec ${STEM} -> #7`,
+		"publish-ticket 1 -> #8",
+		"publish-ticket 2 -> #9",
+	]);
+	assert.deepEqual(ghCallsOf(sb.calls(), "create").map(blockedByOf), [null, null, "8"]);
+	assert.deepEqual(
+		[8, 9].map((number) => sb.issue(number).blockedBy),
+		[[], [8]],
+	);
+	assert.equal(sb.run(["frontier", "--stem", STEM]).stdout, "tracker-plan:\n#8\t1\tTask 1\n");
+});
+
+test("github: a task naming a task of an earlier wave is created blocked by it once, beside the rest of the wave before", () => {
+	const sb = githubSandbox();
+	const out = sb.run([
+		"publish-tickets",
+		"--plan",
+		rowBlockersPlan([[null, null], ["2", null], ["1"]]),
+	]);
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(ghCallsOf(sb.calls(), "create").map(blockedByOf), [
+		null,
+		null,
+		null,
+		"8,9",
+		"8,9",
+		"8,10,11",
+	]);
+	assert.deepEqual(sb.issue(12).blockedBy, [8, 10, 11]);
+});
+
+test("github: a rerun restates a named edge a reused ticket lacks, and removes no edge", () => {
+	const sb = githubSandbox();
+	const plan = rowBlockersPlan([[null, "1", null]]);
+	const first = sb.run(["publish-tickets", "--plan", rowBlockersPlan([[null]])]);
+	assert.equal(first.status, 0, first.stderr);
+	const died = sb.run(["publish-tickets", "--plan", plan], { GH_SHIM_FAIL: "wiring" });
+	assert.equal(died.status, 1);
+	assert.deepEqual(
+		[sb.issue(9).parent, sb.issue(9).blockedBy],
+		[null, []],
+		"the issue landed without its wiring",
+	);
+	const before = sb.calls().length;
+	const rerun = sb.run(["publish-tickets", "--plan", plan]);
+	assert.equal(rerun.status, 0, rerun.stderr);
+	assert.deepEqual(lines(rerun.stdout), [
+		"edge 2 -> #9",
+		"parent 2 -> #9",
+		"publish-ticket 3 -> #10",
+	]);
+	assert.deepEqual(ghCallsOf(sb.calls().slice(before), "edit"), [
+		["issue", "edit", "9", "--repo", GH_REPO, "--add-blocked-by", "8"],
+		["issue", "edit", "9", "--repo", GH_REPO, "--parent", "7"],
+	]);
+	// An edge the plan never wrote stays through a rerun.
+	const manual = sb.run(["edge", "--stem", STEM, "--task", "3", "--blocked-by", "1"]);
+	assert.equal(manual.status, 0, manual.stderr);
+	const added = sb.calls().length;
+	const silent = sb.run(["publish-tickets", "--plan", plan]);
+	assert.equal(silent.status, 0, silent.stderr);
+	assert.equal(silent.stdout, "");
+	assert.deepEqual(
+		sb
+			.calls()
+			.slice(added)
+			.filter((argv) => argv.includes("edit")),
+		[],
+	);
+	assert.deepEqual(
+		[8, 9, 10].map((number) => sb.issue(number).blockedBy),
+		[[], [8], [8]],
 	);
 });
 

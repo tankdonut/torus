@@ -59,7 +59,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
 import type { ParsedPlan } from "../plangrammar.ts";
-import { lintPlan, parsePlan } from "../plangrammar.ts";
+import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
 import { resolveTrackerConfig } from "./config.ts";
 import type { Ref, SpecInput, Ticket, TrackerBackend, TriageChange } from "./core.ts";
@@ -899,21 +899,52 @@ function lintedRoadmap(inv: Of<"publish-decisions">, io: CliIo): Roadmap {
 }
 
 /**
+ * Issues per relationship type on GitHub, the limit `assertPublishLimits`
+ * holds a wave to because a ticket is blocked by the wave before it. Here it
+ * holds one ticket's blockers together: the wave before it and the tasks
+ * its row names.
+ */
+const MAX_BLOCKERS_PER_TICKET = 50;
+
+/**
  * The publish limits before the tracker opens, whatever the backend:
  * GitHub refuses a plan it cannot hold (sub-issues per parent, blockers per
  * ticket), so the local store must not come to hold one that cannot move
- * there. Runs after the lint and before any write.
+ * there. Runs after the lint and before any write. `assertPublishLimits`
+ * holds the task counts; the blockers of one ticket are counted here from
+ * the plan alone, as `publishPlan` states them: every task of the wave
+ * before and every task the row names, each once; a named id counts only
+ * when an earlier wave task carries it, the only rows that get tickets.
  */
 function refuseOverLimits(plan: ParsedPlan): void {
 	assertPublishLimits(plan.waves);
+	const published = new Set<string>();
+	let previousWave: string[] = [];
+	for (const wave of plan.waves) {
+		for (const task of wave.tasks) {
+			const named = taskBlockers(task).filter((id) => published.has(id));
+			const blockers = new Set([...previousWave, ...named]);
+			if (blockers.size > MAX_BLOCKERS_PER_TICKET) {
+				throw new TrackerError(
+					`refusing to publish: task ${task.id} would have ${blockers.size} blockers, the limit is ${MAX_BLOCKERS_PER_TICKET}`,
+					1,
+				);
+			}
+			published.add(task.id);
+		}
+		previousWave = wave.tasks.map((task) => task.id);
+	}
 }
 
 /**
  * The publish itself: a task the tracker already holds is reused, with its
  * parent and blockers restated where the tracker lacks them (`rewire`); one
- * it lacks is created blocked by every ticket of the wave before. On GitHub
- * each new ticket names its spec issue (`Part of #<n>`); the local store's
- * spec is the file beside the ticket, so there the line is left out.
+ * it lacks is created blocked by every ticket of the wave before and by the
+ * tickets of the tasks its row's `Blocked by:` line names, each once. The
+ * lint saw that every named id sits at an earlier task row, so each resolves
+ * through the tickets published or reused so far. On GitHub each new ticket
+ * names its spec issue (`Part of #<n>`); the local store's spec is the file
+ * beside the ticket, so there the line is left out.
  */
 async function publishPlan(
 	plan: ParsedPlan,
@@ -928,13 +959,19 @@ async function publishPlan(
 	const existing = new Map(
 		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
 	);
+	/** The ref of every ticket published or reused so far, by task id, in file order. */
+	const refOf = new Map<string, Ref>();
 	let previousWave: Ref[] = [];
 	for (const wave of plan.waves) {
 		const waveRefs: Ref[] = [];
 		for (const task of wave.tasks) {
+			const blockers = [
+				...new Set([...previousWave, ...taskBlockers(task).flatMap((id) => refOf.get(id) ?? [])]),
+			];
 			const known = existing.get(key(stem, task.id));
 			if (known !== undefined) {
-				await rewire(backend, known, previousWave, spec.ref, io);
+				await rewire(backend, known, blockers, spec.ref, io);
+				refOf.set(task.id, known.ref);
 				waveRefs.push(known.ref);
 				continue;
 			}
@@ -947,9 +984,10 @@ async function publishPlan(
 					body: ticketBody(task, stem, specIsIssue ? spec.ref : undefined),
 					state: PUBLISHED_TICKET_STATE,
 				},
-				previousWave,
+				blockers,
 			);
 			io.stdout(`publish-ticket ${task.id} -> #${ref}\n`);
+			refOf.set(task.id, ref);
 			waveRefs.push(ref);
 		}
 		previousWave = waveRefs;
