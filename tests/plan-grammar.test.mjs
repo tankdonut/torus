@@ -278,7 +278,17 @@ test("a row without an id prefix keeps its whole text as the title", () => {
 		{ id: "", line: 1, wave: null, title: "Approval: fake", state: "open", detail: {} },
 	]);
 	assert.deepEqual(parsePlanTasks("- [ ] Approval: fake\n"), {
-		tasks: [{ line: 1, checked: false, blocked: false, title: "Approval: fake" }],
+		tasks: [
+			{
+				line: 1,
+				id: "",
+				checked: false,
+				blocked: false,
+				wave: null,
+				blockers: [],
+				title: "Approval: fake",
+			},
+		],
 		done: 0,
 	});
 });
@@ -298,6 +308,19 @@ test("parsePlanTasks keeps its shape over the parser: titles as row text, done c
 			[84, false, false, "F1. Plan-compliance review"],
 			[85, false, false, "F2. Stopping-condition QA"],
 			[86, false, false, "F3. Ideal-state fidelity"],
+		],
+	);
+	assert.deepEqual(
+		tasks.map((t) => [t.id, t.wave, t.blockers]),
+		[
+			["1", 1, []],
+			["2", 1, []],
+			["3", 1, []],
+			["4", 2, []],
+			["5", 2, []],
+			["F1", null, []],
+			["F2", null, []],
+			["F3", null, []],
 		],
 	);
 });
@@ -328,24 +351,23 @@ test("lint line numbers are exact: a task without Acceptance at its row, a final
 });
 
 test("taskBlockers returns the ids a Blocked by line names in written order, and nothing for a row without the line", () => {
-	const plan = parsePlan(
-		[
-			"### Wave 1 — w",
-			"",
-			"- [ ] 1. One",
-			"  Acceptance: none",
-			"- [ ] 2. Two",
-			"  Blocked by: 1",
-			"  Acceptance: none",
-			"- [ ] 3. Three",
-			"  Blocked by: 2, 1",
-			"  Acceptance: none",
-			"- [~] 4. Four",
-			"  blocked by: the lowercase key is the gap reason, not a task edge",
-			"  Acceptance: none",
-			"",
-		].join("\n"),
-	);
+	const md = [
+		"### Wave 1 — w",
+		"",
+		"- [ ] 1. One",
+		"  Acceptance: none",
+		"- [ ] 2. Two",
+		"  Blocked by: 1",
+		"  Acceptance: none",
+		"- [ ] 3. Three",
+		"  Blocked by: 2, 1",
+		"  Acceptance: none",
+		"- [~] 4. Four",
+		"  blocked by: the lowercase key is the gap reason, not a task edge",
+		"  Acceptance: none",
+		"",
+	].join("\n");
+	const plan = parsePlan(md);
 	assert.deepEqual(
 		plan.tasks.map((t) => t.id),
 		["1", "2", "3", "4"],
@@ -358,6 +380,11 @@ test("taskBlockers returns the ids a Blocked by line names in written order, and
 	assert.equal(
 		plan.tasks[3].detail["blocked by"],
 		"the lowercase key is the gap reason, not a task edge",
+	);
+	assert.deepEqual(
+		parsePlanTasks(md).tasks.map((t) => t.blockers),
+		[[], ["1"], ["2", "1"], []],
+		"parsePlanTasks carries the same ids on each task",
 	);
 });
 
