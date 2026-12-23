@@ -42,7 +42,6 @@ import {
 	resolveEngineBin,
 	sessionIdFromState,
 } from "../engine-child.ts";
-import { flattenPreview, formatDuration, shortModel, statusGlyphText } from "../theme-kit.ts";
 import { parseFrontmatter, stripFrontmatter } from "../frontmatter.ts";
 import { formatCost, pruneScratch, scratchDir, sleep, splitList } from "../fsutil.ts";
 import { MARKER, TORUS_MARKER } from "../markers.ts";
@@ -58,6 +57,7 @@ import {
 } from "../models/index.ts";
 import { clickable } from "../notify/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { flattenPreview, formatDuration, shortModel, statusGlyphText } from "../theme-kit.ts";
 import { cmdUsage } from "../ui/index.ts";
 
 // The chain-model helpers live in providers (the chain-routing module) so every

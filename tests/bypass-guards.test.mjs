@@ -10,7 +10,6 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-bypass-guards-"));
 process.env.TORUS_HOME = home;
 delete process.env.TORUS_PERMISSION_MODE;
 
-const ccsnShim = (await import("../extensions/cc-safety-net/index.ts")).default;
 const sandboxExtension = (await import("../extensions/sandbox/index.ts")).default;
 const { parseSandboxEnv } = await import("../extensions/sandbox/index.ts");
 const { askNetworkTrust } = await import("../extensions/sandbox/approval.ts");
@@ -74,16 +73,20 @@ function withModeAndProfile(mode, profile, run) {
 	return withMode(mode, () => withProfile(profile, run));
 }
 
-test("bypass mode: cc-safety-net shim and sandbox register nothing", () => {
+test("bypass mode: sandbox registers nothing and automode skips the safety net", () => {
 	withMode("bypass", () => {
-		for (const register of [ccsnShim, sandboxExtension]) {
-			const { pi, calls } = recordingPi();
-			register(pi);
-			assert.deepEqual(
-				{ on: calls.on, registerCommand: calls.registerCommand },
-				{ on: [], registerCommand: [] },
-			);
-		}
+		const { pi, calls } = recordingPi();
+		sandboxExtension(pi);
+		assert.deepEqual(
+			{ on: calls.on, registerCommand: calls.registerCommand },
+			{ on: [], registerCommand: [] },
+		);
+		const safetyNet = recordingPi();
+		automodeExtension(safetyNet.pi);
+		assert.ok(
+			!safetyNet.calls.registerCommand.includes("cc-safety-net"),
+			"bypass keeps the safety net unregistered",
+		);
 	});
 });
 
@@ -91,7 +94,6 @@ test("bypass + ci profile: guards, cc-safety-net, sandbox, and automode all regi
 	const { pi, calls } = recordingPi();
 	try {
 		withModeAndProfile("bypass", "ci", () => {
-			ccsnShim(pi);
 			sandboxExtension(pi);
 			guardsExtension(pi);
 			automodeExtension(pi);
@@ -135,7 +137,6 @@ test("bypass + ci profile: a bash tool_call stays gated end to end", () => {
 test("bypass + unrecognized profile stays fail-closed: every guard still registers", () => {
 	withModeAndProfile("bypass", "CII", () => {
 		const { pi, calls } = recordingPi();
-		ccsnShim(pi);
 		guardsExtension(pi);
 		automodeExtension(pi);
 		assert.ok(calls.on.includes("tool_call"), "a typo'd profile does not silence the bash gate");
@@ -160,10 +161,10 @@ test("bypass + unrecognized profile: the sandbox resolves off, not forced-full",
 	assert.ok(env.profileError, "the typo surfaces as a resolution error");
 });
 
-test("default mode still loads cc-safety-net through the shim", () => {
+test("default mode still registers cc-safety-net through automode", () => {
 	withMode(undefined, () => {
 		const { pi, calls } = recordingPi();
-		ccsnShim(pi);
+		automodeExtension(pi);
 		assert.ok(
 			calls.registerCommand.includes("cc-safety-net"),
 			"the package's command registers when not bypassing",

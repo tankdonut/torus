@@ -5,8 +5,10 @@
  * no model calls, no audit rows, no prompts. In bypass mode (startup-only:
  * TORUS_PERMISSION_MODE=bypass, set by the --permission-mode bypass launcher
  * flag and refused from config.json) the whole permission layer is off —
- * this extension never classifies, the context guards, cc-safety-net,
- * sandbox, and approval extensions never register, and the mode cannot be
+ * this extension never classifies, the context guards, sandbox, and approval
+ * extensions never register, and the cc-safety-net guard this factory
+ * registers (folded in from the former load-shim entry) is skipped like
+ * every other guard, and the mode cannot be
  * changed mid-session. The trust profile (TORUS_AUTOMODE_PROFILE: "ci" or
  * unset "off") layers on top: under "ci" a baseline deny floor leads the
  * deny phase, bypass-mode short-circuits are ignored at the tool_call
@@ -32,6 +34,7 @@ import {
 	isToolCallEventType,
 	type ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
+import ccsn from "../../node_modules/cc-safety-net/dist/pi/index.js";
 import { DecisionCache, decide, pickChatModel, pickModel } from "../automode-policy/classify.ts";
 import {
 	type AuditRow,
@@ -41,6 +44,7 @@ import {
 	appendAuditRow,
 	auditPath,
 	CIRCUIT_BREAKER_DENIES,
+	isBypassActive,
 	type LoadedAutomodeRules,
 	loadAutomodeRules,
 	type PermissionMode,
@@ -77,6 +81,9 @@ import {
 } from "../ui/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
+
+/** The cc-safety-net guard registers wherever the wrapper's gate did. */
+const CC_SAFETY_NET_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
 /** Where to edit the rules behind a deny: the unified config's automode section. */
 const RULES_EDIT_HINT = "edit the automode section of ~/.torus/config.json to change";
@@ -1115,6 +1122,11 @@ export function registerAutomode(pi: ExtensionAPI): void {
 }
 
 export default function automodeExtension(pi: ExtensionAPI): void {
+	// Registers first: cc-safety-net loaded before automode in the manifest it
+	// was folded out of, and the order is observable in the gate decisions.
+	if (gateExtension("cc-safety-net", CC_SAFETY_NET_SUPPORT) && !isBypassActive()) {
+		ccsn(pi);
+	}
 	if (!gateExtension("automode", PLATFORM_SUPPORT)) return;
 	registerAutomode(pi);
 }

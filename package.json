@@ -47,7 +47,6 @@
 			"./extensions/session-title",
 			"./extensions/ask",
 			"./extensions/ui",
-			"./extensions/cc-safety-net",
 			"./extensions/deferred-packs",
 			"./extensions/handoff",
 			"./extensions/sandbox",

@@ -382,7 +382,9 @@ Sandboxed `git` cannot reach `ssh-agent` (Unix sockets are blocked; see the srt 
 
 ### `automode`
 
-LLM-classified bash auto-approval for unattended runs, opt-in via `TORUS_PERMISSION_MODE`. In default mode the extension is inert: no model calls, no prompts, no audit rows. In bypass mode (`TORUS_PERMISSION_MODE=bypass`, set only at launch by `torus --permission-mode bypass`) the whole permission layer is off for the session: this classifier never runs, and the `guards`, `cc-safety-net`, and `sandbox` extensions never register (the sandbox's folded-in trust dialog included). Under the `ci` trust profile (`TORUS_AUTOMODE_PROFILE=ci`) bypass is inert: the conflict is warned at startup, every guard still registers, and bash commands are still judged.
+LLM-classified bash auto-approval for unattended runs, opt-in via `TORUS_PERMISSION_MODE`. In default mode the extension is inert: no model calls, no prompts, no audit rows. In bypass mode (`TORUS_PERMISSION_MODE=bypass`, set only at launch by `torus --permission-mode bypass`) the whole permission layer is off for the session: this classifier never runs, and the `guards` and `sandbox` extensions never register, nor does the cc-safety-net guard this factory registers (the sandbox's folded-in trust dialog included). Under the `ci` trust profile (`TORUS_AUTOMODE_PROFILE=ci`) bypass is inert: the conflict is warned at startup, every guard still registers, and bash commands are still judged.
+
+The factory also registers the external [`cc-safety-net`](#cc-safety-net-external-package) guard, folded in from the former load-shim entry: same platform gate, same bypass skip, registered ahead of automode's own surface in the order the two manifest entries loaded in. Delegated children never go through it: they load the raw package directly (see the child-set sentence below).
 
 - **Shortcuts:** `alt+m`: cycle the session mode between default and auto (the same switch `/automode` makes; bypass refuses with the restart hint)
 - **Commands:** `/automode` prints the effective config (mode and its source, decision model, every rule entry, `environment` and `hardDeny` prose, `classifyAllShell`, cache size, breaker state); `/automode auto` and `/automode default` switch the session mode, clear the cache, reset the breaker, and reload the rules (bypass sessions refuse the switch: bypass is startup-only, so the posture cannot change mid-session); `/automode denied` lists the last ten denials from the audit log; `/automode setup` drafts `environment` entries from the repo's git remotes and `ask` entries from repeated audit denials, then writes them into config.json's `automode` section (interactive sessions only; headless ones print the draft and write nothing); `/automode setup apply <file>` lands a reviewed draft file through the same validated merge, refusing every key except `environment` and `ask` (the `automode-setup` skill drafts such files from git remotes, the audit log, session transcripts, delegation logs, and memory)
@@ -805,13 +807,13 @@ Delegated children load: `mcp`, `comment-checker`, `hashline`, `pathmask`, `visi
 
 ## Bundled packages
 
-### `cc-safety-net`
+### `cc-safety-net` (external package)
 
-Destructive-command and secret-access blocker.
+Destructive-command and secret-access blocker, from npm: a bundled package, not a torus extension entry.
 
 - **Commands:** `/cc-safety-net`: help + policy
 
-Registers a `tool_call` guard that parses bash commands (posix shell analysis; wrapping/reordering doesn't evade) and applies secret rules to read/edit/write/search tools. Malformed input fails toward blocking. Policy lives in `.cc-safety-net/`; in torus it is why `.npmrc` writes are agent-blocked (humans use `./make.sh npmrc`). Loaded in parent and children. torus loads it through a local shim (`extensions/cc-safety-net`) that skips registration in bypass mode, matching every other guard.
+Registers a `tool_call` guard that parses bash commands (posix shell analysis; wrapping/reordering doesn't evade) and applies secret rules to read/edit/write/search tools. Malformed input fails toward blocking. Policy lives in `.cc-safety-net/`; in torus it is why `.npmrc` writes are agent-blocked (humans use `./make.sh npmrc`). The main session gets it through [automode's factory](#automode), which skips registration in bypass mode, matching every other guard; delegated children load the raw package directly (see [Child set](#child-set)).
 
 ### `deferred-packs`
 
