@@ -7,8 +7,8 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
-	utimesSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
@@ -409,9 +409,14 @@ test("isInside: realpath failures are false, dotted names and siblings judged pr
 		const dotted = path.join(root, "..foo");
 		mkdirSync(dotted);
 		assert.equal(
+			fsutil.isInside(root, path.join(dotted, "child")),
+			true,
+			"a target beneath a directory literally named ..foo is inside the root",
+		);
+		assert.equal(
 			fsutil.isInside(root, dotted),
 			true,
-			"a directory literally named ..foo is inside the root",
+			"the ..foo directory itself is inside the root",
 		);
 		const sibling = mkdtempSync(path.join(tmpdir(), "torus-isinside-out-"));
 		assert.equal(fsutil.isInside(root, path.join(sibling, "x")), false, "a sibling is outside");

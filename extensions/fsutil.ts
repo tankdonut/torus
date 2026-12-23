@@ -583,7 +583,9 @@ export function isInside(root: string, target: string): boolean {
 				continue;
 			}
 			const relative = path.relative(rootReal, resolved);
-			return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+			return (
+				relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+			);
 		}
 	} catch {
 		return false;
