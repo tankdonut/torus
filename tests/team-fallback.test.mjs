@@ -9,11 +9,42 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, beforeEach, test } from "node:test";
+
+// Members keep their state under TORUS_HOME, and built-in chain providers are
+// credential-gated: a private home and dummy credential values (presence only,
+// nothing reads them) keep the chain hermetic instead of this machine's. The
+// sandbox lands before any extension import; the two flags keep toasts and
+// tmux panes off the test desktop.
+const HOME = mkdtempSync(path.join(tmpdir(), "torus-team-fallback-test-"));
+process.env.TORUS_HOME = HOME;
+process.env.HOME = HOME;
+process.env.TORUS_NOTIFY = "0";
+process.env.TORUS_TMUX = "0";
+const CREDENTIAL_KEYS = ["ZAI_API_KEY", "OPENCODE_API_KEY", "RADIUS_API_KEY"];
+const previousCredentials = Object.fromEntries(
+	CREDENTIAL_KEYS.map((name) => [name, process.env[name]]),
+);
+for (const name of CREDENTIAL_KEYS) process.env[name] = "torus-test-dummy";
 
 const { memberMailbox, memberModelCandidates, spawnMember } = await import(
 	"../extensions/team/team-runtime.ts"
 );
+const { resetFailureMemoForTesting } = await import("../extensions/providers/index.ts");
+
+// Every dying engine here marks its model in the session's no-work cooldown,
+// which all chain consumers in this process share. A walk that stops
+// half-way leaves the cooldown partial, and the next test's candidates then
+// lose the models they assert on: start each test from the unfiltered chain.
+beforeEach(() => resetFailureMemoForTesting());
+
+after(() => {
+	rmSync(HOME, { recursive: true, force: true });
+	for (const [name, value] of Object.entries(previousCredentials)) {
+		if (value === undefined) delete process.env[name];
+		else process.env[name] = value;
+	}
+});
 
 test("supervisor seeds the inbox cursor to cover pre-spawn mail", async () => {
 	const dir = mkdtempSync(path.join(tmpdir(), "torus-member-cursor-"));
