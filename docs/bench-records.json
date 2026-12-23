@@ -3938,6 +3938,1178 @@
           "failure": "no assistant turn in event stream"
         }
       ]
+    },
+    {
+      "meta": {
+        "generatedAt": "2026-12-23T20:58:14.708Z",
+        "models": [
+          "zai/glm-5.3-flash"
+        ],
+        "engineBin": "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+        "enginePin": "1.10.0",
+        "torusVersion": "0.26.0",
+        "commit": "f71eb78",
+        "runs": 3,
+        "warmup": 1,
+        "timeoutSec": 600,
+        "taskCount": 7,
+        "tasks": [
+          {
+            "id": "readme-name",
+            "tier": "trivial"
+          },
+          {
+            "id": "agents-doc-headings",
+            "tier": "trivial"
+          },
+          {
+            "id": "startup-ping",
+            "tier": "trivial"
+          },
+          {
+            "id": "register-tool-count",
+            "tier": "aggregate"
+          },
+          {
+            "id": "skills-inventory",
+            "tier": "aggregate"
+          },
+          {
+            "id": "extension-registration",
+            "tier": "reason"
+          },
+          {
+            "id": "engine-pin-report",
+            "tier": "reason"
+          }
+        ],
+        "configs": [
+          "stock",
+          "torus"
+        ]
+      },
+      "records": [
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 16729,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 23924,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 12802,
+            "tokensOut": 67,
+            "cacheRead": 10240,
+            "cacheWrite": 0,
+            "cost": 0.002261,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 17215,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 25688,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 2562,
+            "tokensOut": 59,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0010282,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 23292,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 12802,
+            "tokensOut": 59,
+            "cacheRead": 10240,
+            "cacheWrite": 0,
+            "cost": 0.002257,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 17525,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 16847,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "readme-name",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 34723,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 2391,
+            "tokensOut": 61,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00100355,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 16586,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 36510,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1697,
+            "tokensOut": 117,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00092745,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 16841,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 31014,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1697,
+            "tokensOut": 120,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00092895,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 30599,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1697,
+            "tokensOut": 137,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0009374499999999999,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 16716,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 16763,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "agents-doc-headings",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 25106,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 2721,
+            "tokensOut": 139,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0010920499999999998,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 17257,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 25452,
+          "aggregate": {
+            "turns": 6,
+            "tokensIn": 11041,
+            "tokensOut": 14,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0.00166315,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 16723,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 27038,
+          "aggregate": {
+            "turns": 6,
+            "tokensIn": 801,
+            "tokensOut": 17,
+            "cacheRead": 10240,
+            "cacheWrite": 0,
+            "cost": 0.00043585,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 22936,
+          "aggregate": {
+            "turns": 6,
+            "tokensIn": 801,
+            "tokensOut": 3,
+            "cacheRead": 10240,
+            "cacheWrite": 0,
+            "cost": 0.00042885,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 17009,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 17374,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "startup-ping",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 21512,
+          "aggregate": {
+            "turns": 6,
+            "tokensIn": 801,
+            "tokensOut": 3,
+            "cacheRead": 10240,
+            "cacheWrite": 0,
+            "cost": 0.00042885,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 17353,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 29705,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 11942,
+            "tokensOut": 97,
+            "cacheRead": 10240,
+            "cacheWrite": 0,
+            "cost": 0.002147,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 17440,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 23213,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 2437,
+            "tokensOut": 141,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0010504499999999999,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 22498,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 2437,
+            "tokensOut": 172,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00106595,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 16758,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 16981,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "register-tool-count",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 21263,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1699,
+            "tokensOut": 88,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00091325,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 16735,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 21643,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1769,
+            "tokensOut": 169,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0009642499999999999,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 17177,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 21090,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1761,
+            "tokensOut": 128,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00094255,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 21928,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1761,
+            "tokensOut": 155,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00095605,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 17286,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 17302,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "skills-inventory",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 22209,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 1761,
+            "tokensOut": 128,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.00094255,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 17204,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 33837,
+          "aggregate": {
+            "turns": 9,
+            "tokensIn": 19563,
+            "tokensOut": 448,
+            "cacheRead": 40960,
+            "cacheWrite": 0,
+            "cost": 0.00438725,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 17287,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 26109,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 6830,
+            "tokensOut": 362,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0018199000000000002,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 26476,
+          "aggregate": {
+            "turns": 8,
+            "tokensIn": 11680,
+            "tokensOut": 487,
+            "cacheRead": 30720,
+            "cacheWrite": 0,
+            "cost": 0.0029170999999999997,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 17330,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 17207,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "extension-registration",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 24328,
+          "aggregate": {
+            "turns": 7,
+            "tokensIn": 6830,
+            "tokensOut": 394,
+            "cacheRead": 20480,
+            "cacheWrite": 0,
+            "cost": 0.0018359000000000001,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "stock",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 16712,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "torus",
+          "run": 0,
+          "warmup": true,
+          "ok": true,
+          "ms": 21595,
+          "aggregate": {
+            "turns": 8,
+            "tokensIn": 4136,
+            "tokensOut": 94,
+            "cacheRead": 30720,
+            "cacheWrite": 0,
+            "cost": 0.0015890000000000001,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "stock",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 16829,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "torus",
+          "run": 1,
+          "warmup": false,
+          "ok": true,
+          "ms": 22010,
+          "aggregate": {
+            "turns": 8,
+            "tokensIn": 3909,
+            "tokensOut": 160,
+            "cacheRead": 30720,
+            "cacheWrite": 0,
+            "cost": 0.0015879499999999999,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "torus",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 22857,
+          "aggregate": {
+            "turns": 8,
+            "tokensIn": 3909,
+            "tokensOut": 159,
+            "cacheRead": 30720,
+            "cacheWrite": 0,
+            "cost": 0.0015874499999999998,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "stock",
+          "run": 2,
+          "warmup": false,
+          "ok": true,
+          "ms": 16816,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "stock",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 17023,
+          "aggregate": {
+            "turns": 4,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": 0,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        },
+        {
+          "model": "zai/glm-5.3-flash",
+          "taskId": "engine-pin-report",
+          "config": "torus",
+          "run": 3,
+          "warmup": false,
+          "ok": true,
+          "ms": 23203,
+          "aggregate": {
+            "turns": 9,
+            "tokensIn": 6151,
+            "tokensOut": 149,
+            "cacheRead": 40960,
+            "cacheWrite": 0,
+            "cost": 0.00222595,
+            "malformed": 0
+          },
+          "stderr": "",
+          "failure": "no assistant turn in event stream"
+        }
+      ]
     }
   ]
 }
