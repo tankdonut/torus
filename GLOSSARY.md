@@ -249,7 +249,7 @@ An interview that fleshes out a request in **rounds**: each **round** asks every
 _Avoid_: interrogation, Q&A
 
 **retro**:
-The review a **session** runs after a **plan** completes: it reads the **work ledger** and the **gate report** and proposes checks, standards, or steering edits, each citing its rows, and lands none of them.
+The review a **session** runs after a **plan** completes: it reads the **work ledger** and the **gate report** and proposes checks, standards, or steering edits, or the removal of a rule or check the incident proved harmful, each citing its rows, and lands none of them; a proposal it cannot land goes to the tracker at the user's word.
 _Avoid_: retrospective, post-mortem, reflection (the dreamer's work)
 
 ### Roadmap

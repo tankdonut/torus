@@ -26,13 +26,16 @@ A plan with no work ledger has no retro: say so and stop.
 
 ## Propose
 
-Three kinds of change, each named by its surface:
+Four kinds of change, each named by its surface:
 
 - **Check**: a machine gate that fails when the mistake recurs: a `test(...)` block, a lint or coverage rule, a hook, a bench comparison. Name the file it lands in and the input that must fail it.
 - **Standard**: a written rule a reviewer or a lens enforces: a clause of `docs/style.md`, a convention in `AGENTS.md`, a sentence of a skill. Quote the sentence you would add.
+- **Removal**: a rule or check the incident proved harmful or obsolete, deleted with the evidence that retires it.
 - **Steering edit**: a change to what directs the work: a roadmap `Note:` or decision-log row, a glossary entry, a scope bar clause, a plan line. Name the file and the line.
 
-Present the proposals to the user in order of severity. Each carries its kind, its surface, the exact text or the check, and the work ledger rows or review gate findings behind it (event, task, lens, and round where the row has them). A proposal without a citation is dropped. Then stop. The user chooses which land, and each lands through the surface it names: a check through a plan or a commit at the user's word, a standard through its document, a steering edit through torus-roadmap's `sync` or the file it names.
+Prefer a Check over a Standard: a machine gate fails when the mistake recurs, a written rule needs a reviewer to remember it. Propose a Standard only when the failure needs judgement a gate cannot encode.
+
+Present the proposals to the user in order of severity. Each carries its kind, its surface, the exact text or the check, and the work ledger rows or review gate findings behind it (event, task, lens, and round where the row has them). A proposal without a citation is dropped. Then stop. The user chooses which land, and each lands through the surface it names: a check through a plan or a commit at the user's word, a standard through its document, a steering edit through torus-roadmap's `sync` or the file it names; a proposal the session cannot land here goes to the tracker as a ticket at the user's word, its evidence rows in the body.
 
 ## What this is not
 
