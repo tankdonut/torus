@@ -407,7 +407,7 @@ The judge prompts carry rule prose in a fixed tier order: environment context, s
 
 One-command health check.
 
-- **Commands:** `/doctor`: engine pin drift vs the `package.json` pin, provider auth (`auth.json`), default provider, MCP wiring, LSP binary, `sg` (ast-grep), tmux, git identity, torus home writability (honoring `TORUS_HOME`), sandbox state, and platform support decisions; each check reports ok/warn/fail
+- **Commands:** `/doctor`: engine pin drift vs the `package.json` pin, provider auth (`auth.json`), default provider, MCP wiring, LSP binary, `sg` (ast-grep), tmux, git identity (as a commit would carry it), GitHub readiness (`gh` at the tracker's floor, then `gh auth status`), torus home writability (honoring `TORUS_HOME`), sandbox state, and platform support decisions; each check reports ok/warn/fail
 
 No tools or hooks.
 

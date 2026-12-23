@@ -4,7 +4,7 @@ Each section names a symptom, gives the recovery, and links to the page that own
 
 ## Run `/doctor` first
 
-`/doctor` checks the engine pin, provider auth, MCP wiring, LSP, ast-grep (`sg`), tmux, git identity, and torus home writability. Each check reports ok, warn, or fail, and the run prints the torus version line. The [doctor section of extensions.md](extensions.md#doctor) lists every check.
+`/doctor` checks the engine pin, provider auth, MCP wiring, LSP, ast-grep (`sg`), tmux, and git identity. It also checks GitHub readiness and torus home writability. Each check reports ok, warn, or fail, and the run prints the torus version line. The [doctor section of extensions.md](extensions.md#doctor) lists every check.
 
 ## Kill switches
 

@@ -2,8 +2,8 @@
  * torus — /doctor.
  *
  * One command answering "is anything broken?": torus version, engine pin drift,
- * provider auth, MCP wiring, LSP binary, tmux, git identity, and torus
- * state-dir writability, each with a concrete ok/warn/fail line.
+ * provider auth, MCP wiring, LSP binary, tmux, git identity, GitHub readiness,
+ * and torus state-dir writability, each with a concrete ok/warn/fail line.
  */
 
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type CheckResult, formatCheckReport, runProbe, which } from "../checks.ts";
+import { runChild } from "../child-run.ts";
 import { torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport, platformDecisions } from "../platform.ts";
 import { BUILTIN_PROVIDER_ENV_KEYS } from "../providers/index.ts";
@@ -205,13 +206,100 @@ function tmuxCheck(): CheckResult {
 	};
 }
 
+const NO_COMMIT_IDENTITY =
+	"no commit identity: set user.name and user.email, or GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL";
+
+/**
+ * The identity a commit from this repository would carry, by git's own
+ * resolution: `GIT_AUTHOR_IDENT` reads the environment first, then the
+ * configuration, and `user.useConfigOnly=true` turns git's guess from the
+ * account and host names into exit 128. So one probe reports either the
+ * identity or that none is given.
+ */
 async function gitIdentityCheck(repoRoot: string): Promise<CheckResult> {
-	const email = await runProbe("git", ["-C", repoRoot, "config", "user.email"]);
-	const value = email.stdout.trim();
+	const ident = await runProbe("git", [
+		"-C",
+		repoRoot,
+		"-c",
+		"user.useConfigOnly=true",
+		"var",
+		"GIT_AUTHOR_IDENT",
+	]);
+	if (ident.status !== 0) {
+		return { name: "git identity", status: "warn", detail: NO_COMMIT_IDENTITY };
+	}
+	// `Name <email> <timestamp> <zone>`: the identity ends at its closing `>`.
+	const value = ident.stdout.trim();
+	const close = value.indexOf(">");
 	return {
 		name: "git identity",
-		status: value.length > 0 ? "ok" : "warn",
-		detail: value || "no user.email in this repo",
+		status: "ok",
+		detail: close === -1 ? value : value.slice(0, close + 1),
+	};
+}
+
+/** How long each `gh` probe may take: `gh auth status` contacts the API, and the report waits on it. */
+const GH_TIMEOUT_MS = 10_000;
+
+/** A line holding nothing but a host name: `gh auth status` prints the host above each account's status. */
+const BARE_HOSTNAME_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+
+/**
+ * The line of stderr worth repeating: the first trimmed non-empty line that
+ * is not a bare host name, or the first non-empty line when every line is
+ * one. Empty when stderr says nothing.
+ */
+function firstComplaint(stderr: string): string {
+	const lines = stderr
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line !== "");
+	return lines.find((line) => !BARE_HOSTNAME_RE.test(line)) ?? lines[0] ?? "";
+}
+
+/**
+ * GitHub readiness as the tracker's GitHub backend needs it: `gh` answers
+ * `--version`, at or above the tracker's floor, then `gh auth status` exits
+ * 0. Both probes are bounded, because `gh auth status` contacts the API. The
+ * tracker module loads here and not at the top of the file: every session
+ * loads the doctor, and the tracker stack sits on no other startup path.
+ * The backend is optional, so every fault is a warn.
+ */
+async function githubCheck(): Promise<CheckResult> {
+	const { UPGRADE_MESSAGE, belowFloor, ghVersion, GH_AUTH_MESSAGE, GH_NOT_FOUND_MESSAGE } =
+		await import("../tracker/github.ts");
+	const version = await runChild("gh", ["--version"], { timeoutMs: GH_TIMEOUT_MS });
+	// A killed child leaves no error behind; a child that never started does.
+	if (version.status === null) {
+		const detail =
+			version.error === undefined
+				? `gh did not answer within ${GH_TIMEOUT_MS / 1000} s`
+				: GH_NOT_FOUND_MESSAGE;
+		return { name: "github", status: "warn", detail };
+	}
+	if (belowFloor(version.stdout)) {
+		return {
+			name: "github",
+			status: "warn",
+			detail: `gh ${ghVersion(version.stdout) || "unknown"}: ${UPGRADE_MESSAGE}`,
+		};
+	}
+	const auth = await runChild("gh", ["auth", "status"], { timeoutMs: GH_TIMEOUT_MS });
+	if (auth.status === 0) {
+		return {
+			name: "github",
+			status: "ok",
+			detail: `gh ${ghVersion(version.stdout)}, authenticated`,
+		};
+	}
+	const complaint = firstComplaint(auth.stderr);
+	return {
+		name: "github",
+		status: "warn",
+		detail:
+			complaint === ""
+				? `not authenticated: set GH_TOKEN or ${GH_AUTH_MESSAGE}`
+				: `not authenticated: set GH_TOKEN or ${GH_AUTH_MESSAGE}; gh: ${complaint}`,
 	};
 }
 
@@ -232,9 +320,9 @@ function torusStateCheck(): CheckResult {
 
 /**
  * Run every health check. The computations are independent, so they run
- * concurrently (the two child spawns overlap via runProbe); results are
- * assembled in the same order the synchronous version produced them, keeping
- * the report byte-identical.
+ * concurrently (the child spawns overlap via runProbe and runChild); results
+ * are assembled in the same order the synchronous version produced them,
+ * keeping the report byte-identical.
  */
 export async function runDoctorChecks(
 	repoRoot: string,
@@ -252,6 +340,7 @@ export async function runDoctorChecks(
 		astGrepCheck(),
 		tmuxCheck(),
 		gitIdentityCheck(repoRoot),
+		githubCheck(),
 		torusStateCheck(),
 		sandboxCheck(),
 		platformCheck(),
@@ -261,7 +350,8 @@ export async function runDoctorChecks(
 
 export function registerDoctor(pi: ExtensionAPI): void {
 	pi.registerCommand("doctor", {
-		description: "Health-check torus: engine pin, auth, MCP, LSP, ast-grep, tmux, git, state dirs",
+		description:
+			"Health-check torus: engine pin, auth, MCP, LSP, ast-grep, tmux, git, GitHub, state dirs",
 		handler: async (_args, ctx) => {
 			const { resolveEngineBin } = await import("../engine-child.ts");
 			const { repoRoot } = await import("../registry.ts");

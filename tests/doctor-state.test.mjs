@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 const { runDoctorChecks, formatDoctorReport } = await import("../extensions/doctor/index.ts");
+const { GH_NOT_FOUND_MESSAGE, UPGRADE_MESSAGE } = await import("../extensions/tracker/github.ts");
 
 const CHECK_ORDER = [
 	"torus",
@@ -17,10 +18,45 @@ const CHECK_ORDER = [
 	"ast-grep",
 	"tmux",
 	"git identity",
+	"github",
 	"torus state",
 	"sandbox",
 	"platform",
 ];
+
+const GH_LOGGED_OUT = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "gh version 2.106.1 (stub)"; exit 0; fi
+exit 1
+`;
+
+const GH_LOGGED_IN = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "gh version 2.106.1 (stub)"; exit 0; fi
+if [ "$*" = "auth status" ]; then exit 0; fi
+exit 1
+`;
+
+const GH_BELOW_FLOOR = `#!/bin/sh
+echo "gh version 2.63.0"
+exit 0
+`;
+
+// Shaped like the real output: the host on its own line, then the account's status.
+const GH_AUTH_REFUSED = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "gh version 2.106.1 (stub)"; exit 0; fi
+if [ "$*" = "auth status" ]; then
+	echo "github.com" >&2
+	echo "  X boom" >&2
+	exit 1
+fi
+exit 1
+`;
+
+/** Put a stand-in `gh` into a fixture's `stubBin`, first on the PATH the doctor runs under, so no case consults the host's gh. */
+function writeGhStub(stubBin, script) {
+	const file = path.join(stubBin, "gh");
+	writeFileSync(file, script);
+	chmodSync(file, 0o755);
+}
 
 function fixture() {
 	const base = mkdtempSync(path.join(tmpdir(), "doctor-state-"));
@@ -41,6 +77,7 @@ function fixture() {
 	mkdirSync(stubBin);
 	writeFileSync(path.join(stubBin, "which"), "#!/bin/sh\nexit 0\n");
 	chmodSync(path.join(stubBin, "which"), 0o755);
+	writeGhStub(stubBin, GH_LOGGED_OUT);
 	return { base, repoRoot, agentDir, homeDir, stubBin };
 }
 
@@ -70,6 +107,10 @@ function doctorEnv(fx) {
 		TMUX: undefined,
 		GIT_CONFIG_GLOBAL: "/dev/null",
 		GIT_CONFIG_SYSTEM: "/dev/null",
+		GIT_AUTHOR_NAME: undefined,
+		GIT_AUTHOR_EMAIL: undefined,
+		GIT_COMMITTER_NAME: undefined,
+		GIT_COMMITTER_EMAIL: undefined,
 	};
 }
 
@@ -103,7 +144,12 @@ test("full check set resolves in the documented order with stable statuses and d
 	assert.equal(byName.tmux.status, "warn");
 	assert.equal(byName.tmux.detail, "installed but not in a tmux session (no live panes)");
 	assert.equal(byName["git identity"].status, "warn");
-	assert.equal(byName["git identity"].detail, "no user.email in this repo");
+	assert.equal(
+		byName["git identity"].detail,
+		"no commit identity: set user.name and user.email, or GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL",
+	);
+	assert.equal(byName.github.status, "warn");
+	assert.equal(byName.github.detail, "not authenticated: set GH_TOKEN or run gh auth login");
 	assert.equal(byName["torus state"].status, "ok");
 	assert.equal(byName["torus state"].detail, `${fx.homeDir} writable`);
 	assert.equal(byName.sandbox.status, "warn");
@@ -111,8 +157,8 @@ test("full check set resolves in the documented order with stable statuses and d
 	assert.equal(byName.platform.status, "ok");
 	assert.equal(byName.platform.detail, "no gate decisions recorded");
 	const report = formatDoctorReport(checks);
-	assert.match(report, /^torus doctor — 12 checks: 0 fail, 4 warn/);
-	assert.equal(report.split("\n").length, 13);
+	assert.match(report, /^torus doctor — 13 checks: 0 fail, 5 warn/);
+	assert.equal(report.split("\n").length, 14);
 });
 
 test("engine check reports ok when the pin matches the running version", async (t) => {
@@ -155,4 +201,65 @@ test("failure paths: missing engine binary, missing mcp dir, empty agent dir, un
 	assert.equal(byName["mcp servers"].detail, "extensions/mcp missing");
 	assert.equal(byName["torus state"].status, "fail");
 	assert.match(byName["torus state"].detail, /^.*not writable: /);
+});
+
+test("github: an authenticated gh above the floor is ok", async (t) => {
+	const fx = fixture();
+	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
+	writeGhStub(fx.stubBin, GH_LOGGED_IN);
+	const checks = await withEnv(doctorEnv(fx), () =>
+		runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"),
+	);
+	const github = checks.find((check) => check.name === "github");
+	assert.equal(github.status, "ok");
+	assert.equal(github.detail, "gh 2.106.1, authenticated");
+});
+
+test("github: a gh below the tracker's floor warns with the upgrade message", async (t) => {
+	const fx = fixture();
+	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
+	writeGhStub(fx.stubBin, GH_BELOW_FLOOR);
+	const checks = await withEnv(doctorEnv(fx), () =>
+		runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"),
+	);
+	const github = checks.find((check) => check.name === "github");
+	assert.equal(github.status, "warn");
+	assert.equal(github.detail, `gh 2.63.0: ${UPGRADE_MESSAGE}`);
+});
+
+test("github: a gh missing from the PATH warns with the install message", async (t) => {
+	const fx = fixture();
+	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
+	const emptyPath = path.join(fx.base, "empty-path");
+	mkdirSync(emptyPath);
+	const checks = await withEnv({ ...doctorEnv(fx), PATH: emptyPath }, () =>
+		runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"),
+	);
+	const github = checks.find((check) => check.name === "github");
+	assert.equal(github.status, "warn");
+	assert.equal(github.detail, GH_NOT_FOUND_MESSAGE);
+});
+
+test("github: an unauthenticated gh warns with the first line gh printed", async (t) => {
+	const fx = fixture();
+	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
+	writeGhStub(fx.stubBin, GH_AUTH_REFUSED);
+	const checks = await withEnv(doctorEnv(fx), () =>
+		runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"),
+	);
+	const github = checks.find((check) => check.name === "github");
+	assert.equal(github.status, "warn");
+	assert.equal(github.detail, "not authenticated: set GH_TOKEN or run gh auth login; gh: X boom");
+});
+
+test("git identity: the identity a commit would carry from the environment is ok", async (t) => {
+	const fx = fixture();
+	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
+	const checks = await withEnv(
+		{ ...doctorEnv(fx), GIT_AUTHOR_NAME: "torus", GIT_AUTHOR_EMAIL: "torus@example.com" },
+		() => runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"),
+	);
+	const identity = checks.find((check) => check.name === "git identity");
+	assert.equal(identity.status, "ok");
+	assert.equal(identity.detail, "torus <torus@example.com>");
 });

@@ -91,7 +91,11 @@ const MAX_TASKS_PER_WAVE = 50;
 const RATE_LIMIT_RE = /rate limit|secondary rate limit|abuse detection/i;
 const RATE_LIMITED_MESSAGE =
 	"rate limited by GitHub: rerun the same command to resume; already-published tickets are skipped";
-const UPGRADE_MESSAGE = `upgrade gh: the sub-issue and dependency flags and the blockedBy read were verified on ${GH_FLOOR}`;
+export const UPGRADE_MESSAGE = `upgrade gh: the sub-issue and dependency flags and the blockedBy read were verified on ${GH_FLOOR}`;
+/** `gh` is not installed: the one wording for the tracker's exit-code-3 error and the doctor's warn line. */
+export const GH_NOT_FOUND_MESSAGE = `gh not found: install gh ${GH_FLOOR} or newer`;
+/** The login step, the one wording for the tracker's unauthenticated error and the doctor's warn line. */
+export const GH_AUTH_MESSAGE = "run gh auth login";
 /** The issue number in the URL `gh issue create` prints (`https://github.com/<owner>/<repo>/issues/<n>`, no trailing slash). */
 const ISSUE_URL_RE = /\/issues\/(\d+)/;
 /** `gh version X.Y.Z`, the first line of `gh --version`. */
@@ -246,7 +250,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		if (probe.state === "unauthenticated") {
 			const auth = probeResult(probe.authResult);
 			if (auth.status === null) throw spawnFailure(auth, ["auth", "status"]);
-			throw new TrackerError("run gh auth login", 3, ["auth", "status"], auth.stderr);
+			throw new TrackerError(GH_AUTH_MESSAGE, 3, ["auth", "status"], auth.stderr);
 		}
 		ready = true;
 	}
@@ -571,12 +575,7 @@ function labelNames(result: RunGhResult, args: string[]): string[] {
 function spawnFailure(result: RunGhResult, args: string[]): TrackerError {
 	const error = result.error;
 	if (error !== undefined && "code" in error && error.code === "ENOENT") {
-		return new TrackerError(
-			`gh not found: install gh ${GH_FLOOR} or newer`,
-			3,
-			args,
-			result.stderr,
-		);
+		return new TrackerError(GH_NOT_FOUND_MESSAGE, 3, args, result.stderr);
 	}
 	return new TrackerError(
 		`gh could not run: ${error?.message ?? "no exit status"}`,
@@ -593,7 +592,7 @@ function probeResult(result: RunGhResult | null): RunGhResult {
 }
 
 /** True when `gh --version` names a version below GH_FLOOR, or none at all: the floor is a requirement, so an unreadable version does not pass. */
-function belowFloor(stdout: string): boolean {
+export function belowFloor(stdout: string): boolean {
 	const match = VERSION_RE.exec(stdout);
 	if (match === null) return true;
 	for (let i = 0; i < 3; i += 1) {
@@ -603,6 +602,12 @@ function belowFloor(stdout: string): boolean {
 		if (part !== floor) return part < floor;
 	}
 	return false;
+}
+
+/** The version `gh --version` printed as `X.Y.Z`, or the empty string when its line does not parse. */
+export function ghVersion(stdout: string): string {
+	const match = VERSION_RE.exec(stdout);
+	return match === null ? "" : [match[1], match[2], match[3]].join(".");
 }
 
 /** The command as typed, its outcome, and its stderr: what a person needs to see what failed and rerun it. */
