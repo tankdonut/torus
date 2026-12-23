@@ -448,6 +448,8 @@ function sharedSandboxState(): { state: SandboxState } {
 }
 const shared = sharedSandboxState();
 let activationPromise: Promise<SandboxState> | null = null;
+/** Set by session_shutdown when it lands while activation is still in flight. */
+let shutdownDuringActivation = false;
 let activeManager: SandboxManagerLike | null = null;
 /** Whether this registration runs under the ci trust profile (wrap-failure framing). */
 let activeCiProfile = false;
@@ -856,7 +858,12 @@ function subscribeSandboxHandlers(pi: ExtensionAPI): void {
 		activeSignRelay = null;
 		if (relay) void relay.stop();
 		const manager = activeManager;
-		if (!manager) return undefined;
+		if (!manager) {
+			// Activation still in flight: nothing to reset yet, so registerSandbox
+			// tears down whatever it initializes once its promise settles.
+			shutdownDuringActivation = activationPromise !== null;
+			return undefined;
+		}
 		activeManager = null;
 		activationPromise = null;
 		activeCommands.clear();
@@ -976,6 +983,15 @@ export async function registerSandbox(_pi: ExtensionAPI, deps?: SandboxDeps): Pr
 		deps.seededHosts?.() ?? [],
 	);
 	shared.state = await activationPromise;
+	activationPromise = null;
+	// A session_shutdown that landed mid-activation found no manager to reset.
+	// By now initialize() has started bridge processes and a listener that only
+	// reset() releases: without it the process outlives its session.
+	if (shutdownDuringActivation) {
+		shutdownDuringActivation = false;
+		if (shared.state.active) await deps.manager.reset();
+		return;
+	}
 	setSandboxStatus(chipText(shared.state));
 	if (shared.state.active) activeManager = deps.manager;
 	await maybeStartSignRelay(deps);

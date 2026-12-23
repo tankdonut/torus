@@ -626,6 +626,49 @@ test("session_shutdown: reset runs once and the sandbox goes inert", async () =>
 	assert.equal(manager.calls.reset, 1);
 });
 
+test("session_shutdown during in-flight activation: the manager is reset once activation settles", async () => {
+	const manager = sandboxManagerFake();
+	const pi = handlerPi();
+	const previous = process.env.TORUS_SANDBOX;
+	process.env.TORUS_SANDBOX = "full";
+	// Hold the probe open so shutdown lands before initialize() has run.
+	let releaseProbe;
+	const probing = new Promise((resolve) => {
+		releaseProbe = resolve;
+	});
+	try {
+		const registered = registerSandbox(pi, {
+			manager,
+			async probe() {
+				await probing;
+				return { errors: [] };
+			},
+		});
+		await pi.handlers.session_shutdown(undefined, {
+			ui: { setStatus() {}, theme: { fg: (_c, t) => t } },
+		});
+		releaseProbe();
+		await registered;
+	} finally {
+		if (previous === undefined) delete process.env.TORUS_SANDBOX;
+		else process.env.TORUS_SANDBOX = previous;
+	}
+	assert.equal(manager.calls.initialize, 1, "activation still runs to completion");
+	assert.equal(
+		manager.calls.reset,
+		1,
+		"whatever a post-shutdown initialize() started is torn down, or the process outlives its session",
+	);
+	const result = await pi.handlers.tool_call({
+		type: "tool_call",
+		toolName: "bash",
+		toolCallId: "tc-late",
+		input: { command: "ls" },
+	});
+	assert.equal(result, undefined);
+	assert.equal(manager.calls.wrap, 0, "no manager went live after shutdown");
+});
+
 test("resolveAdditionalWritableRoots: git common dir + worktrees root + scratch root, absent pieces skipped", () => {
 	const repo = mkdtempSync(path.join(tmpdir(), "torus-sbx-repo-"));
 	const outside = mkdtempSync(path.join(tmpdir(), "torus-sbx-out-"));
