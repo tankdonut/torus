@@ -11,6 +11,7 @@ import {
 	readlinkSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -824,6 +825,83 @@ test("without gh on PATH, Apply reports the refused tracker init and skips the A
 	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
 	assert.ok(!existsSync(path.join(fx.repo, "docs")), "no pointer was written");
+});
+
+test("an init failure that is not a refusal reports tracker init failed, skips the reference, and writes nothing", async () => {
+	const fx = fixture();
+	// The stub answers --version and auth status like gh does, then the first
+	// `label create` exits 1: init gets past its check and fails mid-run, the
+	// way a real gh failure behind the once-per-run check reaches the command.
+	writeFileSync(
+		path.join(fx.bin, "gh"),
+		[
+			"#!/bin/sh",
+			'if [ -n "$SETUP_GH_LOG" ]; then echo "$@" >> "$SETUP_GH_LOG"; fi',
+			'case "$1" in',
+			'\t--version) echo "gh version 2.104.0 (stub)";;',
+			'\tauth) [ "$2" = status ] && exit 0;;',
+			'\tlabel) [ "$2" = list ] && echo "[]";;',
+			"esac",
+			'[ "$1" = label ] && [ "$2" = create ] && exit 1',
+			"exit 0",
+			"",
+		].join("\n"),
+	);
+	chmodSync(path.join(fx.bin, "gh"), 0o755);
+	const log = path.join(fx.base, "gh.log");
+	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
+	const { notifications, dialogs } = await runFlow(
+		fx,
+		fx.repo,
+		{ select: [APPLY_BOTH, DONE] },
+		{ SETUP_GH_LOG: log },
+	);
+	assert.equal(notifications[0].type, "warning");
+	assert.match(notifications[1].message, /^tracker init failed \(1\): /);
+	assert.equal(notifications[1].type, "error");
+	assert.equal(notifications[2].message, "AGENTS.md: reference skipped, no tracker pointer");
+	assert.equal(notifications[2].type, "warning");
+	assert.deepEqual(notifications[3], {
+		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
+		type: "warning",
+	});
+	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
+	const created = readFileSync(log, "utf8")
+		.split("\n")
+		.filter((line) => line.startsWith("label create "));
+	assert.equal(created.length, 1, "init stops at the first failed label create");
+	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
+	assert.ok(!existsSync(path.join(fx.repo, "docs")), "no pointer was written");
+});
+
+test("a successful init without a pointer skips the reference: the decision re-reads the pointer, not the exit status", async () => {
+	const fx = fixture();
+	// `docs` is a regular file, so init's pointer write fails and init still
+	// exits 0: only a fresh read of the pointer can decide the reference.
+	writeFileSync(path.join(fx.repo, "docs"), "");
+	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] });
+	assert.deepEqual(notifications[0], {
+		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
+		type: "warning",
+	});
+	assert.deepEqual(notifications[1], {
+		message: "tracker init: kind github; repo acme/widgets; labels ensured 15",
+		type: "info",
+	});
+	assert.equal(notifications[2].message, "AGENTS.md: reference skipped, no tracker pointer");
+	assert.equal(notifications[2].type, "warning");
+	assert.deepEqual(notifications[3], {
+		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
+		type: "warning",
+	});
+	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
+	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
+	assert.ok(
+		statSync(path.join(fx.repo, "docs")).isFile(),
+		"docs stays a file; no pointer appeared",
+	);
+	assert.ok(!existsSync(path.join(fx.repo, "docs", "agents")));
 });
 
 test("with the tracker off, Apply names no write for it: the scope bar and the session lines remain", async () => {
