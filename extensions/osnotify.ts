@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { runChild } from "./child-run.ts";
 import { knobBoolean, parseZeroDisables } from "./config/knobs.ts";
-import { formatDuration, formatTokens, shortModel, statusGlyphText } from "./fleet/theme-kit.ts";
+import { formatDuration, formatTokens, shortModel, statusGlyphText } from "./theme-kit.ts";
 import { MARKER } from "./markers.ts";
 import { dbusNotify } from "./osnotify-dbus.ts";
 import { previewLine } from "./text.ts";

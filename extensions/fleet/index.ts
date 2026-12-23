@@ -22,7 +22,7 @@ import {
 	externalRunIcon,
 	formatDuration,
 	type Theme,
-} from "./theme-kit.ts";
+} from "../theme-kit.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

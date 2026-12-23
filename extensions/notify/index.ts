@@ -7,7 +7,7 @@ import {
 	type StatusState,
 	statusGlyph,
 	teamName,
-} from "../fleet/theme-kit.ts";
+} from "../theme-kit.ts";
 import { MARKER, parseMarkerType, TORUS_MARKER } from "../markers.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { FLEET_OPENER, listExternalRuns } from "../registry.ts";

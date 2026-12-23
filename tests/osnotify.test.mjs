@@ -5,7 +5,7 @@ import { test } from "node:test";
 // the exact notify-send argv (grouping hints, transient policy, replaces-id
 // chaining). The spawn path itself lives in osnotify-spawn.test.mjs.
 const osnotify = await import("../extensions/osnotify.ts");
-const themeKit = await import("../extensions/fleet/theme-kit.ts");
+const themeKit = await import("../extensions/theme-kit.ts");
 const text = await import("../extensions/text.ts");
 
 const INFO = {

@@ -28,7 +28,7 @@ import { Type } from "typebox";
 import { resolveProfileSource } from "../automode-policy/config.ts";
 import { runChild } from "../child-run.ts";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
-import { flattenPreview } from "../fleet/theme-kit.ts";
+import { flattenPreview } from "../theme-kit.ts";
 import { projectStateDir } from "../fsutil.ts";
 import { incognitoActive, incognitoSweep } from "../incognito.ts";
 import { MARKER } from "../markers.ts";

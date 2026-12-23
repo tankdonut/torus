@@ -10,7 +10,7 @@
 
 import { spawnSync } from "node:child_process";
 import { runChild } from "./child-run.ts";
-import { type StatusState, statusGlyphText } from "./fleet/theme-kit.ts";
+import { type StatusState, statusGlyphText } from "./theme-kit.ts";
 
 export interface CheckResult {
 	name: string;

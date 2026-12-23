@@ -287,7 +287,7 @@ test("formatCost rounds to 3 decimals at every magnitude like the engine footer"
 });
 
 test("flattenPreview flattens whitespace and truncates with ellipsis", async () => {
-	const { flattenPreview } = await import("../extensions/fleet/theme-kit.ts");
+	const { flattenPreview } = await import("../extensions/theme-kit.ts");
 	assert.equal(flattenPreview("a\n  b\t\tc", 20), "a b c");
 	assert.equal(flattenPreview("x".repeat(80), 60).length, 60);
 	assert.ok(flattenPreview("x".repeat(80), 60).endsWith("…"));
@@ -296,7 +296,7 @@ test("flattenPreview flattens whitespace and truncates with ellipsis", async () 
 });
 
 test("formatTokens and shortModel format compactly", async () => {
-	const { formatTokens, shortModel } = await import("../extensions/fleet/theme-kit.ts");
+	const { formatTokens, shortModel } = await import("../extensions/theme-kit.ts");
 	assert.equal(formatTokens(12), "12");
 	assert.equal(formatTokens(1234), "1.2k");
 	assert.equal(formatTokens(2_500_000), "2.5M");

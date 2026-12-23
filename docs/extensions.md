@@ -501,7 +501,7 @@ No tools or commands.
 
 - **Shortcuts:** `alt+1`..`alt+9`: open the fleet browser directly in the Nth running agent's detail view
 - **Hooks:** `session_start`: install the `torus-fleet` widget
-- **Interactions:** `registry.ts` + `fleet/theme-kit.ts` (shared presentation kit also used by browser, notify, roster); opens the browser overlay via the shared `FLEET_OPENER` slot (the same path notify's clickable transcript lines use)
+- **Interactions:** `registry.ts` + `theme-kit.ts` (shared presentation kit also used by browser, notify, roster); opens the browser overlay via the shared `FLEET_OPENER` slot (the same path notify's clickable transcript lines use)
 
 Segments are ordered oldest-delegation-first and their numbers match the `alt+N` shortcuts; idle team members rest on a dim dot and show `idle` in place of their age, which counts active time only, so the clock pauses over idle spells. Every chip is click-routed in the footer-button style (hover-bolds, accent for the count chip and all-hint): a segment opens that run's detail, the count chip, `+N`, and `alt+t all` open the fleet list. Clicks land only under fullscreen TUI mode: pi's regular inline mode enables no mouse reporting at all. Up to 4 segments fit before the rest fold into `+N`.
 
@@ -577,7 +577,7 @@ Subcommands: `send <teamId> --as <name> --to <member> <text>` and `members <team
 The @-mention surface: handles become addresses in the main input box, not labels for fleet views.
 
 - **Hooks:** `input` intercepts a leading `@handle <message>` and routes it; `session_start` installs the editor completion provider and stashes the theme; a markdown transformer colors mentions in rendered prose
-- **Interactions:** registry (running delegations, team records), `team-runtime.ts` (`deliverMail`), `fleet/theme-kit.ts` (`entityColor`)
+- **Interactions:** registry (running delegations, team records), `team-runtime.ts` (`deliverMail`), `theme-kit.ts` (`entityColor`)
 
 Typing `@handle <message>` steers the named running delegation through the same registry control the fleet browser's `s` key and the model's `torus_steer` tool use; a run that cannot take input reports that instead of guessing. `@name <text>` to a team member appends to the member's inbox as `lead`, the same path `team_msg` uses, and the supervisor's inbox poll picks it up within seconds. The member's own registry record is never steered directly: a second prompt stream would race the supervisor's cycle, so the mailbox is the sanctioned path. A bare `@handle` prints the target's status line. A mention matching nothing falls through to the normal prompt, so `@path` file attachments keep working; a name matching several targets refuses and lists them.
 

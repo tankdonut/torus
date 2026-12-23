@@ -27,8 +27,8 @@ Known srt gaps: unreliable signal/exit-code propagation (upstream #602/#603/#635
 | `extensions/osnotify.ts` | desktop toasts (summary+body, @handle label, duration/preview/stats; grouped under a torus desktop entry with a resolvable Exec; running-late ping after 45s, replaced in place by the finish toast via replaces-id; suppressed per member on team_delete in favor of one combined shutdown toast; failures critical+persistent, low-value toasts transient); sends over one persistent session-bus connection per engine (`extensions/osnotify-dbus.ts`, dbus-native loaded on first toast) so GNOME keeps the grouped source alive while the engine runs, falling back to notify-send when no bus is reachable; `TORUS_NOTIFY=0` opt-out | registry, monitor, notify |
 | `extensions/persona-theme.ts` | Persona-colored editor border | prompts |
 | `extensions/transcript.ts` | Session transcript location/parsing, live tail | browser |
-| `extensions/fleet/theme-kit.ts` | Shared fleet rendering (colors, spinner, tokens, icons) | browser, fleet, notify, roster |
-| `extensions/fleet/panes.ts` | Delegation tmux pane lifecycle: open a pane tailing the delegation log, kill it on finish; `TORUS_TMUX=0` opt-out | registry |
+| `extensions/theme-kit.ts` | Shared fleet rendering (colors, spinner, tokens, icons) | browser, fleet, notify, roster |
+| `extensions/tmux-panes.ts` | Delegation tmux pane lifecycle: open a pane tailing the delegation log, kill it on finish; `TORUS_TMUX=0` opt-out | registry |
 | `extensions/hashline/core.ts` | Anchor hashing/parsing/edit semantics | hashline |
 | `extensions/platform.ts` | Platform vocabulary, `PLATFORM_SUPPORT` and `GateDecision` types, `currentPlatform()` honoring `TORUS_PLATFORM`, `gateExtension()` load gate recording decisions on a shared slot with one-time skip notices, `platformDecisions()` for `/doctor`; never throws | every extension module, doctor |
 

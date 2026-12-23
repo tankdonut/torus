@@ -5,7 +5,7 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { flattenPreview, type StatusState, statusGlyphText } from "../fleet/theme-kit.ts";
+import { flattenPreview, type StatusState, statusGlyphText } from "../theme-kit.ts";
 import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { currentSessionId, setCurrentSessionId } from "../registry.ts";

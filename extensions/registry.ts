@@ -15,8 +15,8 @@ import {
 	statSync,
 } from "node:fs";
 import path from "node:path";
-import { killPane, tmuxPaneFor } from "./fleet/panes.ts";
-import { flattenPreview } from "./fleet/theme-kit.ts";
+import { killPane, tmuxPaneFor } from "./tmux-panes.ts";
+import { flattenPreview } from "./theme-kit.ts";
 import {
 	formatCost,
 	projectKeyFor,

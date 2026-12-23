@@ -14,7 +14,7 @@ import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
-import { flattenPreview } from "../fleet/theme-kit.ts";
+import { flattenPreview } from "../theme-kit.ts";
 import { parseFrontmatter } from "../frontmatter.ts";
 import { readJson, splitList, torusHome, writeJson } from "../fsutil.ts";
 import { incognitoActive, incognitoSweep } from "../incognito.ts";

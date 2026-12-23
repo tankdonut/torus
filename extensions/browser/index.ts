@@ -36,7 +36,7 @@ import {
 	shortModel,
 	type Theme,
 	teamBadgeText,
-} from "../fleet/theme-kit.ts";
+} from "../theme-kit.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	type DelegationRecord,

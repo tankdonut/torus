@@ -11,7 +11,7 @@ import { after, test } from "node:test";
 const HOME = mkdtempSync(path.join(tmpdir(), "torus-notify-markers-test-"));
 process.env.TORUS_HOME = HOME;
 
-const { entityColor } = await import("../extensions/fleet/theme-kit.ts");
+const { entityColor } = await import("../extensions/theme-kit.ts");
 const registry = await import("../extensions/registry.ts");
 const notify = await import("../extensions/notify/index.ts");
 

@@ -29,7 +29,7 @@ import {
 	type AutocompleteProvider,
 	fuzzyFilter,
 } from "@earendil-works/pi-tui";
-import { entityColor } from "../fleet/theme-kit.ts";
+import { entityColor } from "../theme-kit.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { listDelegations, listTeams, steerDelegation } from "../registry.ts";
 import { THEME_SLOT } from "../shared-state.ts";
