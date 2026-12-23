@@ -1,5 +1,5 @@
-[38;2;126;136;142mtorus-roadmap, torus-tdd, torus-tracker, torus-triage, update-opencode-plugins, web-design-guidelines, writing-guidelines,
-writing-skills[39m
+[38;2;126;136;142mtorus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-research, torus-retro, torus-roadmap,
+torus-tdd, torus-tracker, torus-triage[39m
 
 [38;2;205;154;34m[Extensions][39m
 [38;2;126;136;142m  acp, ask, astgrep, automode, browser, cc-safety-net, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards,

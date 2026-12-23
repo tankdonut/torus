@@ -1,11 +1,11 @@
+[38;2;126;136;142mtorus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-research, torus-retro, torus-roadmap,
+torus-tdd, torus-tracker, torus-triage[39m
 
 [38;2;205;154;34m[Extensions][39m
 [38;2;126;136;142m  acp, ask, astgrep, automode, browser, cc-safety-net, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards,
 handles, handoff, hashline, incognito, interactive, mcp, memory, monitor, notify, pathmask, prompts, providers, roster, sandbox,
 session-title, sessions, setup, team, todo, ui, vision, work, worktrees[39m
 
-
- [38;2;205;154;34mWarning: tmux extended-keys is off. Modified Enter keys may not work. Add `set -g extended-keys on` to ~/.tmux.conf and restart tmux.[39m
 
  [38;2;126;136;142mproviders: zai=true opencode-go=true radius=true
 [39m [38;2;126;136;142mbuilder: Executes one self-contained implementation task: code, tests, verification, no delegation. Dispatch for build tasks with

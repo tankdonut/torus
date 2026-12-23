@@ -22,6 +22,14 @@
  * the lead session takes no model turns (slash dispatches are direct tool
  * calls). TORUS_DREAMING=0 keeps the idle dreamer from spawning mid-capture,
  * and PI_SKIP_VERSION_CHECK=1 keeps pi's update banner out of the grabs.
+ *
+ * The session runs on its own tmux server (socket torus-site-capture): it
+ * loads the operator's tmux config, but its global options are this
+ * script's to set, and extended-keys is on there in csi-u form, the setup
+ * the engine's boot check asks for, so it prints no tmux warning into the
+ * scenes. The engine boots with --no-skills plus a --skill per package.json
+ * pi.skills entry: the boot header lists the skills torus ships and none of
+ * the operator's.
  */
 
 import { spawnSync } from "node:child_process";
@@ -43,6 +51,14 @@ const repoRoot = resolve(siteRoot, "..");
 const tuiRoot = resolve(siteRoot, "src", "tui");
 
 const SESSION = "torus-site-capture";
+const SOCKET = SESSION;
+// The boot header lists every discovered skill, the operator's included;
+// the landing shows what torus ships. Discovery off plus the package's own
+// skill roots loads exactly that set, read from package.json so it cannot
+// drift from the source of truth.
+const PACKAGED_SKILLS =
+	JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8")).pi?.skills ?? [];
+const SKILL_ARGS = PACKAGED_SKILLS.flatMap((dir) => ["--skill", dir]);
 // The column count every scene renders at. The landing's terminal frame
 // shows ~138 columns at desktop width; 136 fills it while keeping a sliver
 // of margin at 1280px viewports.
@@ -61,7 +77,7 @@ const TEAM_MESSAGE = [
 ].join(" ");
 
 const tmux = (args, opts = {}) =>
-	spawnSync("tmux", args, { encoding: "utf8", timeout: 15_000, ...opts });
+	spawnSync("tmux", ["-L", SOCKET, ...args], { encoding: "utf8", timeout: 15_000, ...opts });
 const run = (command, env = {}) =>
 	spawnSync(command, {
 		shell: true,
@@ -104,6 +120,9 @@ const redact = (text) => {
 const capture = (pane, name, outDir) => {
 	const colored = tmux(["capture-pane", "-e", "-p", "-t", pane]);
 	if (colored.status !== 0) throw new Error(`capture failed for ${name}`);
+	if (colored.stdout.includes("tmux extended-keys")) {
+		throw new Error(`${name}: the engine's tmux extended-keys warning reached the capture`);
+	}
 	writeFileSync(resolve(outDir, `${name}.ans`), redact(colored.stdout));
 	console.log(`site: captured ${name}`);
 };
@@ -263,7 +282,20 @@ const boot = (theme = "dark") => {
 		// The capture boots on the first leg the probe found answering (zai
 		// preferred): the statusline must show a provider actually serving the
 		// session, and a dead chain head poisons every captured scene.
-		`env TORUS_STATE_DIR=${stateDir} TORUS_DREAMING=0 PI_SKIP_VERSION_CHECK=1 ./runtime/bin/torus.mjs --use-theme ${theme} --model ${captureChain[0]}`,
+		`env TORUS_STATE_DIR=${stateDir} TORUS_DREAMING=0 PI_SKIP_VERSION_CHECK=1 ./runtime/bin/torus.mjs --use-theme ${theme} --model ${captureChain[0]} --no-skills ${SKILL_ARGS.join(" ")}`,
+		// The engine's boot check reads the server's global extended-keys and
+		// -format and warns unless they are on and csi-u; set both as the
+		// session starts, before the pane can paint.
+		";",
+		"set",
+		"-g",
+		"extended-keys",
+		"on",
+		";",
+		"set",
+		"-g",
+		"extended-keys-format",
+		"csi-u",
 	]);
 };
 
@@ -502,6 +534,10 @@ function runTeamScene() {
 	teardown(stateDir, true);
 }
 
+if (PACKAGED_SKILLS.length === 0) {
+	console.error("site: package.json lists no pi.skills; the boot capture would show no skills");
+	process.exit(1);
+}
 if (run("test -d node_modules/@earendil-works/pi-coding-agent").status !== 0) {
 	console.error("site: engine missing; run npm install at the repo root first");
 	process.exit(1);

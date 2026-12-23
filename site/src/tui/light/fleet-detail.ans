@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [3m[38;2;150;160;164mI still need the remaining chunks of registry.ts: lines ~831-1100 (partially seen) and 1101-1546. The middle chunk got truncated
-[0m [3m[38;2;150;160;164m(lines 831-1000ish: repoRoot rest, listDelegations, resetRegistryForTesting, DelegationStartOptions, startDelegation, appendAction,
-[0m [3m[38;2;150;160;164mattachSessionId, updateDelegation). Let me read those. Also 1101-1546 for RECORD_TEXT_CAP, parseLastTurnText, readFullRecordText,
-[0m [3m[38;2;150;160;164mrehydrateFromLogs, recoverRun, recoverSession, SessionEndReason, registryShutdown.[0m
+[39m[48;2;37;65;49m
 
- One more parallel read to cover the remaining registry.ts ranges (831–1100 and 1101–end).
+[49m [3m[38;2;150;160;164mI have fsutil.ts fully covered now. For registry.ts I need the remaining sections: lines 560-1560. Let me read those chunks.[0m
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:831-1100[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:560-859[39m
 
 
 
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1101-1550[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:860-1159[39m
 
 
-[49m [3m[38;2;150;160;164mI still have a gap in registry.ts lines 1305-1464 (recoverRun, recoverSession area), and 1551-1560. Let me read those to be complete,
-[0m [3m[38;2;150;160;164mplus fsutil.ts 460-547 is already covered. Let me check lines 1305-1464 and 1551-1560.[0m
-
- One small gap remains in registry.ts (lines ~1305–1464 and the file tail). Reading both.
+[49m [3m[38;2;150;160;164mLet me read the last chunk of registry.ts (lines 1160-1560).[0m
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1305-1464[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1160-1559[39m
 
 
+[49m [3m[38;2;150;160;164mNow I have full coverage of both files. Let me also double-check the missing section of registry.ts between lines ~1366-1477
+[0m [3m[38;2;150;160;164m(recoverRun, recoverSession) since those were exported. Let me read lines 1366-1477 briefly to confirm the summaries for recoverRun
+[0m [3m[38;2;150;160;164mand recoverSession.[0m
 
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1551-1565[39m
+ Let me verify the last two exported functions I haven't fully seen (recoverRun, recoverSession).
+
+[48;2;37;65;49m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1366-1480[39m
 
 
 [38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠇ live[39m [38;2;126;136;142mt5 · 34.9k→1.5k · $0.008 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt6 · 33.9k→858 · $0.009 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
