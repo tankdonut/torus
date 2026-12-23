@@ -32,6 +32,7 @@ function toolPin(plugin) {
 
 const nodePin = toolPin("nodejs");
 const astGrepPin = dockerfileArg("AST_GREP_VERSION");
+const ghPin = dockerfileArg("GH_VERSION");
 
 test("container: bun version comes from .tool-versions; node base is a Dockerfile literal", () => {
 	const bunPin = toolPin("bun");
@@ -121,6 +122,10 @@ test("container: runtime-stage apt install ships every agent runtime dep", () =>
 		"ripgrep",
 		"libnotify-bin",
 		"ca-certificates",
+		"openssh-client",
+		"procps",
+		"jq",
+		"tini",
 	]) {
 		assert.ok(
 			new RegExp(`\\b${pkg}\\b`).test(aptText),
@@ -131,14 +136,58 @@ test("container: runtime-stage apt install ships every agent runtime dep", () =>
 
 test("container: Dockerfile keeps torus entrypoint, non-root user, no build-stage npmrc", () => {
 	assert.ok(
-		dockerfile.includes('ENTRYPOINT ["torus"]'),
-		'Dockerfile must keep ENTRYPOINT ["torus"]',
+		dockerfile.includes('ENTRYPOINT ["tini", "--", "torus"]'),
+		'Dockerfile must keep ENTRYPOINT ["tini", "--", "torus"]',
 	);
 	assert.ok(/^USER torus$/m.test(dockerfile), "Dockerfile must set USER torus");
 	assert.ok(
 		!dockerfile.includes("./make.sh npmrc"),
 		"the build stage must not generate a .npmrc — the payload ships none and its npm ci passes --legacy-peer-deps explicitly",
 	);
+});
+
+test("container: gh tarball is checksum-verified before extraction", () => {
+	for (const [name, arch] of [
+		["GH_SHA256_X86_64", "amd64"],
+		["GH_SHA256_AARCH64", "arm64"],
+	]) {
+		const recorded = dockerfileArg(name);
+		assert.ok(recorded, `Dockerfile must record ARG ${name} — the ${arch} tarball has no checksum`);
+		assert.match(recorded, /^[0-9a-f]{64}$/, `${name} must be a sha256 hex constant`);
+	}
+	// Slice from the gh case arm on: the ast-grep step's own verify and
+	// extract lines sit before it and cannot satisfy this guard.
+	const arm = /GH_SHA256="\$\{GH_SHA256_X86_64\}"/.exec(dockerfile);
+	assert.ok(
+		arm !== null,
+		"Dockerfile must keep the gh x86_64 case arm, GH_SHA256 taken from the GH_SHA256_X86_64 ARG, on one line",
+	);
+	const step = dockerfile.slice(arm.index);
+	const verifyAt = step.indexOf("sha256sum -c -");
+	const extractAt = step.indexOf("tar -xzf /tmp/gh.tar.gz");
+	assert.ok(
+		verifyAt !== -1 && extractAt !== -1 && verifyAt < extractAt,
+		"the gh tarball must pass sha256sum -c before tar -xzf",
+	);
+	assert.ok(
+		/\$\{GH_SHA256_X86_64\}/.test(dockerfile) && /\$\{GH_SHA256_AARCH64\}/.test(dockerfile),
+		"the gh verify step must compare against the recorded per-arch constants",
+	);
+});
+
+test("container: the image bakes gh's credential wiring and no commit identity", () => {
+	const froms = [...dockerfile.matchAll(/^FROM\s+\S+/gm)];
+	const runtimeStage = dockerfile.slice(froms.at(-1).index);
+	for (const wiring of [
+		"credential.https://github.com.helper",
+		"!gh auth git-credential",
+		"ENV LANG=C.UTF-8",
+	]) {
+		assert.ok(runtimeStage.includes(wiring), `runtime stage must bake: ${wiring}`);
+	}
+	for (const key of ["user.name", "user.email"]) {
+		assert.ok(!dockerfile.includes(key), `Dockerfile must not bake a commit identity (${key})`);
+	}
 });
 
 test("container: .dockerignore excludes .git, node_modules, dist", () => {
@@ -595,7 +644,9 @@ socat -V 2>&1 | head -n 2
 git --version
 rg --version | head -n 1
 ast-grep --version
-for c in typescript-language-server notify-send script which bash sg; do
+gh --version
+tini --version
+for c in typescript-language-server notify-send script which bash sg ssh scp ps pgrep jq; do
 	if command -v "$c" >/dev/null 2>&1; then echo "found $c"; else echo "MISSING $c"; fi
 done`;
 	const run = dockerRun(["run", "--rm", "--entrypoint", "sh", IMAGE, "-c", script], 120_000);
@@ -610,6 +661,11 @@ done`;
 		out.includes(`ast-grep ${astGrepPin}`),
 		`ast-grep: version must match Dockerfile pin ${astGrepPin}, got: ${out}`,
 	);
+	assert.ok(
+		out.includes(`gh version ${ghPin}`),
+		`gh: version must match Dockerfile pin ${ghPin}, got: ${out}`,
+	);
+	assert.ok(out.includes("tini version"), `tini: expected a "tini version" line, got: ${out}`);
 	for (const bin of [
 		"typescript-language-server",
 		"notify-send",
@@ -617,6 +673,11 @@ done`;
 		"which",
 		"bash",
 		"sg",
+		"ssh",
+		"scp",
+		"ps",
+		"pgrep",
+		"jq",
 	]) {
 		assert.ok(new RegExp(`found ${bin}(\\n|$)`).test(out), `${bin}: not found in container PATH`);
 	}
@@ -659,6 +720,68 @@ test("container: non-root user with writable torus home (docker-gated)", (t) => 
 		60_000,
 	);
 	assert.equal(write.status, 0, `~/.torus must be writable: ${describeResult(write)}`);
+});
+
+test("container: git reaches github.com credentials through gh (docker-gated)", (t) => {
+	if (!gated(t)) return;
+	requireImage();
+	// The baked ~/.gitconfig routes github.com HTTPS auth through
+	// `gh auth git-credential`, which reads GH_TOKEN. With the variable set,
+	// `git credential fill` resolves it. Without it nothing can answer and
+	// GIT_TERMINAL_PROMPT=0 forbids the prompt, so the lookup must fail.
+	const script =
+		"printf 'protocol=https\\nhost=github.com\\n\\n' | GIT_TERMINAL_PROMPT=0 git credential fill";
+	const withToken = dockerRun(
+		["run", "--rm", "-e", "GH_TOKEN=dummy-token", "--entrypoint", "sh", IMAGE, "-c", script],
+		60_000,
+	);
+	assert.equal(
+		withToken.status,
+		0,
+		`git credential fill must succeed with GH_TOKEN set: ${describeResult(withToken)}`,
+	);
+	assert.ok(
+		stdoutOf(withToken).includes("password=dummy-token"),
+		`git credential fill must hand git the GH_TOKEN value: ${describeResult(withToken)}`,
+	);
+	const noToken = dockerRun(["run", "--rm", "--entrypoint", "sh", IMAGE, "-c", script], 60_000);
+	assert.notEqual(
+		noToken.status,
+		0,
+		`git credential fill must fail without a token: ${describeResult(noToken)}`,
+	);
+	const out = `${stdoutOf(noToken)}\n${(noToken.stderr ?? "").trim()}`;
+	assert.ok(
+		out.includes("terminal prompts disabled"),
+		`the tokenless lookup must stop at the disabled prompt: ${describeResult(noToken)}`,
+	);
+});
+
+test("container: tracker CLI passes the gh floor check (docker-gated)", (t) => {
+	if (!gated(t)) return;
+	requireImage();
+	// A GitHub origin selects the tracker's GitHub backend, whose
+	// once-per-run check runs `gh --version` against its floor before
+	// `gh auth status`. No token is passed, so the run must stop at the auth
+	// step (exit 3): the image's gh cleared the floor, it is neither missing
+	// nor too old.
+	const script =
+		"git init -q /workspace/t && git -C /workspace/t remote add origin https://github.com/octocat/Hello-World.git && node /opt/torus/skills/torus-tracker/bin/tracker.mjs --cwd /workspace/t frontier";
+	const run = dockerRun(["run", "--rm", "--entrypoint", "sh", IMAGE, "-c", script], 60_000);
+	const out = `${stdoutOf(run)}\n${(run.stderr ?? "").trim()}`;
+	assert.equal(
+		run.status,
+		3,
+		`tracker frontier must stop at the gh auth check: ${describeResult(run)}`,
+	);
+	assert.ok(
+		out.includes("run gh auth login"),
+		`tracker must ask for gh auth: ${describeResult(run)}`,
+	);
+	assert.ok(
+		!out.includes("gh not found"),
+		`gh must be on the container PATH: ${describeResult(run)}`,
+	);
 });
 
 test("container: harness refuses to start without KAGENT_BOOTSTRAP_JSON (docker-gated)", (t) => {
