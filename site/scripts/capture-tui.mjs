@@ -20,7 +20,8 @@
  *
  * Costs a few cents: the explorer dispatch runs on a flash-tier model and
  * the lead session takes no model turns (slash dispatches are direct tool
- * calls). TORUS_DREAMING=0 keeps the idle dreamer from spawning mid-capture.
+ * calls). TORUS_DREAMING=0 keeps the idle dreamer from spawning mid-capture,
+ * and PI_SKIP_VERSION_CHECK=1 keeps pi's update banner out of the grabs.
  */
 
 import { spawnSync } from "node:child_process";
@@ -240,7 +241,7 @@ const boot = () => {
 		// the session: zai's quota is exhausted while this capture was taken,
 		// so the boot pins the model to the chain's fallback leg and the
 		// provider highlight lands on opencode-go.
-		`env TORUS_STATE_DIR=${stateDir} TORUS_DREAMING=0 ./runtime/bin/torus.mjs --use-theme dark --model opencode-go/glm-5.3-flash`,
+		`env TORUS_STATE_DIR=${stateDir} TORUS_DREAMING=0 PI_SKIP_VERSION_CHECK=1 ./runtime/bin/torus.mjs --use-theme dark --model opencode-go/glm-5.3-flash`,
 	]);
 };
 
