@@ -503,6 +503,22 @@ export function registerWork(pi: ExtensionAPI): void {
 						isError: true,
 					};
 				}
+				if (
+					params.declined !== undefined &&
+					params.event !== "verified" &&
+					params.event !== "task-done"
+				) {
+					return {
+						content: [
+							{
+								type: "text",
+								text: `REFUSED — declined may only ride the verified and task-done events (got ${params.event})`,
+							},
+						],
+						details: {},
+						isError: true,
+					};
+				}
 				const sessionId = currentSessionId() ?? "unknown";
 				let slug: string;
 				let touch: WorkState | null = null;
@@ -625,7 +641,7 @@ export function registerWork(pi: ExtensionAPI): void {
 						`PLAN: ${state.planPath}`,
 						`TASKS: ${tasks.length}/${tasks.length}`,
 						`ELAPSED: ${formatElapsed(now - state.startedAt)}`,
-						`LEDGER ROWS: ${ledgerRows}`,
+						`LEDGER ROWS: ${ledgerRows.length}`,
 						...(gapRows.length > 0
 							? ["GAPS:", ...gapRows.map((t) => `- L${t.line}: ${t.title.slice(0, 80)}`)]
 							: []),

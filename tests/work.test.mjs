@@ -1276,3 +1276,38 @@ test("work_complete stays silent on a clean ledger", async () => {
 	const text = await completeSlug("retro-clean");
 	assert.ok(!text.includes(RETRO_HINT), "a clean ledger appends nothing");
 });
+
+test("work_complete counts the ledger rows instead of interpolating them", async () => {
+	setCurrentSessionId("ses-complete");
+	plantCompletedPlan("rows-count");
+	appendLedgerEntry("rows-count", {
+		ts: "1",
+		sessionId: "s",
+		event: "verified",
+		text: "round 1",
+		verdict: "OKAY",
+	});
+	appendLedgerEntry("rows-count", {
+		ts: "2",
+		sessionId: "s",
+		event: "note",
+		text: "a note",
+	});
+	const text = await completeSlug("rows-count");
+	assert.ok(text.includes("LEDGER ROWS: 2"), "the summary prints the row count");
+	assert.ok(!text.includes("[object Object]"), "no row object leaks into the summary");
+});
+
+test("work_note refuses declined on events other than verified and task-done", async () => {
+	setCurrentSessionId("ses-declined-guard");
+	const { work_note } = workTools();
+	const out = await work_note.execute("t", {
+		event: "note",
+		text: "a plain note",
+		declined: "should not ride a note",
+		slug: "declined-guard",
+	});
+	assert.ok(out.isError, "a note row cannot carry declined");
+	assert.match(out.content[0].text, /REFUSED/);
+	assert.match(out.content[0].text, /verified and task-done/);
+});
