@@ -46,6 +46,30 @@ function projectDir(cwd = process.cwd()) {
 	return path.join(process.env["TORUS_HOME"], "state", projectKeyFor(cwd));
 }
 
+/**
+ * Strip the ambient engine-child env for the duration of a chdir test: a child
+ * (TORUS_ENGINE_CHILD=1) keeps the inherited TORUS_STATE_DIR pinned, so state
+ * resolves from that value instead of the process cwd and a chdir would not
+ * move it. Children get exactly one surface (work_note) and the registration
+ * path already fakes a parent (workTools); these tests exercise parent-side
+ * cwd resolution, so they must run under main-session env semantics. Restores
+ * the ambient values (and the mirror projectStateDir writes during the test).
+ */
+function stripEngineEnv() {
+	const saved = {
+		TORUS_ENGINE_CHILD: process.env["TORUS_ENGINE_CHILD"],
+		TORUS_STATE_DIR: process.env["TORUS_STATE_DIR"],
+	};
+	delete process.env["TORUS_ENGINE_CHILD"];
+	delete process.env["TORUS_STATE_DIR"];
+	return () => {
+		for (const [name, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	};
+}
+
 function plantPlanIn(dir, name, body) {
 	mkdirSync(dir, { recursive: true });
 	const file = path.join(dir, `${name}.md`);
@@ -1086,6 +1110,7 @@ test("two project cwds with the same plan stem create separate work states and l
 	const projA = mkdtempSync(path.join(tmpdir(), "work-proj-a-"));
 	const projB = mkdtempSync(path.join(tmpdir(), "work-proj-b-"));
 	const realCwd = process.cwd();
+	const restoreEnv = stripEngineEnv();
 	try {
 		process.chdir(projA);
 		const cwdA = process.cwd();
@@ -1132,6 +1157,7 @@ test("two project cwds with the same plan stem create separate work states and l
 		assert.equal(readWorkState("shared-stem")?.sessionId, "ses-b");
 	} finally {
 		process.chdir(realCwd);
+		restoreEnv();
 	}
 });
 
@@ -1139,6 +1165,7 @@ test("an explicit cross-project slug stays addressable via work_note slug resolu
 	const projA = mkdtempSync(path.join(tmpdir(), "work-proj-x-"));
 	const projB = mkdtempSync(path.join(tmpdir(), "work-proj-y-"));
 	const realCwd = process.cwd();
+	const restoreEnv = stripEngineEnv();
 	try {
 		process.chdir(projA);
 		plantState({ slug: "cross-proj-work", sessionId: "ses-lead" });
@@ -1158,6 +1185,7 @@ test("an explicit cross-project slug stays addressable via work_note slug resolu
 		assert.match(out.content[0].text, /\[note\] cross-project row/);
 	} finally {
 		process.chdir(realCwd);
+		restoreEnv();
 	}
 });
 
