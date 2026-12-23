@@ -6,7 +6,8 @@
 // order, then the rows a retro reads next, each as one line carrying its
 // 1-based line number and the first 120 characters of its text: every blocked
 // row, every verified row whose verdict is REJECT, every converge row, and
-// every note row, in file order. A control character in a printed field folds
+// every note row, and every declined follow-up an OKAY verdict or task-done
+// row carries, in file order. A control character in a printed field folds
 // to one space, so a row never prints as two; a printed field whose value is
 // neither a string nor a number prints its fallback. A line that is not a JSON
 // object carrying an event name, or whose text is not a string, is counted as
@@ -77,6 +78,13 @@ function digest(source, name) {
 	}
 	for (const { row, line } of kept((row) => row.event === "note")) {
 		out.push(`note line=${line} task=${task(row)}: ${text(row)}`);
+	}
+	for (const { row } of kept(
+		(row) =>
+			(row.event === "task-done" || (row.event === "verified" && row.verdict === "OKAY")) &&
+			row.declined !== undefined,
+	)) {
+		out.push(`declined task=${task(row)}: ${field(row.declined, "")}`);
 	}
 	return `${out.join("\n")}\n`;
 }

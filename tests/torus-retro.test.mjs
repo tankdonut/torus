@@ -148,6 +148,93 @@ test("a printed field folds to one line, a row whose text is not a string is mal
 	assert.equal(emptyRun.stdout, "ledger empty.jsonl\nevents malformed=0\n");
 });
 
+test("OKAY verdicts and task-done rows print their declined follow-up through the field sanitizer, in file order", () => {
+	const file = path.join(dir, "declined.jsonl");
+	writeFileSync(
+		file,
+		[
+			JSON.stringify({
+				event: "task-done",
+				task: "1",
+				text: "landed",
+				declined: "skipped the flaky pin",
+			}),
+			JSON.stringify({
+				event: "verified",
+				verdict: "OKAY",
+				task: "2",
+				lens: "style",
+				round: 1,
+				text: "clean",
+				declined: "rewrote the header",
+			}),
+			JSON.stringify({
+				event: "task-done",
+				task: "3\nforged line=9",
+				text: "landed",
+				declined: "tab\tfolded\nline",
+			}),
+			JSON.stringify({
+				event: "verified",
+				verdict: "OKAY",
+				task: "4",
+				lens: "style",
+				round: 1,
+				text: "clean",
+			}),
+			JSON.stringify({ event: "task-done", task: "5", text: "landed" }),
+			JSON.stringify({
+				event: "verified",
+				verdict: "REJECT",
+				task: "6",
+				lens: "style",
+				round: 1,
+				text: "nope",
+				declined: "hidden",
+			}),
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	const run = runRetro([file]);
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(
+		run.stdout,
+		"ledger declined.jsonl\nevents task-done=3 verified=3 malformed=0\n" +
+			"reject line=6 round=1 lens=style task=6: nope\n" +
+			"declined task=1: skipped the flaky pin\n" +
+			"declined task=2: rewrote the header\n" +
+			"declined task=3 forged line=9: tab folded line\n",
+	);
+});
+
+test("rows without a declined field add no declined lines and the pinned fixture output is unchanged", () => {
+	const bare = path.join(dir, "bare.jsonl");
+	writeFileSync(
+		bare,
+		[
+			JSON.stringify({ event: "task-done", task: "1", text: "landed" }),
+			JSON.stringify({
+				event: "verified",
+				verdict: "OKAY",
+				task: "2",
+				lens: "style",
+				round: 1,
+				text: "clean",
+			}),
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	const bareRun = runRetro([bare]);
+	assert.equal(bareRun.status, 0, bareRun.stderr);
+	assert.equal(bareRun.stdout, "ledger bare.jsonl\nevents task-done=1 verified=1 malformed=0\n");
+	const pinned = runRetro([fixture]);
+	assert.equal(pinned.status, 0, pinned.stderr);
+	assert.equal(pinned.stdout, DIGEST, "the pinned digest must not change");
+	assert.ok(!pinned.stdout.includes("declined"), "no declined line without the field");
+});
+
 test("every printed field is capped at 120 characters, C1 controls fold, and the ledger name folds", () => {
 	const file = path.join(dir, "caps\u009fname.jsonl");
 	const long = "x".repeat(140);
