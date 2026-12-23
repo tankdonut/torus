@@ -85,7 +85,7 @@ const REFERENCE = "@docs/agents/tracker.md";
  * every other call exits 0. With SETUP_GH_LOG set, each call first appends
  * its arguments as one line to that file.
  */
-function writeGhStub(file, { version = "2.104.0", authenticated = true } = {}) {
+function writeGhStub(file, { version = "2.104.0", authenticated = true, createExit = 0 } = {}) {
 	writeFileSync(
 		file,
 		[
@@ -96,6 +96,7 @@ function writeGhStub(file, { version = "2.104.0", authenticated = true } = {}) {
 			`\tauth) [ "$2" = status ] && exit ${authenticated ? 0 : 1};;`,
 			'\tlabel) [ "$2" = list ] && echo "[]";;',
 			"esac",
+			`[ "$1" = label ] && [ "$2" = create ] && exit ${createExit}`,
 			"exit 0",
 			"",
 		].join("\n"),
@@ -243,6 +244,34 @@ function bareChecks(repo) {
 test("a bare repository reports nine checks in order, each line that is not ok with its next step and owner", async () => {
 	const fx = fixture();
 	assert.deepEqual(await collect(fx, fx.repo), bareChecks(fx.repo));
+});
+
+test("a pointer without the reference keeps the AGENTS.md warn, and Apply covers both writes", async () => {
+	// This repository's own state before the reference landed: the pointer is
+	// there, so only the reference is missing, and one Apply still runs init.
+	const fx = fixture();
+	write(fx, "docs/agents/tracker.md");
+	const checks = await collect(fx, fx.repo);
+	const expected = bareChecks(fx.repo);
+	expected[2] = { name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" };
+	assert.deepEqual(checks, expected);
+	const { dialogs } = await runFlow(fx, fx.repo, { select: [DONE] });
+	assert.equal(dialogs[0].shown[0], APPLY_BOTH);
+});
+
+test("a tracker config warning is joined into the tracker line after the backend", async () => {
+	const fx = fixture();
+	const file = write(fx, ".torus/config.json", "not json\n");
+	const checks = await collect(fx, fx.repo);
+	assert.equal(checks[1].status, "ok");
+	assert.ok(
+		checks[1].detail.startsWith("github (acme/widgets); "),
+		`the backend leads the detail: ${checks[1].detail}`,
+	);
+	assert.ok(
+		checks[1].detail.includes(file) && checks[1].detail.includes("not valid JSON"),
+		`the loader's refusal names the file and the reason: ${checks[1].detail}`,
+	);
 });
 
 test("a repository with every artifact in place reports nine ok lines", async () => {
@@ -828,26 +857,9 @@ test("without gh on PATH, Apply reports the refused tracker init and skips the A
 });
 
 test("an init failure that is not a refusal reports tracker init failed, skips the reference, and writes nothing", async () => {
-	const fx = fixture();
-	// The stub answers --version and auth status like gh does, then the first
-	// `label create` exits 1: init gets past its check and fails mid-run, the
-	// way a real gh failure behind the once-per-run check reaches the command.
-	writeFileSync(
-		path.join(fx.bin, "gh"),
-		[
-			"#!/bin/sh",
-			'if [ -n "$SETUP_GH_LOG" ]; then echo "$@" >> "$SETUP_GH_LOG"; fi',
-			'case "$1" in',
-			'\t--version) echo "gh version 2.104.0 (stub)";;',
-			'\tauth) [ "$2" = status ] && exit 0;;',
-			'\tlabel) [ "$2" = list ] && echo "[]";;',
-			"esac",
-			'[ "$1" = label ] && [ "$2" = create ] && exit 1',
-			"exit 0",
-			"",
-		].join("\n"),
-	);
-	chmodSync(path.join(fx.bin, "gh"), 0o755);
+	// init gets past its once-per-run check, then the first `label create` exits
+	// 1: the way a real gh failure behind that check reaches the command.
+	const fx = fixture({ gh: { createExit: 1 } });
 	const log = path.join(fx.base, "gh.log");
 	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
 	const { notifications, dialogs } = await runFlow(
@@ -858,6 +870,7 @@ test("an init failure that is not a refusal reports tracker init failed, skips t
 	);
 	assert.equal(notifications[0].type, "warning");
 	assert.match(notifications[1].message, /^tracker init failed \(1\): /);
+	assert.ok(notifications[1].message.includes("gh label create "), "the failed argv is replayed");
 	assert.equal(notifications[1].type, "error");
 	assert.equal(notifications[2].message, "AGENTS.md: reference skipped, no tracker pointer");
 	assert.equal(notifications[2].type, "warning");
@@ -1000,6 +1013,21 @@ test("a docs/SCOPE.md that appears while the editor is open is left byte-identic
 		type: "info",
 	});
 	assert.equal(readFileSync(path.join(fx.repo, "docs", "SCOPE.md"), "utf8"), existing);
+});
+
+test("a docs path that is a regular file reports nothing written instead of throwing out of the dialog", async () => {
+	const fx = fixture();
+	writeFileSync(path.join(fx.repo, "docs"), "not a directory\n");
+	const { notifications } = await runFlow(fx, fx.repo, {
+		select: [DRAFT_SCOPE, DONE],
+		input: ["A paragraph."],
+		editor: ["# Scope\n\nA paragraph."],
+	});
+	assert.deepEqual(notifications, [
+		{ message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)), type: "warning" },
+		{ message: "nothing written", type: "info" },
+	]);
+	assert.equal(readFileSync(path.join(fx.repo, "docs"), "utf8"), "not a directory\n");
 });
 
 // ---- Hand the rest to the session ----

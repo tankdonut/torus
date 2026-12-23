@@ -504,10 +504,17 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 		return false;
 	}
 	const file = path.join(root, "docs", "SCOPE.md");
-	mkdirSync(path.dirname(file), { recursive: true });
+	try {
+		mkdirSync(path.dirname(file), { recursive: true });
+	} catch {
+		// docs cannot hold the file (a regular file, a read-only checkout).
+		ctx.ui.notify("nothing written", "info");
+		return false;
+	}
 	try {
 		writeFileSync(file, text, { flag: "wx" });
 	} catch (error) {
+		// Only the scope bar itself can already be there: the directory exists.
 		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
 		ctx.ui.notify("docs/SCOPE.md exists; left as it is", "info");
 		return false;
