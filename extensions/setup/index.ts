@@ -10,16 +10,25 @@
  *
  * The checks only read. Every file resolves against the work-tree root, so a
  * session opened in a subdirectory reports the repository; outside a work
- * tree the report is the one line that says so.
+ * tree the report is the one line that says so. The writes belong to the
+ * interactive flow alone, each behind the dialog option that names it.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadAutomodeRules } from "../automode/config.ts";
 import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { emitTorusCustom } from "../registry.ts";
 import { resolveTrackerConfig, type TrackerConfig } from "../tracker/config.ts";
 import { TrackerError } from "../tracker/errors.ts";
 import { GH_FLOOR, probeGh } from "../tracker/github.ts";
@@ -68,17 +77,41 @@ export function addTrackerReference(agentsText: string): string | null {
 	return agentsText.endsWith("\n") ? `${TRACKER_REFERENCE}\n` : `\n${TRACKER_REFERENCE}\n`;
 }
 
+/** The scope bar as a first draft: the heading, a blank line, and the paragraph as the person gave it. */
+export function scopeDraft(paragraph: string): string {
+	return `# Scope\n\n${paragraph}`;
+}
+
 /** Every setup check for the session's `cwd`, in report order. */
 export async function collectSetupChecks(cwd: string): Promise<CheckResult[]> {
-	return setupChecks(await workTreeRoot(cwd));
+	return (await collectSetupState(cwd)).checks;
+}
+
+/** The checks of the session's `cwd` for the dialog, which also needs to know whether `tracker init` has anything to do. */
+async function collectSetupState(cwd: string): Promise<SetupState> {
+	return setupState(await workTreeRoot(cwd));
+}
+
+/** What the dialog works from: the lines of the report, and the fact behind them that `Apply` needs. */
+interface SetupState {
+	checks: CheckResult[];
+	/** True when `tracker.kind` is off and `tracker init` has nothing to do. False outside a work tree, where nothing is offered. */
+	trackerOff: boolean;
 }
 
 /** The checks of one work-tree root; outside a work tree the `repository` fail is the only line. */
-function setupChecks(root: string | null): CheckResult[] {
+function setupState(root: string | null): SetupState {
 	if (root === null) {
-		return [
-			{ name: "repository", status: "fail", detail: "not a git repository: /setup configures one" },
-		];
+		return {
+			checks: [
+				{
+					name: "repository",
+					status: "fail",
+					detail: "not a git repository: /setup configures one",
+				},
+			],
+			trackerOff: false,
+		};
 	}
 	const checks: CheckResult[] = [
 		{ name: "repository", status: "ok", detail: `work tree ${path.basename(root)} at ${root}` },
@@ -94,7 +127,7 @@ function setupChecks(root: string | null): CheckResult[] {
 		lspConfigCheck(root),
 		automodeRulesCheck(),
 	);
-	return checks;
+	return { checks, trackerOff: off };
 }
 
 /** The `tracker` line, and the backend it resolved to: the one `tracker init` reads for the same root. */
@@ -299,21 +332,212 @@ function automodeRulesCheck(): CheckResult {
 	return { name: "automode rules", status: "ok", detail: `${count} rules in the user config` };
 }
 
+const SETUP_TITLE = "torus setup: choose what to do";
+const INIT_WRITE = "run tracker init";
+const REFERENCE_WRITE = `add ${TRACKER_REFERENCE} to AGENTS.md`;
+const DRAFT_SCOPE = "Draft docs/SCOPE.md";
+const HAND_OFF = "Hand the rest to the session";
+const DONE = "Done";
+
+function checkNamed(checks: CheckResult[], name: string): CheckResult | undefined {
+	return checks.find((check) => check.name === name);
+}
+
+/** True when the report carries the named check and the check is not ok. */
+function notOk(checks: CheckResult[], name: string): boolean {
+	const check = checkNamed(checks, name);
+	return check !== undefined && check.status !== "ok";
+}
+
+/**
+ * The writes `Apply` names, in the order it runs them: `tracker init`
+ * whenever the tracker is not off (it is idempotent), and the AGENTS.md
+ * reference while that check warns, whether or not the pointer exists yet,
+ * so one confirmation covers both. None while every command-owned check is
+ * ok, and with the tracker off and only the scope bar left there is nothing
+ * to run either.
+ */
+function applyWrites(checks: CheckResult[], trackerOff: boolean): string[] {
+	if (!checks.some((check) => check.owner === "command" && check.status !== "ok")) return [];
+	const writes: string[] = [];
+	if (!trackerOff) writes.push(INIT_WRITE);
+	if (checkNamed(checks, "AGENTS.md")?.status === "warn") writes.push(REFERENCE_WRITE);
+	return writes;
+}
+
+/** The options of the dialog, in order, each only while it applies. */
+function setupOptions(checks: CheckResult[], writes: string[]): string[] {
+	const options: string[] = [];
+	if (writes.length > 0) options.push(`Apply: ${writes.join(", ")}`);
+	if (notOk(checks, "scope bar")) options.push(DRAFT_SCOPE);
+	if (checks.some((check) => check.owner === "session" && check.status !== "ok")) {
+		options.push(HAND_OFF);
+	}
+	options.push(DONE);
+	return options;
+}
+
+/** The report as one notification: a warning while a check fails, information otherwise. */
+function notifyReport(ctx: ExtensionContext, subject: string, state: SetupState): void {
+	const failed = state.checks.some((check) => check.status === "fail");
+	ctx.ui.notify(formatCheckReport(subject, state.checks), failed ? "warning" : "info");
+}
+
+/**
+ * `/setup`: the report, then in an interactive session one dialog at a
+ * time until the person is done. A headless session gets the report and
+ * the rerun hint, and nothing is written. Outside a work tree the report
+ * is the one line that says so.
+ */
+export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
+	const root = await workTreeRoot(ctx.cwd);
+	const name = path.basename(root ?? ctx.cwd);
+	const subject = `torus setup: ${name}`;
+	let state = setupState(root);
+	if (!ctx.hasUI) {
+		ctx.ui.notify(
+			`${formatCheckReport(subject, state.checks)}\nrerun in an interactive session to write`,
+			"info",
+		);
+		return;
+	}
+	notifyReport(ctx, subject, state);
+	// The repository check fails exactly outside a work tree, where no write has a root.
+	if (root === null) return;
+	for (;;) {
+		const writes = applyWrites(state.checks, state.trackerOff);
+		const choice = await ctx.ui.select(SETUP_TITLE, setupOptions(state.checks, writes));
+		if (choice === undefined || choice === DONE) return;
+		if (choice === HAND_OFF) {
+			handOff(ctx, state.checks);
+			return;
+		}
+		let written: boolean;
+		if (choice === DRAFT_SCOPE) {
+			written = await draftScope(ctx, root, name);
+		} else {
+			// Anything else is the Apply option, which named exactly these writes.
+			if (writes.includes(INIT_WRITE)) await runTrackerInit(ctx, root);
+			if (writes.includes(REFERENCE_WRITE)) addReference(ctx, root, state.trackerOff);
+			written = true;
+		}
+		if (!written) continue;
+		state = await collectSetupState(ctx.cwd);
+		notifyReport(ctx, subject, state);
+	}
+}
+
+/**
+ * `tracker init` for the work-tree root, in-process: the labels are ensured
+ * and the pointer written where the repository lacks it. The lines it
+ * prints come back as one notification. Exit 3 is a refusal (gh is unusable,
+ * or the GitHub backend has no GitHub origin); a refusal and any other
+ * failure come back as an error carrying what `init` said on stderr.
+ */
+async function runTrackerInit(ctx: ExtensionContext, root: string): Promise<void> {
+	const stdout: string[] = [];
+	const stderr: string[] = [];
+	const { main } = await import("../tracker/cli.ts");
+	const status = await main(["init", "--cwd", root], {
+		cwd: ctx.cwd,
+		stdout: (line) => stdout.push(line),
+		stderr: (line) => stderr.push(line),
+	});
+	if (status === 0) {
+		const lines = stdout
+			.join("")
+			.split("\n")
+			.filter((line) => line !== "");
+		ctx.ui.notify(`tracker init: ${lines.join("; ")}`, "info");
+	} else if (status === 3) {
+		ctx.ui.notify(`tracker init refused (exit 3): ${stderr.join("").trimEnd()}`, "error");
+	} else {
+		ctx.ui.notify(`tracker init failed (${status}): ${stderr.join("").trimEnd()}`, "error");
+	}
+}
+
+/**
+ * The AGENTS.md reference to the pointer, appended as `addTrackerReference`
+ * spells it: existing content stays byte-identical and no blank line is
+ * added. Without the pointer the reference would lead agents to a file
+ * that is not there, so it is skipped.
+ */
+function addReference(ctx: ExtensionContext, root: string, trackerOff: boolean): void {
+	if (pointerCheck(root, trackerOff).status !== "ok") {
+		ctx.ui.notify("AGENTS.md: reference skipped, no tracker pointer", "warning");
+		return;
+	}
+	const file = path.join(root, "AGENTS.md");
+	const bytes = addTrackerReference(readFileSync(file, "utf8"));
+	if (bytes !== null) appendFileSync(file, bytes);
+	ctx.ui.notify("AGENTS.md: reference added", "info");
+}
+
+/**
+ * `Draft docs/SCOPE.md`: one paragraph from the person, shown in the
+ * editor as the draft it becomes, then the edited text is written once,
+ * under the `wx` flag, so a file that is already there stays as it is.
+ * True when the file was written.
+ */
+async function draftScope(ctx: ExtensionContext, root: string, name: string): Promise<boolean> {
+	const paragraph = await ctx.ui.input(
+		`Scope: one paragraph on what ${name} does and does not accept`,
+	);
+	if (paragraph === undefined || paragraph.trim() === "") {
+		ctx.ui.notify("nothing written", "info");
+		return false;
+	}
+	const text = await ctx.ui.editor(
+		"docs/SCOPE.md: edit before it is written",
+		scopeDraft(paragraph),
+	);
+	if (text === undefined || text.trim() === "") {
+		ctx.ui.notify("nothing written", "info");
+		return false;
+	}
+	const file = path.join(root, "docs", "SCOPE.md");
+	mkdirSync(path.dirname(file), { recursive: true });
+	try {
+		writeFileSync(file, text, { flag: "wx" });
+	} catch (error) {
+		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		ctx.ui.notify("docs/SCOPE.md exists; left as it is", "info");
+		return false;
+	}
+	ctx.ui.notify("docs/SCOPE.md written", "info");
+	return true;
+}
+
+/**
+ * `Hand the rest to the session`: one follow-up for the session to act on,
+ * naming every line the session owns as `<name>: <next>` in report order.
+ * Lines the command or the person owns never enter it. Without a live
+ * session to receive it the message is dropped and the notification says so.
+ */
+function handOff(ctx: ExtensionContext, checks: CheckResult[]): void {
+	const lines = checks.flatMap((check) =>
+		check.owner === "session" && check.status !== "ok" && check.next !== undefined
+			? [`- ${check.name}: ${check.next}`]
+			: [],
+	);
+	const text = [
+		"torus setup: these lines need the session",
+		...lines,
+		"Run the named skill or command for each, then ask me to rerun /setup.",
+	].join("\n");
+	const emitted = emitTorusCustom(
+		{ customType: "torus-setup", content: [{ type: "text", text }], display: true },
+		{ triggerTurn: true, deliverAs: "followUp" },
+	);
+	if (emitted) ctx.ui.notify(`handed ${lines.length} lines to the session`, "info");
+	else ctx.ui.notify("hand-off dropped: no live session", "warning");
+}
+
 export function registerSetup(pi: ExtensionAPI): void {
 	pi.registerCommand("setup", {
 		description:
 			"Check repository readiness for the torus workflow: tracker, gh, AGENTS.md, scope bar, project files, LSP, automode",
-		handler: async (_args, ctx) => {
-			const root = await workTreeRoot(ctx.cwd);
-			const report = formatCheckReport(
-				`torus setup: ${path.basename(root ?? ctx.cwd)}`,
-				setupChecks(root),
-			);
-			ctx.ui.notify(
-				ctx.hasUI ? report : `${report}\nrerun in an interactive session to write`,
-				"info",
-			);
-		},
+		handler: async (_args, ctx) => runSetupCommand(ctx),
 	});
 }
 

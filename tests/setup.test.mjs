@@ -33,7 +33,8 @@ process.env.TORUS_HOME = HOME;
 
 const { formatCheckReport } = await import("../extensions/checks.ts");
 const setup = await import("../extensions/setup/index.ts");
-const { addTrackerReference, collectSetupChecks, workTreeRoot } = setup;
+const registry = await import("../extensions/registry.ts");
+const { addTrackerReference, collectSetupChecks, scopeDraft, workTreeRoot } = setup;
 
 // ---- fixture ----
 
@@ -156,9 +157,15 @@ function readyFixture() {
 	return fx;
 }
 
-/** What the module sees of the environment for one test: the fixture's sandbox home and PATH, and no inherited tracker kind. */
+/** What the module sees of the environment for one test: the fixture's sandbox home and PATH, no inherited tracker kind, and no wait between two GitHub writes (as tests/tracker-cli.test.mjs pins the CLI). */
 function setupEnv(fx, extra = {}) {
-	return { TORUS_HOME: fx.home, PATH: fx.bin, TORUS_TRACKER: undefined, ...extra };
+	return {
+		TORUS_HOME: fx.home,
+		PATH: fx.bin,
+		TORUS_TRACKER: undefined,
+		TORUS_TRACKER_SPACING_MS: "0",
+		...extra,
+	};
 }
 
 async function withEnv(overrides, run) {
@@ -516,30 +523,75 @@ function makePi() {
 
 /** A session context for the handler: `hasUI` as given, a recording `notify`, a `select` that answers `answer`, and the session `cwd`. */
 function makeCtx(cwd, { hasUI = false, answer } = {}) {
+	return makeUiCtx(cwd, { hasUI, select: answer === undefined ? [] : [answer] });
+}
+
+/**
+ * A session context with a UI, for the interactive flow: `hasUI` as given
+ * (true unless said otherwise), and `select`, `input`, and `editor` each
+ * answering from its script in turn; past the script a dialog goes
+ * unanswered. A scripted answer may be a function, run when its dialog
+ * opens, whose result is the answer. `notify` records every call as
+ * `{ message, type }`, and every dialog call as `{ kind, title, shown }`:
+ * `shown` is the options, the placeholder, or the prefill.
+ */
+function makeUiCtx(cwd, { hasUI = true, select = [], input = [], editor = [] } = {}) {
 	const notifications = [];
+	const dialogs = [];
+	const dialog = (kind, script) => {
+		const answers = [...script];
+		return async (title, shown) => {
+			dialogs.push({ kind, title, shown });
+			const answer = answers.shift();
+			return typeof answer === "function" ? answer() : answer;
+		};
+	};
 	const ctx = {
 		hasUI,
 		ui: {
 			notify: (message, type) => {
 				notifications.push({ message, type });
 			},
-			select: async () => answer,
+			select: dialog("select", select),
+			input: dialog("input", input),
+			editor: dialog("editor", editor),
 			setStatus: () => {},
 		},
 		cwd,
 	};
-	return { ctx, notifications };
+	return { ctx, notifications, dialogs };
 }
 
-/** Load the extension into a fresh registry and run `/setup` once from `cwd` under the fixture's environment. */
-async function runSetup(fx, cwd, options) {
+/** Load the extension into a fresh registry and run `/setup` once from the session `ctx`, under the fixture's environment plus `extra`. */
+async function runCommand(fx, ctx, extra = {}) {
 	const pi = makePi();
-	const { ctx, notifications } = makeCtx(cwd, options);
-	await withEnv(setupEnv(fx, { TORUS_PLATFORM: undefined }), async () => {
+	await withEnv(setupEnv(fx, { TORUS_PLATFORM: undefined, ...extra }), async () => {
 		setup.default(pi);
 		await pi.commands.setup.handler("", ctx);
 	});
-	return { command: pi.commands.setup, notifications };
+	return pi.commands.setup;
+}
+
+/** Run `/setup` once from `cwd` under the fixture's environment. */
+async function runSetup(fx, cwd, options) {
+	const { ctx, notifications } = makeCtx(cwd, options);
+	const command = await runCommand(fx, ctx);
+	return { command, notifications };
+}
+
+/** Every custom message the roster's message sender received during a run. */
+const sent = [];
+
+/** Run `/setup` interactively from `cwd` with the scripted dialog answers, the roster's message sender captured into `sent`. */
+async function runFlow(fx, cwd, script = {}, extra) {
+	const { ctx, notifications, dialogs } = makeUiCtx(cwd, script);
+	registry.setCustomSender((message, options) => sent.push({ message, options }));
+	try {
+		await runCommand(fx, ctx, extra);
+	} finally {
+		registry.setCustomSender(() => {});
+	}
+	return { notifications, dialogs };
 }
 
 /** Every file under `dir` by hash and every symlink by target, keyed by relative path. */
@@ -599,4 +651,346 @@ test("in an interactive session the setup command notifies once with the report 
 		formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
 	);
 	assert.deepEqual(snapshot(fx.base), before);
+});
+
+// ---- the scope draft ----
+
+test("scopeDraft is the heading, a blank line, and the paragraph, and nothing else", () => {
+	assert.equal(
+		scopeDraft("Widgets renders dashboards. It does not accept server-side state."),
+		"# Scope\n\nWidgets renders dashboards. It does not accept server-side state.",
+	);
+});
+
+// ---- the interactive flow ----
+
+const TITLE = "torus setup: choose what to do";
+const APPLY_BOTH = "Apply: run tracker init, add @docs/agents/tracker.md to AGENTS.md";
+const APPLY_INIT = "Apply: run tracker init";
+const DRAFT_SCOPE = "Draft docs/SCOPE.md";
+const HAND_OFF = "Hand the rest to the session";
+const DONE = "Done";
+
+test("a headless session gets the report and the rerun hint, and opens no dialog", async () => {
+	const fx = fixture();
+	const before = snapshot(fx.base);
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, {
+		hasUI: false,
+		select: [APPLY_BOTH],
+		input: ["A paragraph."],
+		editor: ["# Scope"],
+	});
+	assert.deepEqual(dialogs, []);
+	assert.deepEqual(notifications, [
+		{
+			message: `${formatCheckReport("torus setup: widgets", bareChecks(fx.repo))}\n${RERUN}`,
+			type: "info",
+		},
+	]);
+	assert.deepEqual(snapshot(fx.base), before);
+});
+
+test("Done, or an unanswered dialog, ends the command with no further call and no write", async () => {
+	const fx = fixture();
+	const before = snapshot(fx.base);
+	const report = formatCheckReport("torus setup: widgets", bareChecks(fx.repo));
+	const done = await runFlow(fx, fx.repo, { select: [DONE, APPLY_BOTH] });
+	assert.deepEqual(done.dialogs, [
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+	]);
+	assert.deepEqual(done.notifications, [{ message: report, type: "warning" }]);
+	const unanswered = await runFlow(fx, fx.repo, { select: [undefined, APPLY_BOTH] });
+	assert.deepEqual(unanswered.dialogs, done.dialogs);
+	assert.deepEqual(unanswered.notifications, done.notifications);
+	assert.deepEqual(snapshot(fx.base), before);
+});
+
+test("outside a work tree the report is a warning and no dialog opens", async () => {
+	const fx = fixture();
+	const plain = path.join(tmpDir("torus-setup-plain-"), "notes");
+	mkdirSync(plain);
+	const { notifications, dialogs } = await runFlow(fx, plain, { select: [APPLY_BOTH] });
+	assert.deepEqual(notifications, [
+		{
+			message:
+				"torus setup: notes — 1 checks: 1 fail, 0 warn\n✗ repository: not a git repository: /setup configures one",
+			type: "warning",
+		},
+	]);
+	assert.deepEqual(dialogs, []);
+});
+
+test("a repository with nothing left to do is information, and the dialog offers Done alone", async () => {
+	const fx = readyFixture();
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [DONE] });
+	assert.deepEqual(
+		notifications.map(({ type }) => type),
+		["info"],
+	);
+	assert.ok(
+		notifications[0].message.startsWith("torus setup: widgets — 9 checks: 0 fail, 0 warn\n"),
+	);
+	assert.deepEqual(dialogs, [{ kind: "select", title: TITLE, shown: [DONE] }]);
+});
+
+// ---- Apply ----
+
+/** The nine lines once `Apply` ran on the bare fixture: the pointer is there, AGENTS.md references it, and the rest is as it was. */
+function appliedChecks(repo) {
+	const after = bareChecks(repo);
+	after[2] = { name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" };
+	after[4] = { name: "AGENTS.md", status: "ok", detail: "references @docs/agents/tracker.md" };
+	return after;
+}
+
+test("Apply runs tracker init and appends the AGENTS.md reference behind one confirmation, then shows the report again", async () => {
+	const fx = fixture();
+	const log = path.join(fx.base, "gh.log");
+	const { notifications, dialogs } = await runFlow(
+		fx,
+		fx.repo,
+		{ select: [APPLY_BOTH, DONE] },
+		{ SETUP_GH_LOG: log },
+	);
+	assert.deepEqual(dialogs, [
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_INIT, DRAFT_SCOPE, HAND_OFF, DONE] },
+	]);
+	assert.ok(
+		existsSync(path.join(fx.repo, "docs", "agents", "tracker.md")),
+		"tracker init writes the pointer",
+	);
+	const created = readFileSync(log, "utf8")
+		.split("\n")
+		.filter((line) => line.startsWith("label create "));
+	assert.equal(created.length, 15);
+	assert.equal(
+		readFileSync(path.join(fx.repo, "AGENTS.md"), "utf8"),
+		`# widgets\n\nRun the tests before every commit.\n${REFERENCE}\n`,
+	);
+	assert.deepEqual(notifications, [
+		{ message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)), type: "warning" },
+		{ message: "tracker init: kind github; repo acme/widgets; labels ensured 15", type: "info" },
+		{ message: "AGENTS.md: reference added", type: "info" },
+		{ message: formatCheckReport("torus setup: widgets", appliedChecks(fx.repo)), type: "info" },
+	]);
+});
+
+test("a second Apply names tracker init alone, and AGENTS.md and the pointer stay byte-identical", async () => {
+	const fx = fixture();
+	const log = path.join(fx.base, "gh.log");
+	await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] }, { SETUP_GH_LOG: log });
+	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
+	const pointer = readFileSync(path.join(fx.repo, "docs", "agents", "tracker.md"));
+	const { notifications, dialogs } = await runFlow(
+		fx,
+		fx.repo,
+		{ select: [APPLY_INIT, DONE] },
+		{ SETUP_GH_LOG: log },
+	);
+	assert.deepEqual(dialogs[0], {
+		kind: "select",
+		title: TITLE,
+		shown: [APPLY_INIT, DRAFT_SCOPE, HAND_OFF, DONE],
+	});
+	const report = formatCheckReport("torus setup: widgets", appliedChecks(fx.repo));
+	assert.deepEqual(notifications, [
+		{ message: report, type: "info" },
+		{ message: "tracker init: kind github; repo acme/widgets; labels ensured 15", type: "info" },
+		{ message: report, type: "info" },
+	]);
+	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
+	assert.deepEqual(readFileSync(path.join(fx.repo, "docs", "agents", "tracker.md")), pointer);
+});
+
+test("without gh on PATH, Apply reports the refused tracker init and skips the AGENTS.md reference", async () => {
+	const fx = fixture({ gh: null });
+	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
+	const report = formatCheckReport(
+		"torus setup: widgets",
+		withGh(fx, ghFail("gh is not on PATH", "install gh")),
+	);
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] });
+	assert.deepEqual(notifications, [
+		{ message: report, type: "warning" },
+		{
+			message:
+				"tracker init refused (exit 3): tracker: gh not found: install gh 2.104.0 or newer\ngh --version",
+			type: "error",
+		},
+		{ message: "AGENTS.md: reference skipped, no tracker pointer", type: "warning" },
+		{ message: report, type: "warning" },
+	]);
+	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
+	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
+	assert.ok(!existsSync(path.join(fx.repo, "docs")), "no pointer was written");
+});
+
+test("with the tracker off, Apply names no write for it: the scope bar and the session lines remain", async () => {
+	const fx = fixture({ origin: null });
+	projectConfig(fx, { tracker: { kind: "off" } });
+	const { dialogs } = await runFlow(fx, fx.repo, { select: [DONE] });
+	assert.deepEqual(dialogs, [
+		{ kind: "select", title: TITLE, shown: [DRAFT_SCOPE, HAND_OFF, DONE] },
+	]);
+});
+
+// ---- Draft docs/SCOPE.md ----
+
+/** The bare nine lines once docs/SCOPE.md is in place. */
+function scopedChecks(repo) {
+	const after = bareChecks(repo);
+	after[5] = { name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" };
+	return after;
+}
+
+test("Draft docs/SCOPE.md asks for a paragraph, shows the draft in the editor, and writes the edited text under docs/", async () => {
+	const fx = fixture();
+	const edited =
+		"# Scope\n\nWidgets renders dashboards. It does not accept server-side state, ever.\n";
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, {
+		select: [DRAFT_SCOPE, DONE],
+		input: ["Widgets renders dashboards. It does not accept server-side state."],
+		editor: [edited],
+	});
+	assert.deepEqual(dialogs, [
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+		{
+			kind: "input",
+			title: "Scope: one paragraph on what widgets does and does not accept",
+			shown: undefined,
+		},
+		{
+			kind: "editor",
+			title: "docs/SCOPE.md: edit before it is written",
+			shown: "# Scope\n\nWidgets renders dashboards. It does not accept server-side state.",
+		},
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, HAND_OFF, DONE] },
+	]);
+	assert.equal(readFileSync(path.join(fx.repo, "docs", "SCOPE.md"), "utf8"), edited);
+	assert.deepEqual(notifications, [
+		{ message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)), type: "warning" },
+		{ message: "docs/SCOPE.md written", type: "info" },
+		{ message: formatCheckReport("torus setup: widgets", scopedChecks(fx.repo)), type: "warning" },
+	]);
+});
+
+test("an unanswered or blank paragraph or draft writes nothing", async () => {
+	const fx = fixture();
+	const draft = "# Scope\n\nA paragraph.";
+	const runs = [
+		{ script: { input: [undefined], editor: [draft] }, dialogs: ["select", "input", "select"] },
+		{ script: { input: ["   "], editor: [draft] }, dialogs: ["select", "input", "select"] },
+		{
+			script: { input: ["A paragraph."], editor: [undefined] },
+			dialogs: ["select", "input", "editor", "select"],
+		},
+		{
+			script: { input: ["A paragraph."], editor: [" \n"] },
+			dialogs: ["select", "input", "editor", "select"],
+		},
+	];
+	for (const { script, dialogs: kinds } of runs) {
+		const { notifications, dialogs } = await runFlow(fx, fx.repo, {
+			select: [DRAFT_SCOPE, DONE],
+			...script,
+		});
+		assert.deepEqual(
+			dialogs.map(({ kind }) => kind),
+			kinds,
+		);
+		assert.deepEqual(notifications[1], { message: "nothing written", type: "info" });
+	}
+	assert.ok(!existsSync(path.join(fx.repo, "docs")), "no docs/ directory, no file");
+});
+
+test("a docs/SCOPE.md that appears while the editor is open is left byte-identical", async () => {
+	const fx = fixture();
+	const existing = "# Scope\n\nWritten elsewhere.\n";
+	const { notifications } = await runFlow(fx, fx.repo, {
+		select: [DRAFT_SCOPE, DONE],
+		input: ["A paragraph."],
+		editor: [
+			() => {
+				write(fx, "docs/SCOPE.md", existing);
+				return "# Scope\n\nA paragraph.";
+			},
+		],
+	});
+	assert.deepEqual(notifications[1], {
+		message: "docs/SCOPE.md exists; left as it is",
+		type: "info",
+	});
+	assert.equal(readFileSync(path.join(fx.repo, "docs", "SCOPE.md"), "utf8"), existing);
+});
+
+// ---- Hand the rest to the session ----
+
+const RERUN_LINE = "Run the named skill or command for each, then ask me to rerun /setup.";
+
+test("Hand the rest to the session sends one follow-up carrying the session's lines alone, and reports the count", async () => {
+	// gh is unauthenticated here: a line the person owns, which stays out of the message.
+	const fx = fixture({ gh: { authenticated: false } });
+	sent.length = 0;
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [HAND_OFF, DONE] });
+	assert.deepEqual(dialogs, [
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+	]);
+	assert.equal(sent.length, 1);
+	assert.deepEqual(sent[0].options, { triggerTurn: true, deliverAs: "followUp" });
+	assert.deepEqual(sent[0].message, {
+		customType: "torus-setup",
+		content: [
+			{
+				type: "text",
+				text: `torus setup: these lines need the session\n- lsp config: run torus-lsp-setup\n- automode rules: run /automode setup\n${RERUN_LINE}`,
+			},
+		],
+		display: true,
+	});
+	assert.deepEqual(notifications, [
+		{
+			message: formatCheckReport(
+				"torus setup: widgets",
+				withGh(fx, ghFail("gh is not authenticated", "run gh auth login")),
+			),
+			type: "warning",
+		},
+		{ message: "handed 2 lines to the session", type: "info" },
+	]);
+});
+
+test("the hand-off carries every session-owned line in check order, a missing AGENTS.md first", async () => {
+	const fx = fixture();
+	rmSync(path.join(fx.repo, "AGENTS.md"));
+	sent.length = 0;
+	const { notifications } = await runFlow(fx, fx.repo, { select: [HAND_OFF] });
+	assert.deepEqual(sent[0].message.content, [
+		{
+			type: "text",
+			text: [
+				"torus setup: these lines need the session",
+				"- AGENTS.md: create AGENTS.md with the agents-md skill",
+				"- lsp config: run torus-lsp-setup",
+				"- automode rules: run /automode setup",
+				RERUN_LINE,
+			].join("\n"),
+		},
+	]);
+	assert.deepEqual(notifications[1], { message: "handed 3 lines to the session", type: "info" });
+});
+
+test("with no live session the hand-off is dropped, and the notification says so", async () => {
+	const fx = fixture();
+	const ui = makeUiCtx(fx.repo, { select: [HAND_OFF] });
+	registry.setCustomSender(null);
+	try {
+		await runCommand(fx, ui.ctx);
+	} finally {
+		registry.setCustomSender(() => {});
+	}
+	assert.deepEqual(ui.notifications[1], {
+		message: "hand-off dropped: no live session",
+		type: "warning",
+	});
 });
