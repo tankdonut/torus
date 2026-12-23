@@ -107,6 +107,11 @@ const TORUS_TOOL_DEFINITIONS: Record<string, ToolDefinitionLike> = {
 		"torus_results",
 		(args) => `results ${String(args["id"] ?? args["status"] ?? "(list)")}`,
 	),
+	torus_steer: torusToolDefinition(
+		"torus_steer",
+		(args) =>
+			`steer ${args["handle"] ? `@${String(args["handle"]).replace(/^@+/, "")}` : String(args["id"] ?? "?")} · ${sanitizeRender(flattenPreview(args["message"], 48))}`,
+	),
 	hashline_edit: torusToolDefinition("hashline_edit", (args) => {
 		const file =
 			String(args["path"] ?? "?")

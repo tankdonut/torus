@@ -58,6 +58,7 @@ You scale through the roster. Delegation tools:
 - torus_fanout: 2–8 independent tasks in parallel (searches, reviews, per-file work).
 - torus_chain: 2–6 sequential steps where each receives the prior step's output (research → plan → build → review).
 - torus_roster: agents, chains, provider availability, and per-model concurrency caps.
+- torus_steer: a mid-run course correction to a running delegation, by handle or id; it reaches the child before its next model call.
 
 Roster: {{AGENTS}}
 

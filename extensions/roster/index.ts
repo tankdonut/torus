@@ -6,7 +6,7 @@
  * the JSONL event stream on stdout.
  *
  * Three levers surface the roster:
- *   - torus_roster / torus_delegate / torus_results tools (model-driven)
+ *   - torus_roster / torus_delegate / torus_results / torus_steer tools (model-driven)
  *   - /roster, /leader, /explorer, /builder, /reviewer commands (user-driven;
  *     they inject a user message so results land in the conversation)
  *   - system-prompt roster section (prompts.ts) telling the model when to
@@ -93,6 +93,7 @@ import {
 	setDelegationModel,
 	setSessionPersona,
 	startDelegation,
+	steerDelegation,
 	updateDelegation,
 } from "../registry.ts";
 import { RpcChild } from "../rpc.ts";
@@ -2109,10 +2110,182 @@ const resultsTool = defineTool({
 	},
 });
 
+type SteerTarget = { record: DelegationRecord } | { error: string };
+
+/** Member records are excluded here: a second prompt stream would race the supervisor, so mail is their only route. */
+function findSteerTarget(
+	records: DelegationRecord[],
+	handle: string | undefined,
+	id: string | undefined,
+): SteerTarget {
+	const wanted = handle?.trim().replace(/^@+/, "") || undefined;
+	if (wanted !== undefined && id !== undefined) {
+		return { error: "handle and id each name the run; pass one or the other" };
+	}
+	if (wanted !== undefined) {
+		const matches = records.filter(
+			(r) =>
+				r.status === "running" &&
+				!r.id.includes("/") &&
+				r.handle?.toLowerCase() === wanted.toLowerCase(),
+		);
+		const match = matches[0];
+		if (!match) {
+			return {
+				error: `no running delegation with handle @${wanted} (torus_results with status running lists the live runs)`,
+			};
+		}
+		if (matches.length > 1) {
+			const list = matches.map((r) => r.id.slice(0, 8)).join(", ");
+			return {
+				error: `@${wanted} names ${matches.length} running delegations (${list}); steer one by id`,
+			};
+		}
+		return { record: match };
+	}
+	if (id === undefined) {
+		return { error: "name the run to steer: pass its handle or its delegation id" };
+	}
+	const record = findRecordById(records, id);
+	if (!record) return { error: `no delegation record with id ${id}` };
+	const label = record.handle ? `@${record.handle}` : record.id;
+	if (record.id.includes("/")) {
+		return {
+			error: `${label} is a team member; members take mail through team_msg, not a steer`,
+		};
+	}
+	if (record.status !== "running") {
+		return {
+			error: `${label} is not running (status: ${record.status}); only a running delegation takes a steer`,
+		};
+	}
+	return { record };
+}
+
+const steerTool = defineTool({
+	name: "torus_steer",
+	label: "Torus Steer",
+	description:
+		"Steer a running delegation mid-run by its handle or delegation id: the message queues into the child and is delivered after its current turn finishes its tool calls, before its next model call (the same path the operator's @handle input and the fleet browser's s key use); the run keeps going and settles as usual",
+	parameters: Type.Object({
+		handle: Type.Optional(
+			Type.String({
+				description:
+					"Handle of the running delegation, with or without the leading @ (the handle given to torus_delegate/torus_fanout/torus_chain); pass exactly one of handle or id",
+			}),
+		),
+		id: Type.Optional(
+			Type.String({
+				description:
+					"Delegation id from a dispatch echo, a torus_results list, or a wake marker (exact id or a unique prefix); pass exactly one of handle or id",
+			}),
+		),
+		message: Type.String({
+			description:
+				"The steer text: the course correction the child applies from its next model call",
+		}),
+	}),
+	outputSchema: Type.Object({
+		id: Type.Optional(Type.String()),
+		handle: Type.Optional(Type.String()),
+		delivered: Type.Optional(Type.Boolean()),
+	}),
+	renderCall(args, theme) {
+		const handle = typeof args.handle === "string" ? args.handle.trim().replace(/^@+/, "") : "";
+		const target = handle
+			? theme.fg("accent", `@${handle} `)
+			: theme.fg("accent", `${String(args.id ?? "?")} `);
+		return clickable(
+			[
+				new Text(
+					theme.fg("toolTitle", theme.bold("steer ")) +
+						target +
+						theme.fg("dim", `"${flattenPreview(String(args.message ?? ""), 60)}"`),
+					0,
+					0,
+				),
+			],
+			// The id is known only once execute resolves the target; click opens the fleet list.
+			undefined,
+		);
+	},
+	renderResult(result, { isPartial }, theme, context) {
+		const details = (result.details ?? {}) as Record<string, unknown>;
+		const delegationId =
+			typeof details["delegationId"] === "string" ? details["delegationId"] : undefined;
+		const label =
+			typeof details["handle"] === "string"
+				? `@${details["handle"]}`
+				: delegationId
+					? `${delegationId.slice(0, 8)}…`
+					: "?";
+		if (isPartial) {
+			return clickable(
+				[new Text(theme.fg("warning", `steer ${label}: sending`), 0, 0)],
+				delegationId,
+			);
+		}
+		const outcome =
+			context?.isError === true
+				? theme.fg("error", "not delivered")
+				: theme.fg("success", "queued");
+		return clickable(
+			[
+				new Text(
+					theme.fg("toolTitle", theme.bold("steer ")) +
+						theme.fg("accent", label) +
+						theme.fg("dim", " · ") +
+						outcome,
+					0,
+					0,
+				),
+			],
+			delegationId,
+		);
+	},
+	async execute(_toolCallId, params) {
+		const found = findSteerTarget(listDelegations(), params.handle, params.id);
+		if ("error" in found) {
+			return { isError: true, content: [{ type: "text", text: found.error }], details: {} };
+		}
+		const { record } = found;
+		const label = record.handle ? `@${record.handle}` : record.agent;
+		const details: Record<string, unknown> = { delegationId: record.id, agent: record.agent };
+		if (record.handle) details["handle"] = record.handle;
+		if (!steerDelegation(record.id, params.message)) {
+			return {
+				isError: true,
+				content: [
+					{
+						type: "text",
+						text: `${label} is not accepting input right now (run settling, between turns, or a run without a steer channel such as an ACP agent); retry mid-turn`,
+					},
+				],
+				details,
+			};
+		}
+		return {
+			content: [
+				{
+					type: "text",
+					text: `steered ${label} · ${record.agent} run · turn ${record.turns}\nqueued for the child's next model call; the child's disposition (queued, handled, or rejected) lands in the fleet view's action feed (alt+t) and the run's log`,
+				},
+			],
+			details,
+			structuredContent: {
+				id: record.id,
+				...(record.handle ? { handle: record.handle } : {}),
+				delivered: true,
+			},
+		};
+	},
+});
+
 export function registerRoster(pi: ExtensionAPI): void {
 	pi.registerTool(rosterTool);
 	pi.registerTool(delegateTool);
 	pi.registerTool(resultsTool);
+	pi.registerTool(steerTool);
 
 	setCustomSender((message, options) => {
 		pi.sendMessage({ ...message, display: message.display ?? true }, options);
