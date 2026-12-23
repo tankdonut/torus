@@ -410,7 +410,7 @@ export function registerWork(pi: ExtensionAPI): void {
 			name: "work_note",
 			label: "Work Note",
 			description:
-				"Append a typed evidence row to a work ledger ($TORUS_STATE_DIR/work/<slug>.ledger.jsonl). Without slug: the session's active work. With slug: that work — how delegated builders journal gotchas and decisions (the ledger is the plan's shared notepad; rows carry the writer's session id). Events: task-done (verification + evidence), verified (verifiedBy: lead|reviewer; lens verdict rows may also carry lens, verdict, round), blocked (blocker), wave-gate (command + exit code), note (anything durable), converge (cross-wave synthesis). Returns the tail for confirmation.",
+				"Append a typed evidence row to a work ledger ($TORUS_STATE_DIR/work/<slug>.ledger.jsonl). Without slug: the session's active work. With slug: that work — how delegated builders journal gotchas and decisions (the ledger is the plan's shared notepad; rows carry the writer's session id). Events: task-done (verification + evidence), verified (verifiedBy: lead|reviewer; declined lists each declined finding with the fix that retired it; lens verdict rows may also carry lens, verdict, round), blocked (blocker), wave-gate (command + exit code), note (anything durable), converge (cross-wave synthesis). Returns the tail for confirmation.",
 			parameters: Type.Object({
 				event: Type.Union(
 					[
@@ -439,6 +439,12 @@ export function registerWork(pi: ExtensionAPI): void {
 				verdict: Type.Optional(Type.String({ description: "OKAY or REJECT (verified rows only)" })),
 				round: Type.Optional(
 					Type.Integer({ description: "Review round number (verified rows only)" }),
+				),
+				declined: Type.Optional(
+					Type.String({
+						description:
+							"Each declined finding with the fix that retired it — free text, semicolon-separated when several (verified and task-done rows)",
+					}),
 				),
 				slug: Type.Optional(
 					Type.String({
@@ -539,6 +545,7 @@ export function registerWork(pi: ExtensionAPI): void {
 					...(params.lens !== undefined && { lens: params.lens }),
 					...(verdict !== undefined && { verdict }),
 					...(params.round !== undefined && { round: params.round }),
+					...(params.declined !== undefined && { declined: params.declined }),
 				};
 				appendLedgerEntry(slug, entry);
 				if (touch) writeWorkState(touch);

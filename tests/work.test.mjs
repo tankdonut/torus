@@ -840,6 +840,83 @@ test("work_note verified rows carry lens, verdict, and round onto the ledger row
 	assert.equal(parsed.round, 2);
 });
 
+test("work_note verified rows carry declined follow-ups verbatim through readLedger", async () => {
+	plantState({ slug: "declined-verified" });
+	const { work_note } = workTools();
+
+	const declined =
+		"unused helper at src/shell.ts:12 — deleted; stale retry note in README — reworded to match the flag";
+	const out = await work_note.execute("t", {
+		event: "verified",
+		text: "round 1 findings retired",
+		verifiedBy: "lead",
+		declined,
+		slug: "declined-verified",
+	});
+	assert.equal(out.isError, undefined);
+
+	const row = readLedger("declined-verified", 1).at(-1);
+	assert.equal(row?.declined, declined);
+
+	// the raw JSONL line carries the field verbatim, not just the parsed view
+	const raw = readFileSync(
+		path.join(projectDir(), "work", "declined-verified.ledger.jsonl"),
+		"utf-8",
+	)
+		.split("\n")
+		.filter((line) => line.trim().length > 0)
+		.at(-1);
+	assert.equal(JSON.parse(raw).declined, declined);
+});
+
+test("work_note task-done rows carry declined follow-ups too", async () => {
+	plantState({ slug: "declined-task-done" });
+	const { work_note } = workTools();
+
+	const out = await work_note.execute("t", {
+		event: "task-done",
+		text: "suite green",
+		verification: "npm test (exit 0)",
+		declined: "bench drift flagged in review — re-measured, within noise",
+		slug: "declined-task-done",
+	});
+	assert.equal(out.isError, undefined);
+	assert.equal(
+		readLedger("declined-task-done", 1).at(-1)?.declined,
+		"bench drift flagged in review — re-measured, within noise",
+	);
+});
+
+test("work_note rows without declined carry no declined key at all", async () => {
+	plantState({ slug: "no-declined" });
+	const { work_note } = workTools();
+
+	const out = await work_note.execute("t", {
+		event: "verified",
+		text: "clean pass",
+		verifiedBy: "lead",
+		slug: "no-declined",
+	});
+	assert.equal(out.isError, undefined);
+
+	const raw = readFileSync(path.join(projectDir(), "work", "no-declined.ledger.jsonl"), "utf-8")
+		.split("\n")
+		.filter((line) => line.trim().length > 0)
+		.at(-1);
+	assert.equal("declined" in JSON.parse(raw), false, "no declined key on the persisted row");
+	assert.equal(readLedger("no-declined", 1).at(-1)?.declined, undefined);
+});
+
+test("work_note documentation names the declined field and its free-text shape", () => {
+	const { work_note } = workTools();
+
+	assert.match(work_note.description, /declined lists each declined finding/);
+	const schema = work_note.parameters.properties["declined"];
+	assert.ok(schema, "declined is a documented parameter");
+	assert.match(schema.description, /free text/);
+	assert.match(schema.description, /semicolon-separated/);
+});
+
 test("work_note refuses a junk verdict by name", async () => {
 	plantState({ slug: "junk-verdict" });
 	const { work_note } = workTools();

@@ -94,6 +94,8 @@ export interface LedgerEntry {
 	lens?: string;
 	verdict?: "OKAY" | "REJECT";
 	round?: number;
+	/** Declined follow-ups (verified and task-done rows): each declined finding with the fix that retired it, semicolon-separated when several. */
+	declined?: string;
 }
 
 export interface ParsedTask {
