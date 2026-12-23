@@ -135,6 +135,7 @@ kagent:
     # OCI reference pinned by sha256 digest.
     image: ""
     # Entrypoint of the harness server inside that image; kagent requires it.
+    # The published image starts through tini: ["tini", "--", "/usr/local/bin/kagent-torus"].
     command: []
     args: []
     # Literal env vars for the sandboxed runtime. kagent injects the bootstrap

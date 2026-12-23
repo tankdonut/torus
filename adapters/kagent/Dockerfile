@@ -1,4 +1,7 @@
-# torus kagent harness image: the torus image plus one binary.
+# torus kagent harness image: the torus image plus one binary. tini comes
+# with the torus image: the entrypoint below starts the adapter through it,
+# and a container command replaces an entrypoint, so the chart's documented
+# kagent.harness.command names tini as well.
 #
 # build stage: compile cmd/kagent-torus from this directory's Go module
 # (cmd/ and internal/; *_test.go and testdata/ stay out via .dockerignore)
@@ -34,4 +37,4 @@ COPY --from=builder /kagent-torus /usr/local/bin/kagent-torus
 USER torus
 WORKDIR /data
 EXPOSE 80 8081
-ENTRYPOINT ["/usr/local/bin/kagent-torus"]
+ENTRYPOINT ["tini", "--", "/usr/local/bin/kagent-torus"]

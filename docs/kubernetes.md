@@ -73,7 +73,7 @@ kagent:
   enabled: true
   harness:
     image: ghcr.io/tankdonut/torus-kagent@sha256:<64 hex>
-    command: ["/usr/local/bin/kagent-torus"]
+    command: ["tini", "--", "/usr/local/bin/kagent-torus"]
     env:
       - name: ZAI_API_KEY
         value: kagent-credential-injected
@@ -117,7 +117,9 @@ helm install torus deploy/helm/torus --namespace kagent \
   --set serve.enabled=false \
   --set kagent.enabled=true \
   --set kagent.harness.image=$(./make.sh harness-image) \
-  --set 'kagent.harness.command[0]=/usr/local/bin/kagent-torus'
+  --set 'kagent.harness.command[0]=tini' \
+  --set 'kagent.harness.command[1]=--' \
+  --set 'kagent.harness.command[2]=/usr/local/bin/kagent-torus'
 ```
 
 The adapter supports three of kagent's model providers. The `ModelConfig` your Agent selects names one of them, and the adapter rejects any other provider by name:
@@ -139,7 +141,9 @@ The dialog bridge has two limitations:
 - Only `select` dialogs are bridged to kagent, as an `input-required` task; automode's question is one. `confirm`, `input`, and `editor` requests are cancelled so the turn continues.
 - A question interrupted by a suspend cannot be answered: kagent rejects the answer with `runtime has no parked turn to continue`. Send a new message to continue the session.
 
-Env vars on the Harness are literals (`name` and `value`); kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
+Env vars on the kagent Harness are literals (`name` and `value`). kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
+
+The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. This chart does not deliver a GitHub token to the sandbox. GitHub access from a sandbox follows the egress and credential rules below. Commit identity is not a secret: set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and `GIT_COMMITTER_EMAIL` as four `kagent.harness.env` entries.
 
 ### Worker pool placement
 

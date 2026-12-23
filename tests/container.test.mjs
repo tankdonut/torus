@@ -244,8 +244,8 @@ test("container: harness Dockerfile pins its builder, runs as torus, and keeps t
 		"the harness image must end on USER torus (the last USER instruction) — it runs as non-root",
 	);
 	assert.ok(
-		kagentDockerfile.includes('ENTRYPOINT ["/usr/local/bin/kagent-torus"]'),
-		'adapters/kagent/Dockerfile must keep ENTRYPOINT ["/usr/local/bin/kagent-torus"]',
+		kagentDockerfile.includes('ENTRYPOINT ["tini", "--", "/usr/local/bin/kagent-torus"]'),
+		'adapters/kagent/Dockerfile must keep ENTRYPOINT ["tini", "--", "/usr/local/bin/kagent-torus"]',
 	);
 	assert.ok(
 		/^EXPOSE 80 8081$/m.test(kagentDockerfile),

@@ -35,7 +35,7 @@ The second command prints the bearer token the server minted on first start; eve
 | `networkPolicy.enabled` | `false` | Deny all ingress to the serve pod; add `ingress` rules to open it |
 | `kagent.enabled` | `false` | Render the Harness and Agent, plus an EgressPolicy when `kagent.egress.destinations` is set |
 | `kagent.harness.image` | `""` | Required with `kagent.enabled`: digest-pinned image implementing kagent's harness contract; `./make.sh harness-image` prints the reference of the published one |
-| `kagent.harness.command` | `[]` | Required with `kagent.enabled`: the harness server's entrypoint, `/usr/local/bin/kagent-torus` in the published image |
+| `kagent.harness.command` | `[]` | Required with `kagent.enabled`: the kagent harness server's entrypoint, `["tini", "--", "/usr/local/bin/kagent-torus"]` in the published image |
 | `kagent.harness.env` | `[]` | Literal env for the sandboxed runtime; overrides `TORUS_HOME`, `TORUS_PERMISSION_MODE`, `TORUS_TRUST_DIALOG_TIMEOUT_MS` (default `86400000`), and `KAGENT_TORUS_CONFIG_JSON` by name |
 | `kagent.workerPool.create` | `false` | Create a dedicated `ate.dev` WorkerPool instead of referencing `kagent-default` |
 
@@ -43,14 +43,16 @@ The second command prints the bearer token the server minted on first start; eve
 
 ## kagent Harness
 
-With `kagent.enabled=true` the chart registers a `byo` Harness; the walkthrough is in [docs/kubernetes.md](../../../docs/kubernetes.md#register-torus-as-a-kagent-harness). The chart is bring-your-own-image, so `kagent.harness.image` and `kagent.harness.command` are required. `./make.sh harness-image` prints the digest-pinned reference of the published `ghcr.io/tankdonut/torus-kagent`, whose entrypoint is `/usr/local/bin/kagent-torus`:
+With `kagent.enabled=true` the chart registers a `byo` kagent Harness; the walkthrough is in [docs/kubernetes.md](../../../docs/kubernetes.md#register-torus-as-a-kagent-harness). The chart is bring-your-own-image, so `kagent.harness.image` and `kagent.harness.command` are required. `./make.sh harness-image` prints the digest-pinned reference of the published `ghcr.io/tankdonut/torus-kagent`, whose entrypoint is `tini -- /usr/local/bin/kagent-torus`:
 
 ```sh
 helm install torus deploy/helm/torus --namespace kagent \
   --set serve.enabled=false \
   --set kagent.enabled=true \
   --set kagent.harness.image=$(./make.sh harness-image) \
-  --set 'kagent.harness.command[0]=/usr/local/bin/kagent-torus'
+  --set 'kagent.harness.command[0]=tini' \
+  --set 'kagent.harness.command[1]=--' \
+  --set 'kagent.harness.command[2]=/usr/local/bin/kagent-torus'
 ```
 
 The published image supports three kagent model providers; a `base_url` on the ModelConfig replaces the default:
