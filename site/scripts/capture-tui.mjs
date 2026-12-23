@@ -116,7 +116,7 @@ function waitFor(pane, pattern, timeoutMs, label) {
 		if (test(paneText(pane))) return;
 		sleep(500);
 	}
-	throw new Error(`timed out waiting for ${label}`);
+	throw new Error(`timed out waiting for ${label}; screen was:\n${paneText(pane)}`);
 }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -178,11 +178,14 @@ const settingsOriginal = existsSync(agentSettingsPath)
 	? readFileSync(agentSettingsPath, "utf8")
 	: null;
 
-// The delegation chains must also start on the opencode-go leg: a dispatch
-// whose chain begins on a dead zai chain head bakes its 429 retry turns
-// into the captured transcripts (fleet-detail showed them verbatim). The
-// chains section replaces the tiers wholesale, so write one for the run —
-// same save/restore contract as the theme flip above.
+// The delegation chains must also start on a leg that actually serves: a
+// dispatch whose chain begins on a dead provider bakes its 402 retries (or
+// worse, a chain-exhausted instant death) into the captured transcripts. The
+// chains section replaces the tiers wholesale, so probe the candidates with a
+// one-shot completion each and pin the legs that answer — preferred order
+// first, zai ahead. Same save/restore contract as the theme flip above.
+const CANDIDATE_MODELS = ["zai/glm-5.3-flash", "opencode-go/glm-5.3-flash", "radius/glm-5.3-flash"];
+const captureChain = [];
 const captureConfigPath = resolve(
 	process.env["TORUS_HOME"] ?? resolve(homedir(), ".torus"),
 	"config.json",
@@ -190,12 +193,32 @@ const captureConfigPath = resolve(
 const configOriginal = existsSync(captureConfigPath)
 	? readFileSync(captureConfigPath, "utf8")
 	: null;
+/** One-shot availability probe per candidate: a tiny completion, cheap and
+ * decisive where a credentials check would still pass on an empty balance. */
+function probeChain() {
+	const piBin = resolve(repoRoot, "node_modules", ".bin", "pi");
+	for (const model of CANDIDATE_MODELS) {
+		const result = spawnSync(
+			piBin,
+			["--print", "--no-session", "--model", model, "Reply with the single word ok"],
+			{ encoding: "utf8", timeout: 60_000, cwd: repoRoot },
+		);
+		if (result.status === 0 && (result.stdout ?? "").trim() !== "") {
+			captureChain.push(model);
+			console.log(`site: provider available: ${model}`);
+		} else {
+			console.log(`site: provider unavailable: ${model}`);
+		}
+	}
+	if (captureChain.length === 0) throw new Error("no candidate provider answered the probe");
+}
+
 const pinCaptureChains = () => {
 	const merged = JSON.parse(configOriginal ?? "{}");
 	merged.chains = {
 		...merged.chains,
-		primary: ["opencode-go/glm-5.3-flash"],
-		fast: ["opencode-go/glm-5.3-flash"],
+		primary: captureChain,
+		fast: captureChain,
 	};
 	writeFileSync(captureConfigPath, `${JSON.stringify(merged, null, "\t")}\n`);
 };
@@ -220,7 +243,7 @@ function teardown(stateDirArg, success) {
 	}
 }
 
-const boot = () => {
+const boot = (theme = "dark") => {
 	// Each capture session re-pins the chains: the teardown between sessions
 	// restores the operator's config, so a one-shot pin at import would leave
 	// the later sessions (dark fleet, team) walking the dead chain head.
@@ -237,11 +260,10 @@ const boot = () => {
 		String(HEIGHT),
 		"-c",
 		repoRoot,
-		// The capture's statusline must show the provider actually serving
-		// the session: zai's quota is exhausted while this capture was taken,
-		// so the boot pins the model to the chain's fallback leg and the
-		// provider highlight lands on opencode-go.
-		`env TORUS_STATE_DIR=${stateDir} TORUS_DREAMING=0 PI_SKIP_VERSION_CHECK=1 ./runtime/bin/torus.mjs --use-theme dark --model opencode-go/glm-5.3-flash`,
+		// The capture boots on the first leg the probe found answering (zai
+		// preferred): the statusline must show a provider actually serving the
+		// session, and a dead chain head poisons every captured scene.
+		`env TORUS_STATE_DIR=${stateDir} TORUS_DREAMING=0 PI_SKIP_VERSION_CHECK=1 ./runtime/bin/torus.mjs --use-theme ${theme} --model ${captureChain[0]}`,
 	]);
 };
 
@@ -377,6 +399,7 @@ function runDispatchScenes() {
 	boot();
 	waitFor(`${SESSION}.0`, /◉ torus\s+· leader/, 60_000, "TUI boot (statusline)");
 	setMainPaneWidth(MAIN_COLS);
+	capture(`${SESSION}.0`, "boot", resolve(tuiRoot, "dark"));
 	const openRoster = () => {
 		tmux(["send-keys", "-t", `${SESSION}.0`, "/roster", "Enter"]);
 		waitFor(`${SESSION}.0`, "concurrency caps", 30_000, "roster output");
@@ -402,6 +425,17 @@ function runDispatchScenes() {
 	waitFor(`${SESSION}.0`, /◉ torus\s+· leader/, 60_000, "TUI boot (fleet pass)");
 	fleetPass("dark");
 	settle();
+}
+
+/** The light boot scene needs its own session: boot() takes its theme from
+ * --use-theme, and the flip-based passes capture light after the transcript
+ * already has content. Nothing is dispatched here. */
+function runBootScene(theme) {
+	boot(theme);
+	waitFor(`${SESSION}.0`, /◉ torus\s+· leader/, 60_000, `TUI boot (${theme})`);
+	setMainPaneWidth(MAIN_COLS);
+	capture(`${SESSION}.0`, "boot", resolve(tuiRoot, theme));
+	teardown(stateDir, true);
 }
 
 function runTeamScene() {
@@ -475,8 +509,10 @@ if (run("test -d node_modules/@earendil-works/pi-coding-agent").status !== 0) {
 
 let ok = false;
 try {
+	probeChain();
 	runDispatchScenes();
 	runTeamScene();
+	runBootScene("light");
 	writeFileSync(
 		resolve(tuiRoot, "captures.json"),
 		`${JSON.stringify(
@@ -484,7 +520,7 @@ try {
 				capturedAt: new Date().toISOString(),
 				geometry,
 				themes: ["dark", "light"],
-				scenes: ["statusline-fleet", "fleet-list", "fleet-detail", "team", "roster"],
+				scenes: ["boot", "statusline-fleet", "fleet-list", "fleet-detail", "team", "roster"],
 			},
 			null,
 			"\t",

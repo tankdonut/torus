@@ -1,5 +1,5 @@
 {
-	"capturedAt": "2026-12-18T14:31:17.586Z",
+	"capturedAt": "2026-12-23T15:23:21.257Z",
 	"geometry": [
 		136,
 		32
@@ -9,6 +9,7 @@
 		"light"
 	],
 	"scenes": [
+		"boot",
 		"statusline-fleet",
 		"fleet-list",
 		"fleet-detail",

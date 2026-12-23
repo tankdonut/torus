@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m [3m[38;2;150;160;164mI still need the remaining chunks of registry.ts: lines ~831-1100 (partially seen) and 1101-1546. The middle chunk got truncated
+[0m [3m[38;2;150;160;164m(lines 831-1000ish: repoRoot rest, listDelegations, resetRegistryForTesting, DelegationStartOptions, startDelegation, appendAction,
+[0m [3m[38;2;150;160;164mattachSessionId, updateDelegation). Let me read those. Also 1101-1546 for RECORD_TEXT_CAP, parseLastTurnText, readFullRecordText,
+[0m [3m[38;2;150;160;164mrehydrateFromLogs, recoverRun, recoverSession, SessionEndReason, registryShutdown.[0m
 
-[39m A few middle sections were truncated. Let me grab the doc comments there.
-
-[48;2;37;65;49m
- [1m[38;2;222;224;225m$ sed -n '340,420p;555,720p;1100,1160p;1375,1410p' extensions/registry.ts | grep -v '^#'[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 15s)[39m
-
- [38;2;157;165;169m... (341 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
- [38;2;157;165;169m   // is never overwritten by recovery.[39m
- [38;2;157;165;169m   if (registry.size > 0) return;[39m
-
- [38;2;157;165;169m[torus recovery] The command output failed JSON validation. Echo the payload to a file, inspect it with jq (jq . file or jq 'keys'),
-[39m [38;2;157;165;169mfix the structure, and re-parse — never hand-retype large JSON from memory.[39m
-
-
-[49m [3m[38;2;150;160;164mThe last line is a warning about JSON validation—irrelevant to my task (the sed output was fine). I have everything I need. Also check
-[0m [3m[38;2;150;160;164mfinishDelegation doc comment around line 1038.[0m
+ One more parallel read to cover the remaining registry.ts ranges (831–1100 and 1101–end).
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225m$ sed -n '1038,1060p' extensions/registry.ts | grep -v '^#'[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 15s)[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:831-1100[39m
 
- [38;2;157;165;169m... (18 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
- [38;2;157;165;169m   record.finishedAt = Date.now();[39m
- [38;2;157;165;169m   // Finished records keep a bounded head of the final text — rehydrate applies[39m
- [38;2;157;165;169m   // the same cap, and an unbounded final pins memory for the life of the[39m
- [38;2;157;165;169m   // session. readFullRecordText recovers the complete text from the log.[39m
- [38;2;157;165;169m   record.text = finalText.slice(0, RECORD_TEXT_CAP);[39m
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1101-1550[39m
+
+
+[49m [3m[38;2;150;160;164mI still have a gap in registry.ts lines 1305-1464 (recoverRun, recoverSession area), and 1551-1560. Let me read those to be complete,
+[0m [3m[38;2;150;160;164mplus fsutil.ts 460-547 is already covered. Let me check lines 1305-1464 and 1551-1560.[0m
+
+ One small gap remains in registry.ts (lines ~1305–1464 and the file tail). Reading both.
+
+[48;2;37;65;49m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1305-1464[39m
+
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1551-1565[39m
 
 
 [38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt5 · 29.9k→686 · $0.006 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠇ live[39m [38;2;126;136;142mt5 · 34.9k→1.5k · $0.008 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

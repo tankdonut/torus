@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m[48;2;37;65;49m
+[39m [3m[38;2;150;160;164mBoth greps gave me most exports. Let me check the remaining exports in fsutil.ts after line 541 and check registry.ts for any exports
+[0m [3m[38;2;150;160;164mI might have missed between lines I haven't seen, and also check for re-exports or exports declared with different patterns (e.g.,
+[0m [38;2;167;152;215mexport {[3m[38;2;150;160;164m blocks, [0m[38;2;167;152;215mexport type[3m[38;2;150;160;164m, [0m[38;2;167;152;215mexport default[3m[38;2;150;160;164m). Let me get a complete list of export lines for both files.[0m
 
-
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:761-1160[39m
-
-
-[49m [3m[38;2;150;160;164mNow read 987-1105 (updateDelegation/setDelegationModel/finishDelegation docs) and 1161-1520 (rehydrate rest, recoverRun,
-[0m [3m[38;2;150;160;164mrecoverSession, registryShutdown).[0m
+ Let me get the complete, exact list of export lines in both files to make sure nothing is missed, plus the tails of both files.
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:987-1106[39m
+ [1m[38;2;222;224;225m$ grep -n "^export" extensions/fsutil.ts[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 15s)[39m
+
+ [38;2;157;165;169m... (18 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
+ [38;2;157;165;169m465:export function readFileCached(file: string): string | null {[39m
+ [38;2;157;165;169m513:export function _readCacheStats(): { hits: number; misses: number; size: number } {[39m
+ [38;2;157;165;169m518:export function sleep(ms: number): Promise<void> {[39m
+ [38;2;157;165;169m523:export function splitList(raw: string | undefined): string[] {[39m
+ [38;2;157;165;169m541:export function formatCost(cost: number | undefined, tokensSpent: boolean): string {[39m
 
 
 
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1161-1530[39m
+ [1m[38;2;222;224;225m$ grep -n "^export" extensions/registry.ts[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 15s)[39m
 
-
-[49m [3m[38;2;150;160;164mStill missing the doc for recoverRun (1370-1407) and recoverSession (1407-1454) and the remaining lines 1531+. Let me grab 1370-1455
-[0m [3m[38;2;150;160;164mand 1531-1561.[0m
-
-[48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1370-1454[39m
-
-
-
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1531-1565[39m
+ [38;2;157;165;169m... (55 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
+ [38;2;157;165;169m1159:export function rehydrateFromLogs(currentSessionId?: string): void {[39m
+ [38;2;157;165;169m1380:export function recoverRun(id: string, sessionId?: string): DelegationRecord | undefined {[39m
+ [38;2;157;165;169m1407:export function recoverSession(sessionId: string): void {[39m
+ [38;2;157;165;169m1500:export type SessionEndReason = "quit" | "reload" | "new" | "resume" | "fork";[39m
+ [38;2;157;165;169m1520:export async function registryShutdown(reason: SessionEndReason = "quit"): Promise<void> {[39m
 
 
 [38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt8 · 37.5k→854 · $0.010 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠏ live[39m [38;2;126;136;142mt3 · 15.4k→489 · $0.003 · 20s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
