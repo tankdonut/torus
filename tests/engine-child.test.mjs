@@ -257,6 +257,75 @@ test("lastError: a later healthy turn clears it (the engine's retry recovered)",
 	);
 });
 
+test("lastModel: an assistant message_end records provider/model, so an in-session fallback reads as a change", () => {
+	const tally = {
+		turns: 0,
+		tokensIn: 0,
+		tokensOut: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		cost: 0,
+		text: "",
+	};
+	assert.equal(tally.lastModel, undefined, "a fresh tally names no model");
+	reduceEngineEvent(
+		{
+			type: "message_end",
+			message: {
+				role: "assistant",
+				provider: "zai",
+				model: "glm-5.4",
+				content: [{ type: "text", text: "a" }],
+				usage: { input: 1, output: 1 },
+			},
+		},
+		tally,
+	);
+	assert.equal(tally.lastModel, "zai/glm-5.4");
+	reduceEngineEvent(
+		{
+			type: "message_end",
+			message: {
+				role: "assistant",
+				provider: "radius",
+				model: "glm-5.4",
+				content: [],
+				stopReason: "error",
+			},
+		},
+		tally,
+	);
+	assert.equal(
+		tally.lastModel,
+		"radius/glm-5.4",
+		"the errored turn still names the model that answered",
+	);
+	reduceEngineEvent(
+		{
+			type: "message_end",
+			message: { role: "user", provider: "zai", model: "glm-5.4", content: [] },
+		},
+		tally,
+	);
+	assert.equal(tally.lastModel, "radius/glm-5.4", "a non-assistant message leaves it alone");
+	reduceEngineEvent(
+		{
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [{ type: "text", text: "b" }],
+				usage: { input: 1, output: 1 },
+			},
+		},
+		tally,
+	);
+	assert.equal(
+		tally.lastModel,
+		"radius/glm-5.4",
+		"a message without provider/model leaves it alone",
+	);
+});
+
 test("lastError: healthy runs and non-assistant messages never set it", () => {
 	const tally = { turns: 0, tokensIn: 0, tokensOut: 0, text: "" };
 	reduceEngineEvent(
@@ -409,6 +478,10 @@ test("childExtensionArgs includes every composed extension that exists in the re
 	const flat = args.join(" ");
 	assert.ok(flat.includes("extensions/mcp"), "mcp extension missing from children");
 	assert.ok(flat.includes("cc-safety-net"), "cc-safety-net missing from children");
+	assert.ok(
+		flat.includes("extensions/model-fallback"),
+		"model-fallback missing from children: a child must fall back inside its own session",
+	);
 	assert.ok(
 		!flat.includes("pi-web-access"),
 		"pi-web-access is opt-in: a child pays for it only on request",

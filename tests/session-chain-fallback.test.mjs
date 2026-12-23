@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
-// The main-session chain walker: when a run settles on an engine-signaled
+// The in-session chain walker (main session and delegated children alike):
+// when a run settles on an engine-signaled
 // model-error turn, the session moves to the next credentialed chain
 // candidate via pi.setModel, omits the failed attempt from model context
 // (context_edit targeting the errored assistant entry), and requests one
@@ -19,6 +20,7 @@ process.env["OPENCODE_API_KEY"] = "torus-test-dummy";
 process.env["RADIUS_API_KEY"] = "torus-test-dummy";
 
 const providers = await import("../extensions/providers/index.ts");
+const modelFallback = await import("../extensions/model-fallback/index.ts");
 
 const DEFAULT_PRIMARY = [
 	"zai/glm-5.4",
@@ -78,7 +80,7 @@ function harness(model = { provider: "zai", id: "glm-5.4", contextWindow: 128000
 		ui: { notify: (message, type) => notifies.push({ message, type }) },
 		modelRegistry: { find: (provider, id) => models[`${provider}/${id}`] },
 	};
-	providers.registerChainWalker(fakePi);
+	modelFallback.registerChainWalker(fakePi);
 	return { handlers, setModelCalls, notifies, ctx, models };
 }
 
@@ -121,7 +123,7 @@ function settleEvent() {
 
 after(() => {
 	providers.resetFailureMemoForTesting();
-	providers.resetChainWalkerForTesting();
+	modelFallback.resetChainWalkerForTesting();
 	delete process.env["ZAI_API_KEY"];
 	delete process.env["OPENCODE_API_KEY"];
 	delete process.env["RADIUS_API_KEY"];
@@ -253,7 +255,7 @@ test("setModel refusing (no auth) leaves the error alone without touching the me
 	try {
 		const { setModelCalls, ctx } = harness();
 		const handlers2 = {};
-		providers.registerChainWalker({
+		modelFallback.registerChainWalker({
 			on: (event, handler) => {
 				handlers2[event] = handler;
 			},

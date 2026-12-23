@@ -96,6 +96,14 @@ export interface EngineTally {
 	 * with none.
 	 */
 	lastError?: string;
+	/**
+	 * `provider/id` behind the most recent assistant turn. A child whose own
+	 * chain walker fell back in-session settles on a different model than the
+	 * one it was spawned with; roster's walk resumes after that one instead of
+	 * re-spawning the models the child already tried. Optional so pre-existing
+	 * tallies start with none.
+	 */
+	lastModel?: string;
 }
 
 /** Add a usage value into a running counter; absent/non-finite values read as 0. */
@@ -177,6 +185,9 @@ export function reduceEngineEvent(record: Record<string, unknown>, tally: Engine
 	}
 	const content = message["content"];
 	if (!Array.isArray(content)) return;
+	if (typeof message["provider"] === "string" && typeof message["model"] === "string") {
+		tally.lastModel = `${message["provider"]}/${message["model"]}`;
+	}
 	const tokensBefore = tally.tokensIn + tally.tokensOut;
 	const textBefore = tally.text;
 	for (const block of content) {
@@ -271,6 +282,8 @@ export function childExtensionArgs(root: string, options: ChildExtensionOptions 
 		path.join(root, "extensions", "sessions", "index.ts"),
 		"--extension",
 		path.join(root, "extensions", "work", "index.ts"),
+		"--extension",
+		path.join(root, "extensions", "model-fallback", "index.ts"),
 		"--extension",
 		path.join(root, "node_modules", "cc-safety-net", "dist", "pi", "index.js"),
 	];

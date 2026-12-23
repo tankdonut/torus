@@ -18,6 +18,7 @@
 		"extensions": [
 			"./extensions/mcp",
 			"./extensions/providers",
+		"./extensions/model-fallback",
 			"./extensions/roster",
 			"./extensions/acp",
 			"./extensions/prompts",

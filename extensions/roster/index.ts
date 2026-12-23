@@ -191,6 +191,10 @@ export interface FallbackEvent {
 	exitCode: number;
 	lastError?: string;
 	isLast: boolean;
+	/** The child's own chain walker moved its session from `from` down to this model before the attempt settled; `to` is what roster tries next. */
+	walkedTo?: string;
+	/** The child's walker did the falling and the attempt then succeeded on `to`. */
+	inSession?: boolean;
 }
 
 /**
@@ -207,10 +211,15 @@ export function fallbackReason(exitCode: number, lastError?: string): string {
 
 /** Transcript line for one chain-walk fallback. */
 export function formatFallbackNote(event: FallbackEvent): string {
+	if (event.inSession) {
+		return `↻ ${event.from} produced no work — child fell back to ${event.to} in-session`;
+	}
 	const reason = fallbackReason(event.exitCode, event.lastError);
+	const through =
+		event.walkedTo === undefined ? "" : `child fell back through ${event.walkedTo} in-session, `;
 	return event.to === null
-		? `↻ ${event.from} produced no work (${reason}) — chain exhausted`
-		: `↻ ${event.from} produced no work (${reason}) — falling back to ${event.to}`;
+		? `↻ ${event.from} produced no work (${reason}) — ${through}chain exhausted`
+		: `↻ ${event.from} produced no work (${reason}) — ${through}falling back to ${event.to}`;
 }
 
 export function personaModel(name: string): string | null {
@@ -492,6 +501,8 @@ interface SpawnResult {
 		/** Most recent engine-signaled model-error text, if the run ended in one. */
 		lastError?: string;
 	};
+	/** `provider/id` behind the child's last assistant turn; differs from the requested model once its own chain walker fell back in-session. */
+	finalModel?: string;
 	seenToolCalls: Set<string>;
 	seenToolResults: Set<string>;
 }
@@ -737,6 +748,7 @@ export function consumeEventLine(
 		return;
 	}
 	if (onAction) emitToolActions(record, result, onAction);
+	if (onAction) emitLifecycleActions(record, onAction);
 	const tally: EngineTally = {
 		turns: result.usage.turns,
 		tokensIn: result.usage.input,
@@ -758,6 +770,51 @@ export function consumeEventLine(
 	result.usage.noProgressTail = tally.noProgressTail ?? 0;
 	result.usage.lastError = tally.lastError;
 	result.finalText = tally.text;
+	result.finalModel = tally.lastModel;
+}
+
+/**
+ * The engine's own retries and stream errors, and a child's fallback notes
+ * (its chain walker notifies through the extension UI channel): the events
+ * the action log otherwise drops. Error text is redacted and flattened like
+ * a steer line.
+ */
+function emitLifecycleActions(
+	record: Record<string, unknown>,
+	onAction: (line: string) => void,
+): void {
+	const flat = (value: unknown) =>
+		typeof value === "string" && value.trim() ? flattenPreview(redactSecrets(value), 160) : "";
+	if (record["type"] === "error") {
+		onAction(
+			`! error ${flat(record["error"]) || flat(record["reason"]) || "provider stream error"}`,
+		);
+		return;
+	}
+	if (record["type"] === "auto_retry_start") {
+		const detail = flat(record["errorMessage"]);
+		onAction(
+			`~ retry ${String(record["attempt"] ?? "?")}/${String(record["maxAttempts"] ?? "?")} in ${String(record["delayMs"] ?? "?")}ms${detail ? `: ${detail}` : ""}`,
+		);
+		return;
+	}
+	if (record["type"] === "auto_retry_end") {
+		if (record["success"] === true) {
+			onAction(`~ retry ${String(record["attempt"] ?? "?")} recovered`);
+			return;
+		}
+		const detail = flat(record["finalError"]);
+		onAction(`~ retry ${String(record["attempt"] ?? "?")} gave up${detail ? `: ${detail}` : ""}`);
+		return;
+	}
+	if (
+		record["type"] === "extension_ui_request" &&
+		record["method"] === "notify" &&
+		typeof record["message"] === "string" &&
+		record["message"].trim()
+	) {
+		onAction(`~ ${flattenPreview(record["message"] as string, 200)}`);
+	}
 }
 
 function summarizeToolCall(name: unknown, args: unknown): string {
@@ -1502,23 +1559,64 @@ export async function runDelegation(
 			// provider 429/5xx storm) — so a zero exit with a dead tail advances
 			// the walk down-chain too; only a healthy tail accepts, and the
 			// outcome gate below still turns any residual doubt red.
+			// A child that fell back in-session walked the chain in order from the
+			// candidate down to the model it settled on, so every entry before that
+			// one produced no work: each joins the no-work cooldown, and a rejected
+			// attempt resumes after that one instead of respawning the models the
+			// child already tried.
+			const walkedTo =
+				attempt.finalModel !== undefined && attempt.finalModel !== candidate
+					? attempt.finalModel
+					: undefined;
+			const walkedIndex = walkedTo === undefined ? -1 : attemptModels.indexOf(walkedTo);
+			const walkedEnd = walkedIndex < 0 ? attemptIndex : walkedIndex;
 			if (
 				attempt.usage.noProgressTail === 0 &&
 				!attempt.usage.lastError &&
 				(attempt.exitCode === 0 || attempt.usage.turns > 0)
-			)
+			) {
+				if (walkedTo !== undefined) {
+					markModelFailed(candidate);
+					for (const m of attemptModels.slice(attemptIndex + 1, walkedEnd)) markModelFailed(m);
+					usedModel = walkedTo;
+					setDelegationModel(delegationId, walkedTo);
+					const event: FallbackEvent = {
+						from: candidate,
+						to: walkedTo,
+						exitCode: attempt.exitCode,
+						isLast: false,
+						inSession: true,
+					};
+					fallbackEvents.push(event);
+					options?.onFallback?.(event);
+				}
 				break;
+			}
 			// Rejected: every candidate including the last enters the session's
 			// no-work cooldown, so the next delegation starts below it instead of
 			// paying the same failed attempt again.
 			markModelFailed(candidate);
-			const nextCandidate = attemptModels[attemptIndex + 1] ?? null;
+			if (walkedTo !== undefined) {
+				for (const m of attemptModels.slice(attemptIndex + 1, walkedEnd + 1)) markModelFailed(m);
+				appendAction(
+					delegationId,
+					`! child fell back through ${walkedTo} in-session before settling`,
+				);
+			}
+			const nextIndex =
+				walkedTo === undefined
+					? attemptIndex + 1
+					: walkedIndex < 0
+						? attemptModels.length
+						: walkedIndex + 1;
+			const nextCandidate = attemptModels[nextIndex] ?? null;
 			const event: FallbackEvent = {
 				from: candidate,
 				to: nextCandidate,
 				exitCode: attempt.exitCode,
 				...(attempt.usage.lastError ? { lastError: attempt.usage.lastError } : {}),
 				isLast: nextCandidate === null,
+				...(walkedTo !== undefined ? { walkedTo } : {}),
 			};
 			fallbackEvents.push(event);
 			options?.onFallback?.(event);
@@ -1527,6 +1625,7 @@ export async function runDelegation(
 					delegationId,
 					`! ${candidate} produced no work (exit ${attempt.exitCode}) — retrying down-chain`,
 				);
+				attemptIndex = nextIndex - 1;
 			}
 		}
 		const finalResult: SpawnResult = result ?? {
