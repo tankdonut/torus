@@ -1248,8 +1248,9 @@ test("a scope draft that hits a read-only tree reports the write failure at the 
 		const before = snapshot(fx.base);
 		lock(fx);
 		let notifications;
+		let dialogs;
 		try {
-			({ notifications } = await runFlow(fx, fx.repo, {
+			({ notifications, dialogs } = await runFlow(fx, fx.repo, {
 				select: [DRAFT_SCOPE, DONE],
 				input: ["A paragraph."],
 				editor: [draft],
@@ -1273,6 +1274,11 @@ test("a scope draft that hits a read-only tree reports the write failure at the 
 		);
 		assert.ok(untouched(fx), `${name}: nothing was created or written`);
 		assert.deepEqual(snapshot(fx.base), before, `${name}: the snapshot is unchanged`);
+		assert.deepEqual(
+			dialogs.map(({ kind }) => kind),
+			["select", "input", "editor", "select"],
+			`${name}: the flow returned to the dialog after the failure`,
+		);
 		const rerun = await runSetup(fx, fx.repo);
 		assert.equal(
 			rerun.notifications[0].message,

@@ -530,16 +530,6 @@ export function splitList(raw: string | undefined): string[] {
 		.filter((s) => s.length > 0);
 }
 
-/**
- * Format an engine-computed dollar cost for delegation surfaces.
- *
- * - Absent or non-finite cost → "" (no cost data; the surface renders nothing)
- * - Negative cost → "" (not a price signal; engine totals are ≥ 0, defensive)
- * - Exactly 0 with tokens spent → "$0" (the run happened but the model has
- *   no catalog price; an explicit zero beats an ambiguous blank)
- * - Exactly 0 with no tokens → "" (nothing measurable happened)
- * - 3 decimal places at every magnitude, matching the engine footer chip
- */
 /** True when a filesystem error carries the given code (Node sets `code` on every E-constant it throws). */
 export function hasCode(error: unknown, code: string): boolean {
 	return error instanceof Error && "code" in error && error.code === code;
@@ -574,8 +564,9 @@ export function hasSymlinkInPath(target: string): boolean {
  * True when the target lies under the root once symlinks are resolved: the
  * realpath of the target's existing parent chain must resolve under the
  * root's realpath, the prefix compared on separated paths (`path.relative`
- * must not start with ".." and must not be absolute). Any realpath failure —
- * a missing root, a chain that climbs past the filesystem root — is false.
+ * must not be "..", must not start with "../", and must not be absolute).
+ * Any realpath failure — a missing root, a chain that climbs past the
+ * filesystem root — is false.
  */
 export function isInside(root: string, target: string): boolean {
 	try {
@@ -592,13 +583,23 @@ export function isInside(root: string, target: string): boolean {
 				continue;
 			}
 			const relative = path.relative(rootReal, resolved);
-			return !relative.startsWith("..") && !path.isAbsolute(relative);
+			return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 		}
 	} catch {
 		return false;
 	}
 }
 
+/**
+ * Format an engine-computed dollar cost for delegation surfaces.
+ *
+ * - Absent or non-finite cost → "" (no cost data; the surface renders nothing)
+ * - Negative cost → "" (not a price signal; engine totals are ≥ 0, defensive)
+ * - Exactly 0 with tokens spent → "$0" (the run happened but the model has
+ *   no catalog price; an explicit zero beats an ambiguous blank)
+ * - Exactly 0 with no tokens → "" (nothing measurable happened)
+ * - 3 decimal places at every magnitude, matching the engine footer chip
+ */
 export function formatCost(cost: number | undefined, tokensSpent: boolean): string {
 	if (typeof cost !== "number" || !Number.isFinite(cost)) return "";
 	if (cost < 0) return "";

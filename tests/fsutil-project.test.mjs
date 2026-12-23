@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	rmSync,
 	utimesSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
@@ -398,6 +399,37 @@ test("worktree canonical lookup is shared across module instances", async () => 
 		assert.equal(fsutil2.projectKeyFor(wt), fsutil.projectKey(main));
 	} finally {
 		hooks.deregister();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("isInside: realpath failures are false, dotted names and siblings judged precisely", () => {
+	const root = mkdtempSync(path.join(tmpdir(), "torus-isinside-"));
+	try {
+		const dotted = path.join(root, "..foo");
+		mkdirSync(dotted);
+		assert.equal(
+			fsutil.isInside(root, dotted),
+			true,
+			"a directory literally named ..foo is inside the root",
+		);
+		const sibling = mkdtempSync(path.join(tmpdir(), "torus-isinside-out-"));
+		assert.equal(fsutil.isInside(root, path.join(sibling, "x")), false, "a sibling is outside");
+		const dangling = path.join(root, "dangling-link");
+		symlinkSync(path.join(root, "missing-target"), dangling);
+		assert.equal(
+			fsutil.isInside(dangling, path.join(dangling, "child")),
+			false,
+			"a dangling symlink root fails closed",
+		);
+		const loop = path.join(root, "loop-link");
+		symlinkSync(loop, loop);
+		assert.equal(
+			fsutil.isInside(loop, path.join(loop, "child")),
+			false,
+			"a self-referential symlink root fails closed",
+		);
+	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
