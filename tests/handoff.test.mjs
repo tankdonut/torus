@@ -141,7 +141,17 @@ test("rebindWorkToSession moves the active binding and leaves others alone", () 
 test("kickoffText composes continuity note, objective, and brief", () => {
 	const goalState = { goal: "iterate the roadmap", status: "active", createdAt: 1, notes: [] };
 	const withBrief = kickoffText("Start slice 3.", goalState);
+	const now = new Date();
+	const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+	// The date line leads, in ISO from the local time zone.
+	assert.match(withBrief, /^Date: \d{4}-\d{2}-\d{2}$/m);
+	assert.equal(withBrief.split("\n")[0], `Date: ${today}`);
+	// The continuity note follows the date line, unchanged.
 	assert.match(withBrief, /\[torus handoff\]/);
+	assert.equal(
+		withBrief.split("\n\n")[1].split("\n")[0],
+		"[torus handoff] This session continues a previous session (parent link in the session header). The prior transcript is not carried over; durable state re-injects per turn.",
+	);
 	assert.match(withBrief, /Standing objective \(active\): iterate the roadmap/);
 	assert.match(withBrief, /Start slice 3\./);
 	const withoutBrief = kickoffText("", goalState);
@@ -151,6 +161,7 @@ test("kickoffText composes continuity note, objective, and brief", () => {
 
 test("kickoffText appends the model's addition as its own labeled section after the brief", () => {
 	const withAddition = kickoffText("Start slice 3.", null, "  Prefer additive changes.  ");
+	assert.match(withAddition, /^Date: \d{4}-\d{2}-\d{2}$/m);
 	assert.match(withAddition, /\[torus handoff addition[^\]]*\]/);
 	assert.match(withAddition, /Prefer additive changes\./);
 	// The brief still leads; the addition follows it, never replaces it.

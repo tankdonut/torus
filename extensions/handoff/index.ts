@@ -126,13 +126,16 @@ export function rebindWorkToSession(fromId: string, toId: string): WorkState | n
 }
 
 /**
- * The kickoff prompt the replacement session receives: continuity note, the
- * standing objective when one exists, the caller's brief (or a
- * continue-as-before default when none was given), then the model's own
- * addition to its successor when it wrote one.
+ * The kickoff prompt the replacement session receives: the local-date line,
+ * then the continuity note, the standing objective when one exists, the
+ * caller's brief (or a continue-as-before default when none was given), then
+ * the model's own addition to its successor when it wrote one.
  */
 export function kickoffText(brief: string, goal: GoalState | null, addition = ""): string {
+	const now = new Date();
+	const dateLine = `Date: ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 	const lines = [
+		dateLine,
 		"[torus handoff] This session continues a previous session (parent link in the session header). The prior transcript is not carried over; durable state re-injects per turn.",
 	];
 	if (goal && goal.goal.trim().length > 0) {
