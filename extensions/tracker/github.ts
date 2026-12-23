@@ -172,6 +172,40 @@ const defaultRunGh: RunGh = (args) => {
 	};
 };
 
+/** What `probeGh` found when it asked gh about itself: `ok`, or the first thing wrong, with the results of the commands run so far. */
+export interface GhProbe {
+	/** `missing` (gh did not run), `old` (below GH_FLOOR, or a version line that does not parse), `unauthenticated` (`gh auth status` non-zero), or `ok`. */
+	state: "ok" | "missing" | "old" | "unauthenticated";
+	/** The version as `gh --version` printed it, `X.Y.Z`; null when the line does not parse. */
+	version: string | null;
+	/** The `gh --version` result; never null, the probe starts there. */
+	versionResult: RunGhResult | null;
+	/** Null when the probe stopped before `gh auth status`: gh did not run, or is too old. */
+	authResult: RunGhResult | null;
+}
+
+/**
+ * The once-per-run check as data, for a surface that reports on gh instead of
+ * running it: `gh --version` (no exit status is `missing`), its version
+ * against GH_FLOOR (`old`), then `gh auth status` (a non-zero status is
+ * `unauthenticated`). It stops at the first fault, so the results after it
+ * stay null.
+ */
+export function probeGh(run: RunGh = defaultRunGh): GhProbe {
+	const versionResult = run(["--version"]);
+	const match = VERSION_RE.exec(versionResult.stdout);
+	const version = match === null ? null : [match[1], match[2], match[3]].join(".");
+	if (versionResult.status === null) {
+		return { state: "missing", version, versionResult, authResult: null };
+	}
+	if (belowFloor(versionResult.stdout)) {
+		return { state: "old", version, versionResult, authResult: null };
+	}
+	const authResult = run(["auth", "status"]);
+	const state = authResult.status === 0 ? "ok" : "unauthenticated";
+	return { state, version, versionResult, authResult };
+}
+
 export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 	const { repo, labels, plan } = input;
 	const runGh = input.runGh ?? defaultRunGh;
@@ -203,15 +237,17 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 	/** The once-per-run check before the first command: gh is installed, old enough, and authenticated. */
 	function check(): void {
 		if (ready) return;
-		const version = runGh(["--version"]);
-		if (version.status === null) throw spawnFailure(version, ["--version"]);
-		if (belowFloor(version.stdout)) {
+		const probe = probeGh(runGh);
+		const version = probeResult(probe.versionResult);
+		if (probe.state === "missing") throw spawnFailure(version, ["--version"]);
+		if (probe.state === "old") {
 			throw new TrackerError(UPGRADE_MESSAGE, 3, ["--version"], version.stderr);
 		}
-		const auth = runGh(["auth", "status"]);
-		if (auth.status === null) throw spawnFailure(auth, ["auth", "status"]);
-		if (auth.status !== 0)
+		if (probe.state === "unauthenticated") {
+			const auth = probeResult(probe.authResult);
+			if (auth.status === null) throw spawnFailure(auth, ["auth", "status"]);
 			throw new TrackerError("run gh auth login", 3, ["auth", "status"], auth.stderr);
+		}
 		ready = true;
 	}
 
@@ -548,6 +584,12 @@ function spawnFailure(result: RunGhResult, args: string[]): TrackerError {
 		args,
 		result.stderr,
 	);
+}
+
+/** The result of the command behind a probe's state: probeGh keeps it, so a null here is a bug in probeGh, not a gh failure. */
+function probeResult(result: RunGhResult | null): RunGhResult {
+	if (result === null) throw new Error("probeGh returned no result for the command that failed");
+	return result;
 }
 
 /** True when `gh --version` names a version below GH_FLOOR, or none at all: the floor is a requirement, so an unreadable version does not pass. */

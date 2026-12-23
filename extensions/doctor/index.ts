@@ -6,13 +6,11 @@
  * state-dir writability, each with a concrete ok/warn/fail line.
  */
 
-import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { runChild } from "../child-run.ts";
-import { type StatusState, statusGlyphText } from "../fleet/theme-kit.ts";
+import { type CheckResult, formatCheckReport, runProbe, which } from "../checks.ts";
 import { torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport, platformDecisions } from "../platform.ts";
 import { BUILTIN_PROVIDER_ENV_KEYS } from "../providers/index.ts";
@@ -26,38 +24,9 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 	],
 };
 
-export interface CheckResult {
-	name: string;
-	status: "ok" | "warn" | "fail";
-	detail: string;
-}
-
-/** Doctor verdicts ride the shared status→glyph table (ok ✓ / warn ⚠ / fail ✗). */
-const DOCTOR_STATES: Record<CheckResult["status"], StatusState> = {
-	ok: "done",
-	warn: "warn",
-	fail: "failed",
-};
-
+/** The doctor's report: the shared check report under the `torus doctor` subject. */
 export function formatDoctorReport(checks: CheckResult[]): string {
-	const icon = (status: CheckResult["status"]): string => statusGlyphText(DOCTOR_STATES[status]);
-	const lines = checks.map((check) => `${icon(check.status)} ${check.name}: ${check.detail}`);
-	const fails = checks.filter((check) => check.status === "fail").length;
-	const warns = checks.filter((check) => check.status === "warn").length;
-	return [`torus doctor — ${checks.length} checks: ${fails} fail, ${warns} warn`, ...lines].join(
-		"\n",
-	);
-}
-
-const whichCache = new Map<string, boolean>();
-
-/** Look up a binary on PATH once per process; negatives are cached too. */
-function which(bin: string): boolean {
-	const cached = whichCache.get(bin);
-	if (cached !== undefined) return cached;
-	const found = spawnSync("which", [bin], { stdio: "ignore" }).status === 0;
-	whichCache.set(bin, found);
-	return found;
+	return formatCheckReport("torus doctor", checks);
 }
 
 type SandboxShared = { state: { mode: "off" | "full"; active: boolean } };
@@ -148,21 +117,6 @@ export function torusVersionCheck(pinnedVersion: string): CheckResult {
 			detail: "torus version unknown (no TORUS_ROOT package.json)",
 		};
 	}
-}
-
-interface ProbeResult {
-	status: number | null;
-	stdout: string;
-}
-
-/**
- * Promisified probe spawn: resolves on close with the exit status and captured
- * stdout, mirroring spawnSync's `status: null` on error or kill. An optional
- * timeout kills the child (SIGTERM, then SIGKILL two seconds later).
- */
-async function runProbe(cmd: string, args: string[], timeoutMs?: number): Promise<ProbeResult> {
-	const run = await runChild(cmd, args, { timeoutMs });
-	return { status: run.status, stdout: run.stdout };
 }
 
 async function engineCheck(engineBin: string, pinnedVersion: string): Promise<CheckResult> {
