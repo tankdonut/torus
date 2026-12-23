@@ -8,7 +8,7 @@ import { type GoalState, goalContextBlock, readGoal, writeGoal } from "../goal-s
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { currentSessionId, setCurrentSessionId } from "../registry.ts";
 import { flattenPreview, type StatusState, statusGlyphText } from "../theme-kit.ts";
-import { cmdUsage, type GoalChip, refreshToruStatus, setStatusGoal } from "../toru-status.ts";
+import { cmdUsage, type GoalChip, refreshTorusStatus, setStatusGoal } from "../torus-status.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
@@ -36,7 +36,7 @@ export function goalChipFor(state: GoalState | null): GoalChip | undefined {
 export function registerGoal(pi: ExtensionAPI): void {
 	const refreshStatus = (ctx: ExtensionContext) => {
 		setStatusGoal(goalChipFor(readGoal(currentSessionId() ?? "")));
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 	};
 
 	pi.on("session_start", (_event, ctx) => {
@@ -63,7 +63,7 @@ export function registerGoal(pi: ExtensionAPI): void {
 			if (trimmed === "off" || trimmed === "clear") {
 				writeGoal(sessionId, null);
 				setStatusGoal(undefined);
-				refreshToruStatus(ctx);
+				refreshTorusStatus(ctx);
 				ctx.ui.notify("goal cleared", "info");
 				return;
 			}

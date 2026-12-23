@@ -17,7 +17,7 @@ import { AGENTS, personaModel } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { repoRoot, sessionPersona, setSessionPersona } from "../registry.ts";
 import { sessionFileExists } from "../session-files.ts";
-import { refreshToruStatus } from "../toru-status.ts";
+import { refreshTorusStatus } from "../torus-status.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
@@ -171,7 +171,7 @@ export function registerPrompts(pi: ExtensionAPI): void {
 			setSessionPersona(restored ?? switcherOrder[0]?.name ?? null);
 		}
 		prunePersonaOrphans();
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 		applyPersonaTheme(ctx, sessionPersona());
 	});
 
@@ -186,7 +186,7 @@ export function registerPrompts(pi: ExtensionAPI): void {
 			if (model) await pi.setModel(model);
 		}
 		ctx.ui.notify(`persona: ${name}`, "info");
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 	};
 
 	pi.registerShortcut("alt+p", {

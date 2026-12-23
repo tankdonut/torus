@@ -40,10 +40,10 @@ import {
 	goalChip,
 	mcpCountsLive,
 	modelState,
-	refreshToruStatus,
+	refreshTorusStatus,
 	type StatusPainter,
 	setMcpCounts,
-} from "../toru-status.ts";
+} from "../torus-status.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
@@ -80,7 +80,7 @@ function installLspStatusAbsorb(ui: ExtensionContext["ui"]): void {
 				LSP_TEXT_KEY,
 				text === undefined ? undefined : text.replaceAll("LSP ", "lsp:"),
 			);
-			if (ctxForStatusRefresh) refreshToruStatus(ctxForStatusRefresh);
+			if (ctxForStatusRefresh) refreshTorusStatus(ctxForStatusRefresh);
 			forward(key, undefined);
 			return;
 		}
@@ -550,7 +550,7 @@ export function registerUi(pi: ExtensionAPI): void {
 			try {
 				const before = mcpCountsLive().connected;
 				refreshMcp();
-				if (mcpCountsLive().connected !== before) refreshToruStatus(ctx);
+				if (mcpCountsLive().connected !== before) refreshTorusStatus(ctx);
 				const after = mcpCountsLive();
 				const settled = after.registered === 0 || after.connected >= after.registered;
 				if (settled || Date.now() >= deadline) stopMcpPoll();
@@ -569,7 +569,7 @@ export function registerUi(pi: ExtensionAPI): void {
 	};
 
 	pi.on("session_start", (_event, ctx: ExtensionContext) => {
-		// Same placeholder guard as refreshToruStatus: a rebind's session_start
+		// Same placeholder guard as refreshTorusStatus: a rebind's session_start
 		// can arrive with the engine's "unknown" model; keep the last real id.
 		const id = ctx.model?.id;
 		if (id !== undefined && id !== "unknown") {
@@ -580,7 +580,7 @@ export function registerUi(pi: ExtensionAPI): void {
 		modelState().effort = ctx.thinkingLevel;
 		refreshMcp();
 		pollMcpUntilSettled(ctx);
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 		// a fresh session has spent nothing yet — drop any chip from the prior one;
 		// a resumed one seeds its past spend from the session entries first
 		seedSessionCost(ctx);
@@ -614,7 +614,7 @@ export function registerUi(pi: ExtensionAPI): void {
 
 	pi.on("turn_start", (_event, ctx: ExtensionContext) => {
 		refreshMcp();
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 	});
 
 	pi.on("message_end", (event, ctx: ExtensionContext) => {
@@ -630,12 +630,12 @@ export function registerUi(pi: ExtensionAPI): void {
 		const state = modelState();
 		state.model = event.model.id;
 		state.provider = event.model.provider;
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 	});
 
 	pi.on("thinking_level_select", (event, ctx: ExtensionContext) => {
 		modelState().effort = event.level;
-		refreshToruStatus(ctx);
+		refreshTorusStatus(ctx);
 	});
 }
 

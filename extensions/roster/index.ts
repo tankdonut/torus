@@ -50,7 +50,7 @@ export { dispatchToolWarning, plannedRunModel, rosterText } from "../personas.ts
 
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { flattenPreview, formatDuration, shortModel, statusGlyphText } from "../theme-kit.ts";
-import { cmdUsage } from "../toru-status.ts";
+import { cmdUsage } from "../torus-status.ts";
 
 // The chain-model helpers live in providers (the chain-routing module) so every
 // chain consumer resolves through one availability + cooldown-filtered helper;

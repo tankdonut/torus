@@ -215,7 +215,7 @@ const roster = await import("../extensions/roster/index.ts");
 const team = await import("../extensions/team/index.ts");
 const gate = await import("../extensions/wake-gate.ts");
 const ui = await import("../extensions/ui/index.ts");
-const status = await import("../extensions/toru-status.ts");
+const status = await import("../extensions/torus-status.ts");
 const chips = await import("../extensions/statusline-chip.ts");
 
 const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;

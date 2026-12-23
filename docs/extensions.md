@@ -236,7 +236,7 @@ No tools.
 - **Hooks:** `session_start`: restore the saved persona and theme; `message_end`: keyword detection on user messages; `before_agent_start`: append persona + policy + memory policy pointer + armed mode to the system prompt
 - **Env:** none read here (`persona-theme.ts` reads `TORUS_THEME_DEBUG` for theme debugging)
 - **State:** persona persists per session at `$TORUS_STATE_DIR/persona/<session>.json`; orphans whose session is gone age out after 30 days
-- **Interactions:** personas (`AGENTS`, `personaModel`), toru-status (statusline refresh), persona-theme (editor border)
+- **Interactions:** personas (`AGENTS`, `personaModel`), torus-status (statusline refresh), persona-theme (editor border)
 
 Switching persona also switches the session model when the agent's frontmatter pins `model:`; otherwise the session model is untouched.
 

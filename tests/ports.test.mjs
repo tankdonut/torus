@@ -24,7 +24,7 @@ const {
 	setStatusGoal,
 	setStatusModel,
 	setStatusPermission,
-} = await import("../extensions/toru-status.ts");
+} = await import("../extensions/torus-status.ts");
 const { COST_STATUS_KEY, registerUi, createTorusStatusline, createGoalBanner } = await import(
 	"../extensions/ui/index.ts"
 );

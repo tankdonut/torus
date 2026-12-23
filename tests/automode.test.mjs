@@ -688,7 +688,7 @@ test("startup notice: auto mode announces on once, naming the session model and 
 });
 
 test("alt+m cycles the session between default and auto; bypass refuses", async () => {
-	const ui = await import("../extensions/toru-status.ts");
+	const ui = await import("../extensions/torus-status.ts");
 	const segment = () => ui.buildStatus().split(" · ");
 	resetAudit();
 	const { pi, ctx, notifications } = setup({ mode: "1", hasUI: true });
@@ -712,7 +712,7 @@ test("alt+m cycles the session between default and auto; bypass refuses", async 
 });
 
 test("statusline chip tracks session mode and breaker degradation", async () => {
-	const ui = await import("../extensions/toru-status.ts");
+	const ui = await import("../extensions/torus-status.ts");
 	const segment = () => ui.buildStatus().split(" · ");
 	resetAudit();
 	const { pi, ctx } = setup({

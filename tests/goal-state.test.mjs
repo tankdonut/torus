@@ -170,7 +170,7 @@ test("unreadable sessions root keeps all goal files", () => {
 
 test("goal command dialect: cmdUsage usage line and the prefixed no-goal error", async () => {
 	const registry = await import("../extensions/registry.ts");
-	const ui = await import("../extensions/toru-status.ts");
+	const ui = await import("../extensions/torus-status.ts");
 	const commands = new Map();
 	goalEntry.registerGoal({
 		registerCommand: (name, cmd) => commands.set(name, cmd),

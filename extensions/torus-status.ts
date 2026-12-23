@@ -5,7 +5,7 @@
  *
  * The goal/permission chip setters, the persona colors, the model/effort
  * state, and the composite `torus` segment builder (buildStatus +
- * refreshToruStatus) live here; the ui entry imports this module back for its
+ * refreshTorusStatus) live here; the ui entry imports this module back for its
  * widget bodies and event handlers. Module-local state stays module-local:
  * each manifest entry loads its own instance, so a non-ui instance renders no
  * mcp chip (registered count zero) exactly as before the move.
@@ -259,7 +259,7 @@ export function buildStatus(theme?: StatusPainter): string {
  * receives model_select — and same-model persona switches emit no event at
  * all — so any stale cache would paint a model the engine already left.
  */
-export function refreshToruStatus(ctx: ExtensionContext): void {
+export function refreshTorusStatus(ctx: ExtensionContext): void {
 	// The "unknown" placeholder is skipped: during rebinds (/reload, /resume)
 	// the live ctx can briefly carry it before the model registry reloads, and
 	// caching it would paint a phantom model chip until the next model_select.

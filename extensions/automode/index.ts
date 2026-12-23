@@ -71,7 +71,7 @@ import {
 import { PROJECT_AUTOMODE_KEYS } from "../config/sections.ts";
 import { scratchDir } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { cmdUsage, refreshToruStatus, setStatusPermission } from "../toru-status.ts";
+import { cmdUsage, refreshTorusStatus, setStatusPermission } from "../torus-status.ts";
 import { TRUST_LABELS, trustDialogTimeoutMs, trustDurabilityLine } from "../trust-dialog.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
@@ -435,7 +435,7 @@ export function registerAutomode(pi: ExtensionAPI): void {
 	/** Keep the statusline permission chip in sync with the live session mode. */
 	function paintPermission(ctx: ExtensionContext): void {
 		setStatusPermission(mode(), askEverything);
-		if (ctx.hasUI) refreshToruStatus(ctx);
+		if (ctx.hasUI) refreshTorusStatus(ctx);
 	}
 
 	function audit(

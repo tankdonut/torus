@@ -20,7 +20,7 @@
 
 import { appendFileSync } from "node:fs";
 import { type ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { PERSONA_COLORS, personaFg } from "./toru-status.ts";
+import { PERSONA_COLORS, personaFg } from "./torus-status.ts";
 
 type AppTheme = ExtensionContext["ui"]["theme"];
 
