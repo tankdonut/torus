@@ -25,8 +25,8 @@ import { type EngineTally, reduceEngineEvent } from "../engine-child.ts";
 import { createFleetStrip, FLEET_WIDGET_KEY, fleetRowLive } from "../fleet/index.ts";
 import { formatCost } from "../fsutil.ts";
 import { connectedServerCount, mcpStatusText } from "../mcp/index.ts";
+import { BUILTIN_PROVIDER_ENV_KEYS, providerAvailabilities } from "../models/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { BUILTIN_PROVIDER_ENV_KEYS, providerAvailabilities } from "../providers/index.ts";
 import { type DelegationRecord, onDelegationUsageChange, sessionPersona } from "../registry.ts";
 import {
 	CHIPS_KEY,

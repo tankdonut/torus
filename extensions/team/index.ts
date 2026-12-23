@@ -6,9 +6,9 @@ import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
 import { needsLspClient, needsWebAccess } from "../engine-child.ts";
 import { displayPath, formatCost, projectKey, sleep } from "../fsutil.ts";
 import { MARKER, TORUS_MARKER } from "../markers.ts";
+import { DEFAULT_MEMBER_MODEL } from "../models/index.ts";
 import { osNotify, shutdownToast } from "../osnotify.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { DEFAULT_MEMBER_MODEL } from "../providers/index.ts";
 import {
 	AGENT_NAME_RE,
 	attachControl,

@@ -22,8 +22,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { knobString } from "../config/knobs.ts";
 import { goalTitleLine } from "../goal/index.ts";
+import { isModelMemoFailed, markModelFailed, resolveModels } from "../models/index.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
-import { isModelMemoFailed, markModelFailed, resolveModels } from "../providers/index.ts";
 import { todoTitleLines } from "../todo/index.ts";
 import { workTitleLine } from "../work/index.ts";
 

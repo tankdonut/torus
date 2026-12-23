@@ -58,7 +58,7 @@ If main-session context cost ever justifies slimming, the documented lever is `e
 
 ### `providers`
 
-GLM model routing: the model fallback chains every delegation path walks, plus user-configurable chains, alternate providers, and per-model concurrency caps via the unified config's `chains` section.
+GLM model routing: the model fallback chains every delegation path walks, plus user-configurable chains, alternate providers, and per-model concurrency caps via the unified config's `chains` section. The library half (chains, resolution, concurrency caps, credential helpers) lives in `extensions/models/`, a non-entry module; the entry keeps only the `pi.registerProvider` factory.
 
 No tools, commands, or hooks.
 
@@ -96,7 +96,7 @@ Overridden entries ride the same provider-availability filter as the defaults: a
 
 #### Concurrency caps
 
-The same section's optional `concurrency` map (`{"provider/model": <positive number>}`) sets how many parallel delegation runs a model may carry before provider account-level concurrent-session limits start rejecting requests (HTTP 429 with Z.ai business code `1302`). Providers publish no stable numbers: Z.ai's caps are per-account, per-model, in-flight request counts, tier-dependent and dynamically adjusted, so the built-in defaults in `MODEL_CONCURRENCY_DEFAULTS` (`extensions/providers`) mirror widely reported GLM Coding Plan figures (`zai/glm-5.4`: 5, `zai/glm-5.3-flash`: 50) and exist as sizing hints, not a rate limiter. A config entry wins per model and defaults fill the rest; a non-object map, or an entry that is not a positive finite number, warns naming the origin and is ignored per model.
+The same section's optional `concurrency` map (`{"provider/model": <positive number>}`) sets how many parallel delegation runs a model may carry before provider account-level concurrent-session limits start rejecting requests (HTTP 429 with Z.ai business code `1302`). Providers publish no stable numbers: Z.ai's caps are per-account, per-model, in-flight request counts, tier-dependent and dynamically adjusted, so the built-in defaults in `MODEL_CONCURRENCY_DEFAULTS` (`extensions/models`) mirror widely reported GLM Coding Plan figures (`zai/glm-5.4`: 5, `zai/glm-5.3-flash`: 50) and exist as sizing hints, not a rate limiter. A config entry wins per model and defaults fill the rest; a non-object map, or an entry that is not a positive finite number, warns naming the origin and is ignored per model.
 
 The caps surface in three places: `torus_roster` lists each credentialed model's cap, the delegation system prompt tells the lead to size fan-outs within them, and `torus_delegate`/`torus_fanout` prepend a warning to their result when running delegations plus the planned batch would push a model over its cap. The warning is advisory (no queueing, no refusal); the engine's own retry path still handles any 429 that slips through. Uncapped models (no default, no override) are treated as unconstrained, and team members are not counted (they idle between turns, and the default member model is the flash tier).
 

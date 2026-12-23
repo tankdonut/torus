@@ -16,7 +16,7 @@ const { CONFIG_SECTIONS, PROJECT_READABLE_SECTIONS } = await import(
 );
 const { validateRulesObject } = await import("../extensions/automode/config.ts");
 const { validateTriggers } = await import("../extensions/serve/index.ts");
-const { MODEL_CHAINS } = await import("../extensions/providers/index.ts");
+const { MODEL_CHAINS } = await import("../extensions/models/index.ts");
 
 // Every top-level key config.json accepts: registered sections, knob
 // sections (approval is user-level only, hence absent from the project list).

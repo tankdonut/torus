@@ -46,8 +46,6 @@ import { flattenPreview, formatDuration, shortModel, statusGlyphText } from "../
 import { parseFrontmatter, stripFrontmatter } from "../frontmatter.ts";
 import { formatCost, pruneScratch, scratchDir, sleep, splitList } from "../fsutil.ts";
 import { MARKER, TORUS_MARKER } from "../markers.ts";
-import { clickable } from "../notify/index.ts";
-import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	availableModels,
 	BUILTIN_PROVIDER_ENV_KEYS,
@@ -57,7 +55,9 @@ import {
 	providerAvailabilities,
 	resolveModels,
 	resolveRequestedModel,
-} from "../providers/index.ts";
+} from "../models/index.ts";
+import { clickable } from "../notify/index.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { cmdUsage } from "../ui/index.ts";
 
 // The chain-model helpers live in providers (the chain-routing module) so every
@@ -70,7 +70,7 @@ export {
 	resetFailureMemoForTesting,
 	resolveModels,
 	resolveRequestedModel,
-} from "../providers/index.ts";
+} from "../models/index.ts";
 
 import {
 	AGENT_NAME_RE,

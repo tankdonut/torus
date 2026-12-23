@@ -16,8 +16,8 @@
 
 import { isContextOverflow } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, TurnEndEvent } from "@earendil-works/pi-coding-agent";
+import { markModelFailed, resolveModels } from "../models/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { markModelFailed, resolveModels } from "../providers/index.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

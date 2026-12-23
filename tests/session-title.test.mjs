@@ -26,7 +26,7 @@ after(() => {
 });
 
 const { isModelMemoFailed, resetFailureMemoForTesting } = await import(
-	"../extensions/providers/index.ts"
+	"../extensions/models/index.ts"
 );
 const { setTitleIdleTimeoutForTesting } = await import("../extensions/session-title/index.ts");
 const {

@@ -19,7 +19,7 @@ process.env["ZAI_API_KEY"] = "torus-test-dummy";
 process.env["OPENCODE_API_KEY"] = "torus-test-dummy";
 process.env["RADIUS_API_KEY"] = "torus-test-dummy";
 
-const providers = await import("../extensions/providers/index.ts");
+const providers = await import("../extensions/models/index.ts");
 const modelFallback = await import("../extensions/model-fallback/index.ts");
 
 const DEFAULT_PRIMARY = [

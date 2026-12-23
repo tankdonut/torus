@@ -30,7 +30,7 @@ for (const name of CREDENTIAL_KEYS) process.env[name] = "torus-test-dummy";
 const { memberMailbox, memberModelCandidates, spawnMember } = await import(
 	"../extensions/team/team-runtime.ts"
 );
-const { resetFailureMemoForTesting } = await import("../extensions/providers/index.ts");
+const { resetFailureMemoForTesting } = await import("../extensions/models/index.ts");
 
 // Every dying engine here marks its model in the session's no-work cooldown,
 // which all chain consumers in this process share. A walk that stops

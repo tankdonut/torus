@@ -88,7 +88,8 @@ writeFileSync(
 chmodSync(ARGS_ENGINE, 0o755);
 
 const registry = await import("../extensions/registry.ts");
-const providers = await import("../extensions/providers/index.ts");
+const providers = await import("../extensions/models/index.ts");
+const { registerProviders } = await import("../extensions/providers/index.ts");
 const roster = await import("../extensions/roster/index.ts");
 const sessionTitle = await import("../extensions/session-title/index.ts");
 
@@ -313,7 +314,7 @@ function registrationCalls() {
 test("providers entry registers with the mapped provider config", () => {
 	writeChains({ providers: { ollama: OLLAMA } });
 	const { calls, pi } = registrationCalls();
-	providers.registerProviders(pi);
+	registerProviders(pi);
 	assert.equal(calls.length, 1, "exactly one registerProvider call");
 	assert.equal(calls[0].name, "ollama");
 	assert.equal(calls[0].config.baseUrl, "http://127.0.0.1:11434/v1");
@@ -356,7 +357,7 @@ for (const [label, entry] of [
 	test(`unregistrable provider entry (${label}) warns, skips, defaults hold`, () => {
 		writeChains({ fast: ["ollama/gemma3:12b", "zai/kept"], providers: { ollama: entry } });
 		const { calls, pi } = registrationCalls();
-		const lines = captureStderr(() => providers.registerProviders(pi));
+		const lines = captureStderr(() => registerProviders(pi));
 		assert.equal(calls.length, 0, "invalid entry must not register");
 		assert.ok(
 			lines.some((l) => l.includes(CONFIG_JSON) && l.includes("ollama") && l.includes("SKIPPED")),
@@ -379,7 +380,7 @@ test("invalid entry does not block a valid sibling from registering", () => {
 		},
 	});
 	const { calls, pi } = registrationCalls();
-	const lines = captureStderr(() => providers.registerProviders(pi));
+	const lines = captureStderr(() => registerProviders(pi));
 	assert.deepEqual(
 		calls.map((c) => c.name),
 		["ollama"],
@@ -400,7 +401,7 @@ test("apiKey env-ref passes through to the registered provider config", () => {
 		},
 	});
 	const { calls, pi } = registrationCalls();
-	providers.registerProviders(pi);
+	registerProviders(pi);
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].name, "openrouter");
 	assert.equal(calls[0].config.apiKey, "$OPENROUTER_API_KEY");
@@ -875,7 +876,7 @@ test("startup notice: credential-less built-ins each print one line naming provi
 		process.env.PI_CODING_AGENT_DIR = emptyAgentDir;
 		const { calls, pi } = registrationCalls();
 		try {
-			const lines = captureStderr(() => providers.registerProviders(pi));
+			const lines = captureStderr(() => registerProviders(pi));
 			const notices = lines.filter((l) => l.includes("[torus: chains] no credential for"));
 			assert.equal(notices.length, 3, "exactly one notice per credential-less built-in");
 			assert.ok(

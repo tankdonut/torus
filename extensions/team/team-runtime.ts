@@ -27,7 +27,7 @@ import {
 	DEFAULT_MEMBER_MODEL,
 	markModelFailed,
 	resolveModels,
-} from "../providers/index.ts";
+} from "../models/index.ts";
 import { AGENT_NAME_RE, repoRoot } from "../registry.ts";
 import { AGENTS, ENV_CONVENTION, fallbackReason } from "../roster/index.ts";
 import { RpcChild } from "../rpc.ts";

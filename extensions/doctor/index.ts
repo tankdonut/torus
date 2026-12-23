@@ -13,8 +13,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type CheckResult, formatCheckReport, runProbe, which } from "../checks.ts";
 import { runChild } from "../child-run.ts";
 import { torusHome } from "../fsutil.ts";
+import { BUILTIN_PROVIDER_ENV_KEYS } from "../models/index.ts";
 import { gateExtension, type PlatformSupport, platformDecisions } from "../platform.ts";
-import { BUILTIN_PROVIDER_ENV_KEYS } from "../providers/index.ts";
 import { SANDBOX_SLOT } from "../shared-state.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
