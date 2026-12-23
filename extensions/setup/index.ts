@@ -27,7 +27,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { loadAutomodeRules } from "../automode-policy/config.ts";
 import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
-import { hasCode } from "../fsutil.ts";
+import { hasCode, isInside } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { emitTorusCustom } from "../registry.ts";
 import type { TrackerConfig } from "../tracker/config.ts";
@@ -88,7 +88,7 @@ export async function collectSetupChecks(cwd: string): Promise<CheckResult[]> {
 
 /** The checks of the session's `cwd` for the dialog, which also needs to know whether `tracker init` has anything to do. */
 async function collectSetupState(cwd: string): Promise<SetupState> {
-	return setupState(await workTreeRoot(cwd));
+	return setupState(await workTreeRoot(cwd), cwd);
 }
 
 /** What the dialog works from: the lines of the report, and the fact behind them that `Apply` needs. */
@@ -98,19 +98,34 @@ interface SetupState {
 	trackerOff: boolean;
 }
 
-/** The checks of one work-tree root; outside a work tree the `repository` fail is the only line. */
-async function setupState(root: string | null): Promise<SetupState> {
+/**
+ * True when the session's directory is the work-tree root or lies under it,
+ * symlinks resolved. `isInside` answers for a file, probing its parent chain,
+ * so the directory rides in as the parent of a child path: the probe need not
+ * exist, the check resolves the directory itself.
+ */
+function sessionInside(root: string, cwd: string): boolean {
+	return isInside(root, path.join(cwd, "torus"));
+}
+
+/** The checks of one work-tree root; a root that is not the session's earned work tree reports the one `repository` fail. */
+async function setupState(root: string | null, cwd: string): Promise<SetupState> {
+	const refused = (detail: string): SetupState => ({
+		checks: [{ name: "repository", status: "fail", detail }],
+		trackerOff: false,
+	});
 	if (root === null) {
-		return {
-			checks: [
-				{
-					name: "repository",
-					status: "fail",
-					detail: "not a git repository: /setup configures one",
-				},
-			],
-			trackerOff: false,
-		};
+		return refused("not a git repository: /setup configures one");
+	}
+	if (!sessionInside(root, cwd)) {
+		return refused(
+			"work-tree root rejected: the session's directory is outside the work tree — /setup writes only inside the checkout",
+		);
+	}
+	if (!existsSync(path.join(root, ".git"))) {
+		return refused(
+			"work-tree root rejected: no .git entry at the work-tree root — /setup writes only inside the checkout",
+		);
 	}
 	const checks: CheckResult[] = [
 		{ name: "repository", status: "ok", detail: `work tree ${path.basename(root)} at ${root}` },
@@ -402,7 +417,7 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 	const root = await workTreeRoot(ctx.cwd);
 	const name = path.basename(root ?? ctx.cwd);
 	const subject = `torus setup: ${name}`;
-	let state = await setupState(root);
+	let state = await setupState(root, ctx.cwd);
 	if (!ctx.hasUI) {
 		ctx.ui.notify(
 			`${formatCheckReport(subject, state.checks)}\nrerun in an interactive session to write`,
@@ -411,8 +426,11 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 		return;
 	}
 	notifyReport(ctx, subject, state);
-	// The repository check fails exactly outside a work tree, where no write has a root.
-	if (root === null) return;
+	// The repository check fails exactly where no write has a root: outside a
+	// work tree, or where the root is not the session's earned work tree. The
+	// null guard narrows the root for the writes below.
+	const repository = state.checks.find((check) => check.name === "repository");
+	if (root === null || repository?.status === "fail") return;
 	for (;;) {
 		const writes = applyWrites(state.checks, state.trackerOff);
 		const choice = await ctx.ui.select(SETUP_TITLE, setupOptions(state.checks, writes));

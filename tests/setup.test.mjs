@@ -391,6 +391,54 @@ test("a directory outside a work tree reports the repository fail alone", async 
 	]);
 });
 
+test("a core.worktree redirect outside the checkout reports the repository fail alone", async () => {
+	const fx = fixture();
+	const elsewhere = path.join(fx.base, "elsewhere");
+	mkdirSync(elsewhere);
+	git(fx.repo, "config", "core.worktree", elsewhere);
+	// rev-parse answers the redirect target, so the session directory sits outside the reported root.
+	assert.equal(git(fx.repo, "rev-parse", "--show-toplevel"), elsewhere);
+	assert.deepEqual(await collect(fx, fx.repo), [
+		{
+			name: "repository",
+			status: "fail",
+			detail:
+				"work-tree root rejected: the session's directory is outside the work tree — /setup writes only inside the checkout",
+		},
+	]);
+});
+
+test("a work-tree root without a .git entry reports the repository fail alone", async () => {
+	const fx = fixture();
+	const plain = path.join(fx.repo, "plain");
+	mkdirSync(plain);
+	git(fx.repo, "config", "core.worktree", plain);
+	// rev-parse answers the plain directory from inside it, and it holds no .git entry.
+	assert.equal(git(plain, "rev-parse", "--show-toplevel"), plain);
+	assert.deepEqual(await collect(fx, plain), [
+		{
+			name: "repository",
+			status: "fail",
+			detail:
+				"work-tree root rejected: no .git entry at the work-tree root — /setup writes only inside the checkout",
+		},
+	]);
+});
+
+test("a .git file at the root, as a worktree link file is, passes the repository check", async () => {
+	const fx = fixture();
+	const link = path.join(fx.base, "link");
+	mkdirSync(link);
+	writeFileSync(path.join(link, ".git"), `gitdir: ${path.join(fx.repo, ".git")}\n`);
+	assert.equal(git(link, "rev-parse", "--show-toplevel"), link);
+	const checks = await collect(fx, link);
+	assert.deepEqual(checks[0], {
+		name: "repository",
+		status: "ok",
+		detail: `work tree link at ${link}`,
+	});
+});
+
 test("a session in a subdirectory reports the repository, every file read from its root", async () => {
 	const fx = fixture();
 	const dir = path.dirname(write(fx, "packages/core/README.md"));
@@ -748,6 +796,42 @@ test("outside a work tree the report is a warning and no dialog opens", async ()
 		},
 	]);
 	assert.deepEqual(dialogs, []);
+});
+
+test("a work-tree root that does not contain the session reports the warning and opens no dialog", async () => {
+	const fx = fixture();
+	const elsewhere = path.join(fx.base, "elsewhere");
+	mkdirSync(elsewhere);
+	git(fx.repo, "config", "core.worktree", elsewhere);
+	const before = snapshot(fx.base);
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH] });
+	assert.deepEqual(notifications, [
+		{
+			message:
+				"torus setup: elsewhere — 1 checks: 1 fail, 0 warn\n✗ repository: work-tree root rejected: the session's directory is outside the work tree — /setup writes only inside the checkout",
+			type: "warning",
+		},
+	]);
+	assert.deepEqual(dialogs, []);
+	assert.deepEqual(snapshot(fx.base), before);
+});
+
+test("a work-tree root without a .git entry reports the warning and opens no dialog", async () => {
+	const fx = fixture();
+	const plain = path.join(fx.repo, "plain");
+	mkdirSync(plain);
+	git(fx.repo, "config", "core.worktree", plain);
+	const before = snapshot(fx.base);
+	const { notifications, dialogs } = await runFlow(fx, plain, { select: [APPLY_BOTH] });
+	assert.deepEqual(notifications, [
+		{
+			message:
+				"torus setup: plain — 1 checks: 1 fail, 0 warn\n✗ repository: work-tree root rejected: no .git entry at the work-tree root — /setup writes only inside the checkout",
+			type: "warning",
+		},
+	]);
+	assert.deepEqual(dialogs, []);
+	assert.deepEqual(snapshot(fx.base), before);
 });
 
 test("a repository with nothing left to do is information, and the dialog offers Done alone", async () => {
