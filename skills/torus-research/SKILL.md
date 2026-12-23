@@ -59,3 +59,4 @@ The HTML is standalone: it opens offline, defaults to the reader's `prefers-colo
 - The user's steering mid-run reshapes every live wave immediately; record it in the journal.
 - Torus memory: at the end, offer one `torus_remember` (scope project or global) for the single most durable lesson.
 - You do not implement; research is the deliverable.
+- Cite only sources opened in this run: every [S<n>] traces to a line in the sources ledger; a source recalled from memory or a previous run is re-opened or left uncited.
