@@ -20,7 +20,7 @@ delete process.env.TORUS_PERMISSION_MODEL;
 delete process.env.TORUS_AUTOMODE_PROFILE;
 
 const automode = await import("../extensions/automode/index.ts");
-const { trustDialogTimeoutMs } = await import("../extensions/ui/index.ts");
+const { trustDialogTimeoutMs } = await import("../extensions/trust-dialog.ts");
 const { scratchDir } = await import("../extensions/fsutil.ts");
 
 // fsutil (pulled in by the ui import chain) recomputes TORUS_STATE_DIR from
@@ -688,7 +688,7 @@ test("startup notice: auto mode announces on once, naming the session model and 
 });
 
 test("alt+m cycles the session between default and auto; bypass refuses", async () => {
-	const ui = await import("../extensions/ui/index.ts");
+	const ui = await import("../extensions/toru-status.ts");
 	const segment = () => ui.buildStatus().split(" · ");
 	resetAudit();
 	const { pi, ctx, notifications } = setup({ mode: "1", hasUI: true });
@@ -712,7 +712,7 @@ test("alt+m cycles the session between default and auto; bypass refuses", async 
 });
 
 test("statusline chip tracks session mode and breaker degradation", async () => {
-	const ui = await import("../extensions/ui/index.ts");
+	const ui = await import("../extensions/toru-status.ts");
 	const segment = () => ui.buildStatus().split(" · ");
 	resetAudit();
 	const { pi, ctx } = setup({

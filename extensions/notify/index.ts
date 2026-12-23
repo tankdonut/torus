@@ -1,5 +1,10 @@
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, MouseRegion, Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Text } from "@earendil-works/pi-tui";
+import { clickable, clickableLines } from "../clickable.ts";
+import { MARKER, parseMarkerType, TORUS_MARKER } from "../markers.ts";
+import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { listExternalRuns } from "../registry.ts";
+import { sanitizeRender } from "../text.ts";
 import {
 	entityColor,
 	flattenPreview,
@@ -8,101 +13,14 @@ import {
 	statusGlyph,
 	teamName,
 } from "../theme-kit.ts";
-import { MARKER, parseMarkerType, TORUS_MARKER } from "../markers.ts";
-import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { FLEET_OPENER, listExternalRuns } from "../registry.ts";
-import { sanitizeRender } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin"],
 	deps: [{ name: "notify-send", required: true }],
 };
 
-type FleetOpener = (delegationId?: string) => void;
-
-function opener(): FleetOpener | undefined {
-	return (globalThis as Record<symbol, unknown>)[FLEET_OPENER] as FleetOpener | undefined;
-}
-
 function delegationLine(state: StatusState, label: string, detail: string, theme: Theme): string {
 	return `${statusGlyph(theme, state)} ${label}${theme.fg("dim", ` · ${detail}`)}`;
-}
-
-/** Single hovered marker across the transcript: a move over one clears the last. */
-let hoveredMarker: { hovered: boolean } | null = null;
-
-/**
- * Mouse-region wrapper shared by every delegation surface in the transcript
- * (markers here, the torus_delegate tool block in roster): left-click opens
- * the fleet browser on that delegation (list view when no id), hover bolds.
- */
-export function clickable(lines: Component[], delegationId: string | undefined): Component {
-	const state = { hovered: false };
-	const inner = new (class implements Component {
-		render(width: number): string[] {
-			return lines
-				.flatMap((component) => component.render(width))
-				.map((line) => (state.hovered ? `\x1b[1m${line}\x1b[22m` : line));
-		}
-		invalidate(): void {}
-	})();
-	return new MouseRegion(inner, (event) => {
-		if (event.type === "move") {
-			if (hoveredMarker && hoveredMarker !== state) hoveredMarker.hovered = false;
-			state.hovered = true;
-			hoveredMarker = state;
-			return undefined;
-		}
-		if (event.type !== "click" || event.button !== "left") return undefined;
-		const open = opener();
-		if (open) {
-			open(delegationId);
-			return { handled: true };
-		}
-		return undefined;
-	});
-}
-
-/**
- * Per-line click routing for multi-line markers: each logical line carries its
- * own fleet target (id opens that run's detail, null the list, undefined
- * nothing). Lines wrap at the render width, so targets track rendered rows.
- */
-export function clickableLines(
-	lines: string[],
-	targets: Array<string | null | undefined>,
-): Component {
-	const state = { hovered: false };
-	let rowTargets: Array<string | null | undefined> = [];
-	const inner = new (class implements Component {
-		render(width: number): string[] {
-			const rows: string[] = [];
-			rowTargets = [];
-			for (const [index, line] of lines.entries()) {
-				for (const row of wrapTextWithAnsi(line, Math.max(1, width))) {
-					rows.push(state.hovered ? `\x1b[1m${row}\x1b[22m` : row);
-					rowTargets.push(targets[index]);
-				}
-			}
-			return rows;
-		}
-		invalidate(): void {}
-	})();
-	return new MouseRegion(inner, (event) => {
-		if (event.type === "move") {
-			if (hoveredMarker && hoveredMarker !== state) hoveredMarker.hovered = false;
-			state.hovered = true;
-			hoveredMarker = state;
-			return undefined;
-		}
-		if (event.type !== "click" || event.button !== "left") return undefined;
-		const target = rowTargets[event.y];
-		if (target === undefined) return undefined;
-		const open = opener();
-		if (!open) return undefined;
-		open(target ?? undefined);
-		return { handled: true };
-	});
 }
 
 /** A team-wake line's member resolved to its fleet run id; null opens the list. */

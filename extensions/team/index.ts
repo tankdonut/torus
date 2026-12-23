@@ -3,11 +3,19 @@ import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import {
+	concurrencyWarning,
+	type DelegationOutcome,
+	fireDelegationsBackground,
+	runDelegation,
+	withWarning,
+} from "../delegation.ts";
 import { needsLspClient, needsWebAccess } from "../engine-child.ts";
 import { displayPath, formatCost, projectKey, sleep } from "../fsutil.ts";
 import { MARKER, TORUS_MARKER } from "../markers.ts";
-import { DEFAULT_MEMBER_MODEL } from "../models/index.ts";
+import { DEFAULT_MEMBER_MODEL, resolveRequestedModel } from "../models/index.ts";
 import { osNotify, shutdownToast } from "../osnotify.ts";
+import { AGENTS, dispatchToolWarning, plannedRunModel } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	AGENT_NAME_RE,
@@ -27,17 +35,6 @@ import {
 	updateDelegation,
 	updateRunRecord,
 } from "../registry.ts";
-import {
-	AGENTS,
-	concurrencyWarning,
-	type DelegationOutcome,
-	dispatchToolWarning,
-	fireDelegationsBackground,
-	plannedRunModel,
-	resolveRequestedModel,
-	runDelegation,
-	withWarning,
-} from "../roster/index.ts";
 import {
 	MEMBER_DELIBERATE_STOPS_KEY,
 	MEMBER_GENERATIONS_KEY,

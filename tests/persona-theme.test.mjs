@@ -17,7 +17,7 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-persona-state-"));
 process.env["TORUS_HOME"] = home;
 
 const { applyPersonaTheme } = await import("../extensions/persona-theme.ts");
-const { personaFg } = await import("../extensions/ui/index.ts");
+const { personaFg } = await import("../extensions/toru-status.ts");
 const prompts = await import("../extensions/prompts/index.ts");
 const { projectStateDir } = await import("../extensions/fsutil.ts");
 const { sessionFileExists } = await import("../extensions/session-files.ts");

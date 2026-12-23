@@ -6,7 +6,7 @@ import { test } from "node:test";
 // reject description-less files, and keep the body prompt intact for
 // marker substitution.
 
-const { parseAgentFile, AGENTS } = await import("../extensions/roster/index.ts");
+const { parseAgentFile, AGENTS } = await import("../extensions/personas.ts");
 
 test("parses the full frontmatter field set", () => {
 	const raw = [

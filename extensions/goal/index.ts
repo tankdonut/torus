@@ -8,7 +8,7 @@ import { type GoalState, goalContextBlock, readGoal, writeGoal } from "../goal-s
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { currentSessionId, setCurrentSessionId } from "../registry.ts";
 import { flattenPreview, type StatusState, statusGlyphText } from "../theme-kit.ts";
-import { cmdUsage, type GoalChip, refreshToruStatus, setStatusGoal } from "../ui/index.ts";
+import { cmdUsage, type GoalChip, refreshToruStatus, setStatusGoal } from "../toru-status.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

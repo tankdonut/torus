@@ -35,6 +35,14 @@ export function rewritePlainRuns(text: string, rewrite: (run: string) => string)
 		.join("");
 }
 
+export function truncateText(text: string, max: number): string {
+	if (text.length <= max) return text;
+	const head = Math.floor(max * 0.6);
+	const tail = Math.floor(max * 0.25);
+	const omitted = text.length - head - tail;
+	return `${text.slice(0, head)}\n…[torus: truncated ${omitted} bytes — rerun the command with narrower scope if you need the middle]…\n${text.slice(text.length - tail)}`;
+}
+
 /** First meaningful line of a result, flattened and trimmed for the toast body. */
 export function previewLine(text: string, max = 140): string {
 	for (const raw of sanitizeRender(text).split("\n")) {

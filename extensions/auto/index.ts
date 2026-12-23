@@ -94,9 +94,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { resolveSkillPaths, runDelegation } from "../delegation.ts";
 import { projectStateDir, sleep, TORUS_SCRATCH_DIR_ENV, TORUS_STATE_DIR_ENV } from "../fsutil.ts";
 import { listDelegations, repoRoot, stopDelegation } from "../registry.ts";
-import { resolveSkillPaths, runDelegation } from "../roster/index.ts";
 
 export type StageKind = "plan" | "gate" | "execute" | "lens";
 

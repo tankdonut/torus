@@ -215,6 +215,7 @@ const roster = await import("../extensions/roster/index.ts");
 const team = await import("../extensions/team/index.ts");
 const gate = await import("../extensions/wake-gate.ts");
 const ui = await import("../extensions/ui/index.ts");
+const status = await import("../extensions/toru-status.ts");
 const chips = await import("../extensions/statusline-chip.ts");
 
 const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;
@@ -769,9 +770,9 @@ test("pi-lsp footer status is absorbed into the main segment, right after mcp", 
 	);
 	assert.deepEqual(forwarded.at(-1), ["pi-lsp", undefined], "the footer slot stays clear");
 
-	ui.setStatusExtras({ connected: 2, registered: 2 }, null);
+	status.setStatusExtras({ connected: 2, registered: 2 }, null);
 	uiSurface.setStatus("pi-lsp", "LSP 2 init 1");
-	const order = ui.buildStatus();
+	const order = status.buildStatus();
 	assert.ok(
 		order.indexOf("mcp:2") < order.indexOf("lsp:2 init 1"),
 		"lsp renders inside the main segment right after the mcp count",
@@ -782,8 +783,8 @@ test("pi-lsp footer status is absorbed into the main segment, right after mcp", 
 	assert.deepEqual(forwarded.at(-1), ["other", "git main"], "foreign keys pass through untouched");
 
 	uiSurface.setStatus("pi-lsp", undefined);
-	assert.ok(!ui.buildStatus().includes("lsp:"), "clearing the status clears the segment");
-	ui.setStatusExtras(null, null);
+	assert.ok(!status.buildStatus().includes("lsp:"), "clearing the status clears the segment");
+	status.setStatusExtras(null, null);
 
 	handlers["session_start"]({ type: "session_start", reason: "resume" }, ctx);
 	forwarded.length = 0;

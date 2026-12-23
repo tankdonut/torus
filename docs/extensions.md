@@ -222,7 +222,7 @@ No tools.
 - **Hooks:** `session_start`: restore the saved persona and theme; `message_end`: keyword detection on user messages; `before_agent_start`: append persona + policy + memory policy pointer + armed mode to the system prompt
 - **Env:** none read here (`persona-theme.ts` reads `TORUS_THEME_DEBUG` for theme debugging)
 - **State:** persona persists per session at `$TORUS_STATE_DIR/persona/<session>.json`; orphans whose session is gone age out after 30 days
-- **Interactions:** roster (agent bodies, `personaModel`), ui (statusline refresh), persona-theme (editor border)
+- **Interactions:** personas (`AGENTS`, `personaModel`), toru-status (statusline refresh), persona-theme (editor border)
 
 Switching persona also switches the session model when the agent's frontmatter pins `model:`; otherwise the session model is untouched.
 
@@ -323,7 +323,7 @@ No tools or commands.
 
 - **Hooks:** `tool_call`: blocks; `tool_result`: truncation + guidance
 - **Env:** `TORUS_GUARDS=0` disables everything; `TORUS_MAX_TOOL_OUTPUT` (default 16000) tunes the cap; bypass mode skips registration entirely along with every other guard
-- **Interactions:** exports `truncateText` (used by astgrep); documented in AGENTS.md conventions
+- **Interactions:** `extensions/text.ts` exports `truncateText` (used by astgrep and guards); documented in AGENTS.md conventions
 
 | Guard | Behavior |
 | --- | --- |
@@ -455,7 +455,7 @@ Structural (AST) code search and rewrite through the `sg` binary; patterns with 
 |---|---|
 | `torus_astgrep` | Structural search or rewrite (pattern, language, paths, rewrite) |
 
-- **Interactions:** `/doctor` reports the binary; imports `truncateText` from guards
+- **Interactions:** `/doctor` reports the binary; imports `truncateText` from `extensions/text.ts`
 
 Graceful error when `sg` is missing.
 

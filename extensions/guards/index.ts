@@ -35,7 +35,7 @@ import { isBypassActive } from "../automode-policy/config.ts";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
 import { projectStateDir, readFileCached, torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { escapeRegExp } from "../text.ts";
+import { escapeRegExp, truncateText } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 
@@ -47,14 +47,6 @@ const READ_DUMP_BLOCK_REASON =
 	"use the read tool for file contents — it is anchored (hashline), truncation-aware, and keeps context structured; bash dumps bypass all of that";
 const SYMLINK_BLOCK_REASON =
 	"symbolic link in path — resolve the real target path first, or edit the destination directly";
-
-export function truncateText(text: string, max: number): string {
-	if (text.length <= max) return text;
-	const head = Math.floor(max * 0.6);
-	const tail = Math.floor(max * 0.25);
-	const omitted = text.length - head - tail;
-	return `${text.slice(0, head)}\n…[torus: truncated ${omitted} bytes — rerun the command with narrower scope if you need the middle]…\n${text.slice(text.length - tail)}`;
-}
 
 const CAT_FAMILY = /^\s*(cat|head|tail|less|more)\b/;
 

@@ -83,6 +83,7 @@ writeFileSync(
 chmodSync(ALL_ERROR_ENGINE, 0o755);
 
 const registry = await import("../extensions/registry.ts");
+const models = await import("../extensions/models/index.ts");
 const roster = await import("../extensions/roster/index.ts");
 
 // Built-in chain providers are credential-gated at resolution: dummy env
@@ -124,12 +125,12 @@ async function withEngine(engineBin, fn) {
 }
 
 test("fallbackReason collapses error text and falls back to the exit code", () => {
-	assert.equal(roster.fallbackReason(1), "exit 1");
-	assert.equal(roster.fallbackReason(0, "   "), "exit 0");
-	assert.equal(roster.fallbackReason(0, "429\n\nrate   limited"), "429 rate limited");
-	assert.equal(roster.fallbackReason(0, "\tmulti\nline\traw\n\n"), "multi line raw");
+	assert.equal(models.fallbackReason(1), "exit 1");
+	assert.equal(models.fallbackReason(0, "   "), "exit 0");
+	assert.equal(models.fallbackReason(0, "429\n\nrate   limited"), "429 rate limited");
+	assert.equal(models.fallbackReason(0, "\tmulti\nline\traw\n\n"), "multi line raw");
 	const long = "x".repeat(400);
-	const reason = roster.fallbackReason(0, long);
+	const reason = models.fallbackReason(0, long);
 	assert.ok(reason.length <= 164, "long error text caps around 160 chars");
 	assert.ok(reason.startsWith("x".repeat(160)), "the cap keeps the head of the error");
 });

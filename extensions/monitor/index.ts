@@ -16,7 +16,7 @@
  * the chips paint plain.
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import {
@@ -28,13 +28,13 @@ import { Type } from "typebox";
 import { resolveProfileSource } from "../automode-policy/config.ts";
 import { runChild } from "../child-run.ts";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
-import { flattenPreview } from "../theme-kit.ts";
 import { projectStateDir } from "../fsutil.ts";
 import { incognitoActive, incognitoSweep } from "../incognito.ts";
 import { MARKER } from "../markers.ts";
+import { type BgEntry, bgTasks, type MonitorEntry, monitors } from "../monitor-state.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import { BG_KEY, MONITORS_KEY } from "../shared-state.ts";
 import { setTorusChip } from "../statusline-chip.ts";
+import { flattenPreview } from "../theme-kit.ts";
 import { deliverWake, torusWake } from "../wake-gate.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
@@ -56,28 +56,6 @@ const BG_TAIL_CHARS = 4096;
 /** Per-project monitor log dir, resolved per check — a session can cd after load. */
 function monitorLogDir(): string {
 	return path.join(projectStateDir(), "monitors");
-}
-
-interface MonitorEntry {
-	name: string;
-	command: string;
-	intervalSec: number;
-	stopOn: "change" | "fail";
-	lastHash: string | null;
-	checks: number;
-	timer: ReturnType<typeof setInterval>;
-	/** In-flight check promise: guards against overlapping ticks, and awaitable by tests. */
-	checkPromise: Promise<void> | null;
-}
-
-function monitors(): Map<string, MonitorEntry> {
-	const existing = (globalThis as Record<symbol, unknown>)[MONITORS_KEY] as
-		| Map<string, MonitorEntry>
-		| undefined;
-	if (existing) return existing;
-	const created = new Map<string, MonitorEntry>();
-	(globalThis as Record<symbol, unknown>)[MONITORS_KEY] = created;
-	return created;
 }
 
 export function validateMonitorSpec(name: string, intervalSec: number): string | null {
@@ -202,31 +180,6 @@ export interface BgStart {
 	command: string;
 	cwd?: string;
 	timeoutSec?: number;
-}
-
-interface BgEntry {
-	name: string;
-	command: string;
-	child: ChildProcess;
-	startedAt: number;
-	logFile: string;
-	/** Rolling in-memory tail; the log file keeps everything. */
-	tail: string;
-	stopped: boolean;
-	timedOut: boolean;
-	timeoutTimer: ReturnType<typeof setTimeout> | null;
-	killTimer: ReturnType<typeof setTimeout> | null;
-	closePromise: Promise<void>;
-}
-
-function bgTasks(): Map<string, BgEntry> {
-	const existing = (globalThis as Record<symbol, unknown>)[BG_KEY] as
-		| Map<string, BgEntry>
-		| undefined;
-	if (existing) return existing;
-	const created = new Map<string, BgEntry>();
-	(globalThis as Record<symbol, unknown>)[BG_KEY] = created;
-	return created;
 }
 
 export function validateBgName(name: string): string | null {
@@ -377,14 +330,6 @@ export function stopBgTask(name: string): "stopped" | "missing" {
 /** Resolve once every running task has closed; test hook. */
 export async function pendingBgTasks(): Promise<void> {
 	await Promise.all([...bgTasks().values()].map((entry) => entry.closePromise));
-}
-
-/**
- * Live monitor + bg task count. Both maps hold only live entries: bg tasks
- * self-remove on close, monitors on stop or fire.
- */
-export function liveTaskCount(): number {
-	return monitors().size + bgTasks().size;
 }
 
 const BG_STATUS_KEY = "torus:bg";

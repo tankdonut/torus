@@ -19,20 +19,19 @@ const { detectKeyword, DEFAULT_KEYWORDS, mergeKeywords } = await import(
 const {
 	PERSONA_COLORS,
 	buildStatus,
-	COST_STATUS_KEY,
 	personaFg,
-	registerUi,
 	setStatusExtras,
 	setStatusGoal,
 	setStatusModel,
 	setStatusPermission,
-	createTorusStatusline,
-	createGoalBanner,
-} = await import("../extensions/ui/index.ts");
+} = await import("../extensions/toru-status.ts");
+const { COST_STATUS_KEY, registerUi, createTorusStatusline, createGoalBanner } = await import(
+	"../extensions/ui/index.ts"
+);
 const { setTorusChip, torusChips } = await import("../extensions/statusline-chip.ts");
 const { goalChipFor } = await import("../extensions/goal/index.ts");
 const { GOAL_CHIP_KEY } = await import("../extensions/shared-state.ts");
-const { AGENTS } = await import("../extensions/roster/index.ts");
+const { AGENTS } = await import("../extensions/personas.ts");
 const registry = await import("../extensions/registry.ts");
 const { setSessionPersona } = await import("../extensions/registry.js");
 const { STATUS_HEAD_WIDTH } = await import("../extensions/text.ts");
@@ -693,7 +692,7 @@ test("splitMouseBuffer: complete wheels dispatch, split fragments hold, dead fra
 });
 
 test("personaModel maps personas to session models (explicit model field honored, chain head fallback)", async () => {
-	const { personaModel, parseAgentFile } = await import("../extensions/roster/index.ts");
+	const { personaModel, parseAgentFile } = await import("../extensions/personas.ts");
 	const leader = personaModel("leader");
 	const explorer = personaModel("explorer");
 	assert.ok(leader?.includes("glm-5.4"), `leader maps to a glm-5.4 model, got ${String(leader)}`);

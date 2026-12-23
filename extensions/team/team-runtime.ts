@@ -25,11 +25,12 @@ import { projectKey, projectStateDir, readJson, sleep, torusHome, writeJson } fr
 import {
 	type CredentialSourceOpts,
 	DEFAULT_MEMBER_MODEL,
+	fallbackReason,
 	markModelFailed,
 	resolveModels,
 } from "../models/index.ts";
+import { AGENTS, ENV_CONVENTION } from "../personas.ts";
 import { AGENT_NAME_RE, repoRoot } from "../registry.ts";
-import { AGENTS, ENV_CONVENTION, fallbackReason } from "../roster/index.ts";
 import { RpcChild } from "../rpc.ts";
 
 /**

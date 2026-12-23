@@ -26,6 +26,7 @@ import {
 	readStoredCredential,
 } from "@earendil-works/pi-coding-agent";
 import { configFilePath, readSection, type SectionSource } from "../config/loader.ts";
+import { flattenPreview } from "../theme-kit.ts";
 
 /**
  * Built-in chains, ordered by model first: the same model on another
@@ -433,6 +434,18 @@ export function isModelMemoFailed(model: string, now: number = Date.now()): bool
 /** Clears the cooldown map (tests only). */
 export function resetFailureMemoForTesting(): void {
 	failureMemo.clear();
+}
+
+/**
+ * Collapse one rejection to a short reason: the engine-signaled error text
+ * (whitespace collapsed, capped) or the exit code when the engine said nothing.
+ */
+export function fallbackReason(exitCode: number, lastError?: string): string {
+	// limit 161 keeps the 160-char content cap: flattenPreview appends the
+	// ellipsis inside the limit, so 160 content chars + "…" needs limit+1.
+	const flat = flattenPreview(lastError ?? "", 161);
+	if (flat.length === 0) return `exit ${exitCode}`;
+	return flat;
 }
 
 /** Chain candidates whose provider passes the availability filter (no memo applied). */

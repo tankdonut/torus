@@ -1117,7 +1117,7 @@ async function runIdleReflection(
 		]
 			.filter(Boolean)
 			.join("\n");
-		const { runDelegation } = await import("../roster/index.ts");
+		const { runDelegation } = await import("../delegation.ts");
 		const outcome = await runDelegation(
 			"dreamer",
 			task,
@@ -1197,7 +1197,7 @@ async function dream(_pi: ExtensionAPI): Promise<void> {
 		"If a lesson extends an existing entry, propose the SAME topic — near-duplicate proposals update the existing entry in place rather than creating a second file.",
 		"You have read-only tools. READ the store and logs, then return your proposal using the exact ENTRY:/DELETE:/PROFILE: format from your role prompt. Do not attempt to write anything.",
 	].join("\n");
-	const { runDelegation } = await import("../roster/index.ts");
+	const { runDelegation } = await import("../delegation.ts");
 	const outcome = await runDelegation(
 		"dreamer",
 		task,
@@ -1287,7 +1287,7 @@ export function registerMemory(pi: ExtensionAPI): void {
 				.filter(Boolean)
 				.join("\n");
 			ctx.ui.notify("Reflecting — delegating to dreamer…", "info");
-			const { runDelegation } = await import("../roster/index.ts");
+			const { runDelegation } = await import("../delegation.ts");
 			const outcome = await runDelegation(
 				"dreamer",
 				task,

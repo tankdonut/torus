@@ -64,7 +64,7 @@ test("librarian references the canonical scratch variable", () => {
 });
 
 test("env convention is shared, not forked: roster owns it, team references it, leader carries it verbatim", async () => {
-	const { ENV_CONVENTION } = await import("../extensions/roster/index.ts");
+	const { ENV_CONVENTION } = await import("../extensions/personas.ts");
 	const lines = ENV_CONVENTION.split("\n").filter((line) => line.length > 0);
 	assert.ok(lines.length >= 2, "the convention is a multi-line block");
 

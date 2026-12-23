@@ -87,10 +87,11 @@ import {
 import path from "node:path";
 import { type AutoOptions, defaultStageRunner, startAuto } from "../auto/index.ts";
 import { configFilePath, readSection } from "../config/loader.ts";
+import { type DelegationOutcome, runDelegation } from "../delegation.ts";
 import { projectStateDir, readJson, sleep, torusHome, writeJson } from "../fsutil.ts";
+import { AGENTS } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { AGENT_NAME_RE, type DelegationRecord, listDelegations, repoRoot } from "../registry.ts";
-import { AGENTS, type DelegationOutcome, runDelegation } from "../roster/index.ts";
 import { fenceField } from "../untrusted.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {

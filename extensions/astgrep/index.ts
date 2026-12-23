@@ -10,8 +10,8 @@ import { spawn } from "node:child_process";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { runChild } from "../child-run.ts";
-import { truncateText } from "../guards/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { truncateText } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

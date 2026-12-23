@@ -13,11 +13,11 @@ import { stripFrontmatter } from "../frontmatter.ts";
 import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.ts";
 import { memoryPolicyPointer } from "../memory-context.ts";
 import { applyPersonaTheme } from "../persona-theme.ts";
+import { AGENTS, personaModel } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { repoRoot, sessionPersona, setSessionPersona } from "../registry.ts";
-import { AGENTS, personaModel } from "../roster/index.ts";
 import { sessionFileExists } from "../session-files.ts";
-import { refreshToruStatus } from "../ui/index.ts";
+import { refreshToruStatus } from "../toru-status.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

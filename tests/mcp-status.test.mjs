@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { registerMcp, mcpStatusText, connectedServerCount } = await import(
-	"../extensions/mcp/index.ts"
-);
+const { registerMcp } = await import("../extensions/mcp/index.ts");
+const { mcpStatusText, connectedServerCount } = await import("../extensions/mcp-status.ts");
 const { registerUi, mcpSettlePollActive } = await import("../extensions/ui/index.ts");
 const { torusChips } = await import("../extensions/statusline-chip.ts");
 

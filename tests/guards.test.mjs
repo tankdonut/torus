@@ -19,9 +19,9 @@ const {
 	mailboxMutationBlockReason,
 	recoveryGuidance,
 	rewriteSimilarity,
-	truncateText,
 	writeBlockReason,
 } = await import("../extensions/guards/index.ts");
+const { truncateText } = await import("../extensions/text.ts");
 const { _readCacheStats, projectStateDir } = await import("../extensions/fsutil.ts");
 
 test("foreign state key guard: twin-creating bash writes blocked; env-var paths, reads, and cleanup stay open", () => {

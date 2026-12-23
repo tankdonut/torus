@@ -91,6 +91,7 @@ const registry = await import("../extensions/registry.ts");
 const providers = await import("../extensions/models/index.ts");
 const { registerProviders } = await import("../extensions/providers/index.ts");
 const roster = await import("../extensions/roster/index.ts");
+const personas = await import("../extensions/personas.ts");
 const sessionTitle = await import("../extensions/session-title/index.ts");
 
 const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;
@@ -178,7 +179,7 @@ test("no chains section → built-in defaults, byte-identical", () => {
 	removeConfig();
 	assert.deepEqual(roster.resolveModels("primary"), DEFAULT_PRIMARY);
 	assert.deepEqual(roster.resolveModels("fast"), DEFAULT_FAST);
-	assert.equal(roster.personaModel("worker"), DEFAULT_PRIMARY[0]);
+	assert.equal(personas.personaModel("worker"), DEFAULT_PRIMARY[0]);
 	assert.deepEqual(
 		roster.availableModels(),
 		[
@@ -211,7 +212,7 @@ test("valid override steers resolveModels and the chain head", () => {
 	writeChains({ fast: ["zai/custom-model", "zai/second-choice"] });
 	assert.deepEqual(roster.resolveModels("fast"), ["zai/custom-model", "zai/second-choice"]);
 	assert.deepEqual(roster.resolveModels("primary"), DEFAULT_PRIMARY, "primary stays default");
-	assert.equal(roster.personaModel("worker"), DEFAULT_PRIMARY[0], "primary head unchanged");
+	assert.equal(personas.personaModel("worker"), DEFAULT_PRIMARY[0], "primary head unchanged");
 	removeConfig();
 	assert.deepEqual(
 		roster.resolveModels("fast"),
@@ -223,7 +224,7 @@ test("valid override steers resolveModels and the chain head", () => {
 test("overridden entries still ride the provider-availability filter", () => {
 	writeChains({ fast: ["custom/provider-x", "zai/kept", "noproviderslash"] });
 	assert.deepEqual(roster.resolveModels("fast"), ["zai/kept"]);
-	assert.equal(roster.personaModel("worker"), DEFAULT_PRIMARY[0]);
+	assert.equal(personas.personaModel("worker"), DEFAULT_PRIMARY[0]);
 	removeConfig();
 });
 
@@ -263,7 +264,7 @@ test("empty tier falls back per-tier; the other tier still overrides", () => {
 	writeChains({ primary: ["zai/p-custom"], fast: [] });
 	assert.deepEqual(roster.resolveModels("primary"), ["zai/p-custom"], "valid tier overrides");
 	assert.deepEqual(roster.resolveModels("fast"), DEFAULT_FAST, "empty tier falls back");
-	assert.equal(roster.personaModel("worker"), "zai/p-custom");
+	assert.equal(personas.personaModel("worker"), "zai/p-custom");
 	removeConfig();
 });
 

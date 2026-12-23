@@ -375,7 +375,7 @@ test("session id round-trips through the shared globalThis slot", async () => {
 
 // ---- dreamer: read-only child returns structured proposals, parent applies ----
 test("dreamer agent is in the roster with a read-only toolset", async () => {
-	const { AGENTS } = await import("../extensions/roster/index.ts");
+	const { AGENTS } = await import("../extensions/personas.ts");
 	const dreamer = AGENTS.find((a) => a.name === "dreamer");
 	assert.ok(dreamer, "dreamer agent must be loaded from agents/");
 	assert.deepEqual(

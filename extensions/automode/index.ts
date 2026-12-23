@@ -71,14 +71,8 @@ import {
 import { PROJECT_AUTOMODE_KEYS } from "../config/sections.ts";
 import { scratchDir } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
-import {
-	cmdUsage,
-	refreshToruStatus,
-	setStatusPermission,
-	TRUST_LABELS,
-	trustDialogTimeoutMs,
-	trustDurabilityLine,
-} from "../ui/index.ts";
+import { cmdUsage, refreshToruStatus, setStatusPermission } from "../toru-status.ts";
+import { TRUST_LABELS, trustDialogTimeoutMs, trustDurabilityLine } from "../trust-dialog.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

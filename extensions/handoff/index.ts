@@ -29,7 +29,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type GoalState, readGoal, writeGoal } from "../goal-state.ts";
-import { liveTaskCount } from "../monitor/index.ts";
+import { liveTaskCount } from "../monitor-state.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { currentSessionId, listDelegations } from "../registry.ts";
 import { wakeGatePendingCount } from "../wake-gate.ts";

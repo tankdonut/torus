@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const agentsDir = path.join(root, "agents");
 
-const { parseAgentFile } = await import("../extensions/roster/index.ts");
+const { parseAgentFile } = await import("../extensions/personas.ts");
 const { parseFrontmatter } = await import("../extensions/frontmatter.ts");
 
 // Static inventory of real tool names a `tools:` entry may name. Built from
