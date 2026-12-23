@@ -205,14 +205,29 @@ test("container: the image bakes gh's credential wiring and no commit identity",
 	}
 	// The likeliest way an identity ever gets baked is an ENV (or ARG) block:
 	// git reads GIT_AUTHOR_NAME, GIT_COMMITTER_EMAIL, EMAIL, and their kin
-	// straight from the environment, so neither image may define one.
+	// straight from the environment, so neither image may define one. The
+	// match folds backslash continuations first (an identity may hide on a
+	// continued line) and reads the instruction names case-insensitively.
+	// Two shapes carry a variable: the modern `VAR=value` pairs, which may
+	// sit anywhere on the instruction's lines, and the legacy space form,
+	// where the variable is the first token after the instruction. What text
+	// matching cannot reach — a COPYed gitconfig among it — the behavioral
+	// probes below catch: a baked identity makes the bare `git var` run
+	// exit 0.
 	for (const [name, text] of [
 		["Dockerfile", dockerfile],
 		["adapters/kagent/Dockerfile", kagentDockerfile],
 	]) {
+		const folded = text.replace(/\\\r?\n\s*/g, " ");
+		const equalsForm = /^(?:ENV|ARG)\s.*\b(?:GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|EMAIL)=/im;
+		const spaceForm = /^(?:ENV|ARG)\s+(?:GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|EMAIL)\s/im;
 		assert.ok(
-			!/^(?:ENV|ARG) .*\b(?:GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|EMAIL)=/m.test(text),
+			!equalsForm.test(folded) && !spaceForm.test(folded),
 			`${name} must not set a commit identity through ENV or ARG`,
+		);
+		assert.ok(
+			["ENV TERM=xterm-256color", "ARG BUN_VERSION"].every((line) => !equalsForm.test(line)),
+			"the identity regex is too broad",
 		);
 	}
 });
