@@ -29,8 +29,6 @@ import { BUILTIN_PROVIDER_ENV_KEYS, providerAvailabilities } from "../models/ind
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { type DelegationRecord, onDelegationUsageChange, sessionPersona } from "../registry.ts";
 import {
-	CHIPS_KEY,
-	CHIPS_REPAINT_KEY,
 	FLEET_SPEND_KEY,
 	GOAL_CHIP_KEY,
 	LSP_TEXT_KEY,
@@ -40,6 +38,7 @@ import {
 	setSharedState,
 	sharedState,
 } from "../shared-state.ts";
+import { CHIPS_REPAINT_KEY, setTorusChip, torusChips } from "../statusline-chip.ts";
 import { padStatusHead, STATUS_HEAD_WIDTH } from "../text.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
@@ -89,32 +88,6 @@ function lspText(): string | undefined {
 
 /** Persistent session-cost chip key; `torus:`-prefixed like the delegation markers. */
 export const COST_STATUS_KEY = "torus:cost";
-
-function chipsStore(): Map<string, string> {
-	const store = globalThis as Record<symbol, unknown>;
-	let chips = store[CHIPS_KEY] as Map<string, string> | undefined;
-	if (chips === undefined) {
-		chips = new Map();
-		store[CHIPS_KEY] = chips;
-	}
-	return chips;
-}
-
-/** Test/interop accessor: the live chip map (key → pre-styled text). */
-export function torusChips(): Map<string, string> {
-	return chipsStore();
-}
-
-/** Set or clear one torus statusline chip; repaints the widget when one is mounted. */
-export function setTorusChip(key: string, text: string | undefined): void {
-	const chips = chipsStore();
-	if (text === undefined) chips.delete(key);
-	else chips.set(key, text);
-	const repaint = (globalThis as Record<symbol, unknown>)[CHIPS_REPAINT_KEY] as
-		| (() => void)
-		| undefined;
-	repaint?.();
-}
 
 let ctxForStatusRefresh: ExtensionContext | null = null;
 
@@ -167,7 +140,7 @@ class TorusStatusline implements Component {
 	}
 
 	render(width: number): string[] {
-		const chips = [...chipsStore().entries()]
+		const chips = [...torusChips().entries()]
 			.sort(([a], [b]) => a.localeCompare(b))
 			.map(([, text]) => text);
 		if (chips.length === 0) return [];

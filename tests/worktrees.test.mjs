@@ -274,7 +274,7 @@ test("tool handlers maintain the torus:worktree count chip across worktrees", as
 	assert.equal(tools.length, 3);
 	const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
 
-	const { torusChips } = await import("../extensions/ui/index.ts");
+	const { torusChips } = await import("../extensions/statusline-chip.ts");
 	torusChips().clear();
 	const ctx = {
 		cwd: repo,

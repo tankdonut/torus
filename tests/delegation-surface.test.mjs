@@ -215,6 +215,7 @@ const roster = await import("../extensions/roster/index.ts");
 const team = await import("../extensions/team/index.ts");
 const gate = await import("../extensions/wake-gate.ts");
 const ui = await import("../extensions/ui/index.ts");
+const chips = await import("../extensions/statusline-chip.ts");
 
 const PREV_ENGINE_BIN = process.env.TORUS_ENGINE_BIN;
 
@@ -748,7 +749,7 @@ test("pi-lsp footer status is absorbed into the main segment, right after mcp", 
 		getSettings: () => ({ quietStartup: true }),
 	};
 	ui.registerUi(fakePi);
-	ui.torusChips().delete("torus");
+	chips.torusChips().delete("torus");
 	const forwarded = [];
 	const uiSurface = {
 		setStatus: (key, text) => forwarded.push([key, text]),
@@ -760,7 +761,7 @@ test("pi-lsp footer status is absorbed into the main segment, right after mcp", 
 	assert.notEqual(uiSurface.setStatus, forwarded.push.bind(forwarded));
 
 	uiSurface.setStatus("pi-lsp", "\u001b[32mLSP 2\u001b[0m");
-	const main = ui.torusChips().get("torus") ?? "";
+	const main = chips.torusChips().get("torus") ?? "";
 	assert.ok(main.includes("lsp:2"), "the wrap repaints the main segment through the captured ctx");
 	assert.ok(
 		main.replaceAll("\u001b", "").includes("[32mlsp:2[0m"),

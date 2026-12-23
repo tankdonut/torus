@@ -4,7 +4,8 @@ import { test } from "node:test";
 const { registerMcp, mcpStatusText, connectedServerCount } = await import(
 	"../extensions/mcp/index.ts"
 );
-const { registerUi, mcpSettlePollActive, torusChips } = await import("../extensions/ui/index.ts");
+const { registerUi, mcpSettlePollActive } = await import("../extensions/ui/index.ts");
+const { torusChips } = await import("../extensions/statusline-chip.ts");
 
 test("connectedServerCount counts only servers with declared tools (prefix-exact, underscore-safe)", () => {
 	const active = [

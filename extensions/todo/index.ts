@@ -11,7 +11,7 @@ import { projectStateDir, pruneOrphanSessionFiles, readJson } from "../fsutil.ts
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { sessionFileExists } from "../sessions/index.ts";
 import { CURRENT_SESSION, setSharedState } from "../shared-state.ts";
-import { setTorusChip } from "../ui/index.ts";
+import { setTorusChip } from "../statusline-chip.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

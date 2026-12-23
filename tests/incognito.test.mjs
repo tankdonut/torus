@@ -131,7 +131,7 @@ async function paintChipForSessionStart() {
 	const { default: incognitoExtension, INCOGNITO_STATUS_KEY } = await import(
 		"../extensions/incognito/index.ts"
 	);
-	const { torusChips } = await import("../extensions/ui/index.ts");
+	const { torusChips } = await import("../extensions/statusline-chip.ts");
 	torusChips().clear();
 	incognitoExtension(fakePi);
 	const ctx = { ui: { theme: { fg: (color, text) => `<${color}>${text}</${color}>` } } };

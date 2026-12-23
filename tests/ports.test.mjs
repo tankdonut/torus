@@ -25,11 +25,10 @@ const {
 	setStatusGoal,
 	setStatusModel,
 	setStatusPermission,
-	torusChips,
 	createTorusStatusline,
 	createGoalBanner,
-	setTorusChip,
 } = await import("../extensions/ui/index.ts");
+const { setTorusChip, torusChips } = await import("../extensions/statusline-chip.ts");
 const { goalChipFor } = await import("../extensions/goal/index.ts");
 const { GOAL_CHIP_KEY } = await import("../extensions/shared-state.ts");
 const { AGENTS } = await import("../extensions/roster/index.ts");

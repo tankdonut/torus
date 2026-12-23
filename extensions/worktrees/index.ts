@@ -43,7 +43,7 @@ import { Type } from "typebox";
 import { runChild } from "../child-run.ts";
 import { projectKey, torusHome } from "../fsutil.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
-import { setTorusChip } from "../ui/index.ts";
+import { setTorusChip } from "../statusline-chip.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

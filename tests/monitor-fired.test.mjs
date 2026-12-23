@@ -143,7 +143,7 @@ function handlerPi() {
 
 test("startBgTask paints bg:N with no theme captured; closing clears it", async () => {
 	// Runs before any session_start hands the monitor a theme, so the chip is plain.
-	const { torusChips } = await import("../extensions/ui/index.ts");
+	const { torusChips } = await import("../extensions/statusline-chip.ts");
 	torusChips().clear();
 
 	monitor.startBgTask({ name: "chip-plain", command: "true" });
@@ -156,7 +156,7 @@ test("startBgTask paints bg:N with no theme captured; closing clears it", async 
 
 test("live monitors and bg tasks ride the statusline as mon:N and bg:N", async () => {
 	captureCustoms();
-	const { torusChips } = await import("../extensions/ui/index.ts");
+	const { torusChips } = await import("../extensions/statusline-chip.ts");
 	torusChips().clear();
 	const { byName, handlers } = handlerPi();
 	const theme = { fg: (key, text) => `<${key}>${text}</${key}>` };

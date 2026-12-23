@@ -55,7 +55,7 @@ import { type AutomodeProfile, isBypassActive, resolveProfileSource } from "../a
 import { scratchDir, torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { SANDBOX_SLOT } from "../shared-state.ts";
-import { setTorusChip } from "../ui/index.ts";
+import { setTorusChip } from "../statusline-chip.ts";
 import {
 	askNetworkTrust,
 	captureTrustCtx,

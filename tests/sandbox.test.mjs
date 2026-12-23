@@ -836,7 +836,7 @@ test("statusline chip: set on session_start, updated after activation, cleared o
 			theme: { fg: (_color, text) => text },
 		},
 	};
-	const { torusChips } = await import("../extensions/ui/index.ts");
+	const { torusChips } = await import("../extensions/statusline-chip.ts");
 	torusChips().clear();
 	await pi.handlers.session_start({ type: "session_start" }, ctx);
 	assert.equal(torusChips().get("torus:sandbox"), "sbx:on");

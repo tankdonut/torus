@@ -42,16 +42,12 @@ export const FLEET_OPENER = Symbol.for("torus.fleet-opener");
 export const CUSTOM_SENDER_KEY = Symbol.for("torus.custom-sender");
 export const TEAMS_KEY = Symbol.for("torus.teams.v1");
 
-// --- ui/index.ts (statusline chips) ---
+// --- ui/index.ts (statusline state) ---
 
 /** The absorbed lsp display text, so every ui module instance renders it. */
 export const LSP_TEXT_KEY = Symbol.for("torus.statusline.lsp.v1");
 /** Marks a wrapped setStatus so the wrapping stays idempotent. */
 export const STATUS_WRAP_MARK = Symbol.for("torus.status-absorb.v1");
-/** The torus statusline chips; undefined removes a chip. */
-export const CHIPS_KEY = Symbol.for("torus.statusline.chips.v1");
-/** The statusline widget's repaint hook, installed at widget creation. */
-export const CHIPS_REPAINT_KEY = Symbol.for("torus.statusline.repaint.v1");
 /** Fleet spend per session, folded per-record as a cost delta. */
 export const FLEET_SPEND_KEY = Symbol.for("torus.statusline.fleet-spend.v1");
 /** Model/effort/provider segment state, so rebinds re-seed instead of blanking. */

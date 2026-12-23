@@ -34,7 +34,7 @@ import { incognitoActive, incognitoSweep } from "../incognito.ts";
 import { MARKER } from "../markers.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { BG_KEY, MONITORS_KEY } from "../shared-state.ts";
-import { setTorusChip } from "../ui/index.ts";
+import { setTorusChip } from "../statusline-chip.ts";
 import { deliverWake, torusWake } from "../wake-gate.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
