@@ -29,6 +29,7 @@
 			"./extensions/vision",
 			"./extensions/guards",
 			"./extensions/doctor",
+			"./extensions/setup",
 			"./extensions/astgrep",
 			"./extensions/sessions",
 			"./extensions/monitor",

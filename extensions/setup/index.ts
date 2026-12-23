@@ -29,9 +29,7 @@ import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { emitTorusCustom } from "../registry.ts";
-import { resolveTrackerConfig, type TrackerConfig } from "../tracker/config.ts";
-import { TrackerError } from "../tracker/errors.ts";
-import { GH_FLOOR, probeGh } from "../tracker/github.ts";
+import type { TrackerConfig } from "../tracker/config.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],
@@ -100,7 +98,7 @@ interface SetupState {
 }
 
 /** The checks of one work-tree root; outside a work tree the `repository` fail is the only line. */
-function setupState(root: string | null): SetupState {
+async function setupState(root: string | null): Promise<SetupState> {
 	if (root === null) {
 		return {
 			checks: [
@@ -116,10 +114,10 @@ function setupState(root: string | null): SetupState {
 	const checks: CheckResult[] = [
 		{ name: "repository", status: "ok", detail: `work tree ${path.basename(root)} at ${root}` },
 	];
-	const { check: trackerLine, config: tracker } = trackerCheck(root);
+	const { check: trackerLine, config: tracker } = await trackerCheck(root);
 	const off = tracker?.kind === "off";
 	checks.push(trackerLine, pointerCheck(root, off));
-	if (tracker?.kind === "github") checks.push(ghCheck());
+	if (tracker?.kind === "github") checks.push(await ghCheck());
 	checks.push(
 		agentsCheck(root, off),
 		scopeBarCheck(root),
@@ -130,14 +128,22 @@ function setupState(root: string | null): SetupState {
 	return { checks, trackerOff: off };
 }
 
-/** The `tracker` line, and the backend it resolved to: the one `tracker init` reads for the same root. */
-function trackerCheck(root: string): { check: CheckResult; config: TrackerConfig | null } {
+/**
+ * The `tracker` line, and the backend it resolved to: the one `tracker init`
+ * reads for the same root. The tracker modules load here and not at the top
+ * of the file: every lead session loads this module, and the tracker stack
+ * sits on no other startup path.
+ */
+async function trackerCheck(
+	root: string,
+): Promise<{ check: CheckResult; config: TrackerConfig | null }> {
+	const { resolveTrackerConfig } = await import("../tracker/config.ts");
 	const warnings: string[] = [];
 	let config: TrackerConfig;
 	try {
 		config = resolveTrackerConfig({ cwd: root, stderr: (line) => warnings.push(line) });
 	} catch (error) {
-		return { check: trackerFailure(error), config: null };
+		return { check: await trackerFailure(error), config: null };
 	}
 	const backend = backendDetail(config);
 	const detail = warnings.length === 0 ? backend : `${backend}; ${warnings.join("; ")}`;
@@ -160,7 +166,8 @@ const UNKNOWN_KIND = /^unknown tracker kind "([^"]*)"/;
  * kind) each keep their own next step. Both refuse a setting, so the person
  * at the keyboard owns the fix.
  */
-function trackerFailure(error: unknown): CheckResult {
+async function trackerFailure(error: unknown): Promise<CheckResult> {
+	const { TrackerError } = await import("../tracker/errors.ts");
 	if (!(error instanceof TrackerError)) throw error;
 	if (error.exitCode === 3) {
 		return {
@@ -196,7 +203,8 @@ function pointerCheck(root: string, off: boolean): CheckResult {
 	};
 }
 
-function ghCheck(): CheckResult {
+async function ghCheck(): Promise<CheckResult> {
+	const { GH_FLOOR, probeGh } = await import("../tracker/github.ts");
 	const probe = probeGh();
 	// The version is null when gh's version line does not parse, which probeGh reports as old.
 	const version = probe.version ?? "unknown";
@@ -393,7 +401,7 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 	const root = await workTreeRoot(ctx.cwd);
 	const name = path.basename(root ?? ctx.cwd);
 	const subject = `torus setup: ${name}`;
-	let state = setupState(root);
+	let state = await setupState(root);
 	if (!ctx.hasUI) {
 		ctx.ui.notify(
 			`${formatCheckReport(subject, state.checks)}\nrerun in an interactive session to write`,

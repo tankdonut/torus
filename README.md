@@ -66,7 +66,7 @@ npm is not a distribution channel: the `torus` name on the npm registry belongs 
 
 ## First five minutes
 
-Open with `/roster`, then delegate something small and watch it in the tmux pane and the **alt+t** fleet view. The walkthrough lives in [docs/getting-started.md](docs/getting-started.md).
+Open with `/roster`, then delegate something small and watch it in the tmux pane and the **alt+t** fleet view. In a repository's first session, type `/setup` to see what the workflow needs. The walkthrough lives in [docs/getting-started.md](docs/getting-started.md).
 
 ## Permission modes
 
@@ -81,6 +81,7 @@ User-level configuration lives in one file, `~/.torus/config.json` (`config.json
 | Want | Read |
 | --- | --- |
 | First run to first delegation | [docs/getting-started.md](docs/getting-started.md) |
+| Prepare a repository for the workflow | [docs/getting-started.md](docs/getting-started.md#prepare-a-repository) |
 | Install as a pi package (extension pack) | [docs/pi-packages.md](docs/pi-packages.md) |
 | Every configuration knob and file | [docs/configuration.md](docs/configuration.md) |
 | Every tool, command, and env var | [docs/extensions.md](docs/extensions.md) |

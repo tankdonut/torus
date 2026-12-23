@@ -1,6 +1,6 @@
 # Getting started
 
-torus installs four ways: pi package, single binary, container image, or source checkout. This page covers the install paths, the first five minutes of a session, and the permission modes with the automode rules. Each section links to its reference page for the full surface.
+torus installs four ways: pi package, single binary, container image, or source checkout. This page covers the install paths, the first five minutes of a session, preparing a repository for the workflow, and the permission modes with the automode rules. Each section links to its reference page for the full surface.
 
 ## Install
 
@@ -49,6 +49,24 @@ Meet the roster, delegate something small, and try a keyword gate:
 4. `/goal` to pin a standing objective; `/reflect` to distill the session into memory.
 
 Every delegation opens a tmux pane on the right, tailing what the agent does live. The statusline gains an entry per running child, and **alt+t** opens the fleet browser over every agent, where `s` steers one mid-run and `x` stops it. Handles steer from the input box too: type `@handle <message>` (tab completes live handles next to file mentions) to steer a running delegation or queue mail for a team member. The agents, their model chains, and the delegation tools are documented in the [roster section](extensions.md#roster) of extensions.md.
+
+## Prepare a repository
+
+`/setup` reports whether a repository is ready for the torus workflow. It writes what the command owns behind one confirmation.
+
+Run it in the repository's first session. The report prints one line per check. Each line that is not ok names the next step and its owner: the command, the session, or you. The command reads every file from the work-tree root, so a session opened in a subdirectory reports the repository.
+
+In an interactive session, one dialog follows the report. Behind one confirmation, `Apply` runs `tracker init`. That command ensures the label vocabulary and writes `docs/agents/tracker.md` when the repository lacks it. The same confirmation appends the `@docs/agents/tracker.md` reference to an existing `AGENTS.md`.
+
+The command does not create `GLOSSARY.md` or `docs/adr/`. The `project files` line reports whether each file is present. The `torus-domain-modeling` skill creates one when a term or a decision needs it.
+
+The command writes `docs/SCOPE.md` only through its own dialog. `Draft docs/SCOPE.md` asks for one paragraph, shows the draft in an editor, and writes the edited text once. An existing `docs/SCOPE.md` stays as it is.
+
+`Hand the rest to the session` sends one message to the session. The message lists each session-owned line that is not ok, with its remedy. It asks the session to run the named skill or command and then have `/setup` rerun.
+
+A rerun offers no command-owned write once the command-owned lines read ok. It leaves every other line unchanged. Headless sessions get the report only, followed by the line `rerun in an interactive session to write`.
+
+The [setup section](extensions.md#setup) of the extension reference lists every check line with its states and remedies. The [skills page](skills.md) covers how skills are laid out, shared, and loaded.
 
 ## Permission modes
 

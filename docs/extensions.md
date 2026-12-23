@@ -413,6 +413,30 @@ No tools or hooks.
 
 - **Interactions:** dynamic-imports `engine-child` + `registry`. Not loaded into children
 
+### `setup`
+
+One-command repository readiness check for the torus workflow.
+
+- **Commands:** `/setup`: reports whether the repository is ready for the workflow. The subject is `torus setup: <repo>`, named after the work-tree directory. The header is `<subject> — <n> checks: <f> fail, <w> warn`. Each check then prints one line, `<glyph> <name>: <detail>`. A line that is not ok ends with `(next: <remedy>; owner: <who>)`. The owner is `this command`, `the session`, or `you`. The command reads every file from the work-tree root, so a session in a subdirectory reports the repository. The table below lists each line, its states, its remedy, and its owner. In an interactive session, one dialog follows the report: `torus setup: choose what to do`. The dialog offers `Apply: <writes>` while the command has something to write. It offers `Draft docs/SCOPE.md` while `docs/SCOPE.md` is missing. It offers `Hand the rest to the session` while a session-owned line is not ok. It always offers `Done`. `Apply` runs the writes it names behind that one confirmation. It runs `tracker init`, which ensures the label vocabulary and writes the pointer when the repository lacks it. Running it again changes nothing. It appends the `@docs/agents/tracker.md` reference to an existing `AGENTS.md`. It does not create the file, rewrite content, or add a blank line. When the pointer is missing, it skips the reference and prints a line. `Draft docs/SCOPE.md` asks for one paragraph, shows the draft in an editor, and writes the edited text once. An existing `docs/SCOPE.md` stays as it is. `Hand the rest to the session` sends one message. The message lists each session-owned line that is not ok with its remedy. It asks the session to run the named skill or command and then have `/setup` rerun. After a write, the command reports again. A rerun offers no command-owned write once the command-owned lines read ok. It leaves every other line unchanged. Headless sessions (`torus auto`, RPC, serve) get the report plus the line `rerun in an interactive session to write`. The command writes nothing there.
+
+No tools or hooks.
+
+- **Interactions:** dynamic-imports `tracker/cli.ts` for `init`. Not loaded into children
+
+The check lines, in report order, with the meaning of each state:
+
+| Check line | ok | warn | fail | Remedy | Owner |
+| --- | --- | --- | --- | --- | --- |
+| `repository` | Names the work tree and its root | none | `not a git repository`: the command ends with this line | none | none: nothing to configure |
+| `tracker` | Names the backend: github with `owner/repo`, local, or off | none | `tracker.kind` is github without a GitHub origin; or the kind is not github, local, or off | Point origin at GitHub or set the kind to local; set the kind to github, local, or off | you |
+| `tracker pointer` | `docs/agents/tracker.md` is present, or `off: no pointer needed` | none | The pointer is missing: agents find no backend or vocabulary | `tracker init` | this command |
+| `gh` (github backend only) | Names the version; gh is authenticated | none | gh is not on `PATH`; gh is older than the tracker requires; gh is not authenticated | Install gh; upgrade gh; `gh auth login` | you |
+| `AGENTS.md` | References `@docs/agents/tracker.md`, or `off: nothing to reference` | Present, without the reference | Absent: sessions load no repository instructions | warn: append the reference; fail: create the file with the `agents-md` skill | warn: this command; fail: the session |
+| `scope bar` | `docs/SCOPE.md` is present | Missing: issue triage falls back to the README's scope | none | Draft `docs/SCOPE.md` | this command |
+| `project files` | Names which of `GLOSSARY.md`, `docs/adr/`, and `.torus/config.json` are present | none | none | none: `torus-domain-modeling` creates them when a term or a decision needs them | none |
+| `lsp config` | `.pi/lsp-client.json` is present | Absent | none | `torus-lsp-setup` | the session |
+| `automode rules` | Counts the rules in the user config | The config has no automode section; or the section is malformed | none | No section: `/automode setup`; malformed: fix the user config | No section: the session; malformed: you |
+
 ### `astgrep`
 
 Structural (AST) code search and rewrite through the `sg` binary; patterns with `$VARS` metavariables survive formatting drift.

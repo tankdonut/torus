@@ -27,7 +27,7 @@ Details, rationale, and the full subject-to-effect table: [docs/release-workflow
 
 ## Gotchas
 
-- A new extension needs both a `extensions/registry.ts` entry and the `pi.extensions` array in `package.json`.
+- A new extension loads only after it is added to the `pi.extensions` array in `package.json`. The registry holds no extension list.
 - [docs/extensions.md](docs/extensions.md) is coverage-tested (`tests/docs-coverage.test.mjs`). Document new tools, commands, and env vars in the same PR.
 - All hand-written docs follow [docs/style.md](docs/style.md); `tests/docs-style.test.mjs` and markdownlint (via `npm run lint`) enforce its rules.
 - `agents/*.md` and `skills/*/SKILL.md` are contract-tested (`tests/agents-contract.test.mjs`, `tests/skills-spec.test.mjs`); the contracts live in [docs/agents.md](docs/agents.md) and [docs/skills.md](docs/skills.md).

@@ -197,6 +197,7 @@ test("coverage-sliced headings in the extension reference exist exactly once", (
 		"### `mcp`",
 		"### `providers`",
 		"### `acp`",
+		"### `setup`",
 		"## Ambient model calls",
 		"## Configuration",
 		"## `torus serve`",
