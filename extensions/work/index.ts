@@ -611,7 +611,7 @@ export function registerWork(pi: ExtensionAPI): void {
 					};
 					writeWorkState(state);
 					const { tasks } = parsePlanTasks(markdown);
-					const ledgerRows = readLedger(state.slug, Number.POSITIVE_INFINITY).length;
+					const ledgerRows = readLedger(state.slug, Number.POSITIVE_INFINITY);
 					appendLedgerEntry(state.slug, {
 						ts: new Date().toISOString(),
 						sessionId: currentSessionId() ?? "unknown",
@@ -629,8 +629,17 @@ export function registerWork(pi: ExtensionAPI): void {
 						...(gapRows.length > 0
 							? ["GAPS:", ...gapRows.map((t) => `- L${t.line}: ${t.title.slice(0, 80)}`)]
 							: []),
-					].join("\n");
-					return { content: [{ type: "text", text: body }], details: { complete: true } };
+					];
+					const retroHint =
+						ledgerRows.some((row) => row.event === "blocked") ||
+						ledgerRows.filter((row) => row.event === "verified" && row.verdict === "REJECT")
+							.length >= 2
+							? "\nThis ledger holds blocked rows or repeated rejections; a retro has material — consider running the retro skill."
+							: "";
+					return {
+						content: [{ type: "text", text: `${body.join("\n")}${retroHint}` }],
+						details: { complete: true },
+					};
 				},
 			}),
 		);

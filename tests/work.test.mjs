@@ -1192,3 +1192,87 @@ test("work_complete passes a gap-closed plan and lists the gaps in the report", 
 	assert.equal(readWorkState("done-gaps")?.status, "complete");
 	assert.equal(readLedger("done-gaps", 1).at(-1)?.event, "complete");
 });
+
+const RETRO_HINT =
+	"This ledger holds blocked rows or repeated rejections; a retro has material — consider running the retro skill.";
+
+/** A fully closed plan with an active work state, ready for work_complete. */
+function plantCompletedPlan(slug) {
+	const file = plantPlan(
+		slug,
+		validPlanBody({
+			tasks: ["- [x] 1. A"],
+			finals: ["- [x] F1. Verify the work end to end"],
+		}),
+	);
+	plantState({ slug, planPath: file, sessionId: "ses-complete" });
+}
+
+async function completeSlug() {
+	const { work_complete } = workTools();
+	const out = await work_complete.execute("t", { summary: "done" });
+	assert.equal(out.isError, undefined);
+	return out.content[0].text;
+}
+
+test("work_complete hints at a retro when the ledger holds a blocked row", async () => {
+	setCurrentSessionId("ses-complete");
+	plantCompletedPlan("retro-blocked");
+	appendLedgerEntry("retro-blocked", {
+		ts: "1",
+		sessionId: "s",
+		event: "blocked",
+		text: "stuck on the registry",
+	});
+	const text = await completeSlug("retro-blocked");
+	assert.ok(text.endsWith(RETRO_HINT), "hint is the summary's suffix");
+});
+
+test("work_complete hints at a retro on two REJECT verified rows", async () => {
+	setCurrentSessionId("ses-complete");
+	plantCompletedPlan("retro-rejects");
+	appendLedgerEntry("retro-rejects", {
+		ts: "1",
+		sessionId: "s",
+		event: "verified",
+		text: "round 1",
+		verdict: "REJECT",
+	});
+	appendLedgerEntry("retro-rejects", {
+		ts: "2",
+		sessionId: "s",
+		event: "verified",
+		text: "round 2",
+		verdict: "REJECT",
+	});
+	const text = await completeSlug("retro-rejects");
+	assert.ok(text.endsWith(RETRO_HINT), "hint is the summary's suffix");
+});
+
+test("work_complete stays silent on one REJECT with no blocked rows", async () => {
+	setCurrentSessionId("ses-complete");
+	plantCompletedPlan("retro-one-reject");
+	appendLedgerEntry("retro-one-reject", {
+		ts: "1",
+		sessionId: "s",
+		event: "verified",
+		text: "round 1",
+		verdict: "REJECT",
+	});
+	const text = await completeSlug("retro-one-reject");
+	assert.ok(!text.includes(RETRO_HINT), "a lone rejection is not retro material");
+});
+
+test("work_complete stays silent on a clean ledger", async () => {
+	setCurrentSessionId("ses-complete");
+	plantCompletedPlan("retro-clean");
+	appendLedgerEntry("retro-clean", {
+		ts: "1",
+		sessionId: "s",
+		event: "verified",
+		text: "round 1",
+		verdict: "OKAY",
+	});
+	const text = await completeSlug("retro-clean");
+	assert.ok(!text.includes(RETRO_HINT), "a clean ledger appends nothing");
+});
