@@ -80,6 +80,11 @@ export function scopeDraft(paragraph: string): string {
 	return `# Scope\n\n${paragraph}`;
 }
 
+/** True when a filesystem error carries the given code (Node sets `code` on every E-constant it throws). */
+function hasCode(error: unknown, code: string): boolean {
+	return error instanceof Error && "code" in error && error.code === code;
+}
+
 /** Every setup check for the session's `cwd`, in report order. */
 export async function collectSetupChecks(cwd: string): Promise<CheckResult[]> {
 	return (await collectSetupState(cwd)).checks;
@@ -506,8 +511,9 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 	const file = path.join(root, "docs", "SCOPE.md");
 	try {
 		mkdirSync(path.dirname(file), { recursive: true });
-	} catch {
+	} catch (error) {
 		// docs cannot become a directory (it is a regular file).
+		if (!hasCode(error, "EEXIST")) throw error;
 		ctx.ui.notify("nothing written", "info");
 		return false;
 	}
@@ -517,7 +523,7 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 		// Only the scope bar itself can already be there: the directory exists.
 		// Any other write error (a full disk, a read-only tree) is the person's
 		// to see, so it is not swallowed.
-		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		if (!hasCode(error, "EEXIST")) throw error;
 		ctx.ui.notify("docs/SCOPE.md exists; left as it is", "info");
 		return false;
 	}

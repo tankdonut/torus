@@ -1030,6 +1030,24 @@ test("a docs path that is a regular file reports nothing written instead of thro
 	assert.equal(readFileSync(path.join(fx.repo, "docs"), "utf8"), "not a directory\n");
 });
 
+test("a docs directory that cannot be created is reported like a write that cannot happen, not like a dropped input", async () => {
+	const fx = fixture();
+	chmodSync(fx.repo, 0o555);
+	try {
+		await assert.rejects(
+			runFlow(fx, fx.repo, {
+				select: [DRAFT_SCOPE, DONE],
+				input: ["A paragraph."],
+				editor: ["# Scope\n\nA paragraph."],
+			}),
+			{ code: "EACCES" },
+		);
+	} finally {
+		chmodSync(fx.repo, 0o755);
+	}
+	assert.ok(!existsSync(path.join(fx.repo, "docs")), "nothing was created");
+});
+
 // ---- Hand the rest to the session ----
 
 const RERUN_LINE = "Run the named skill or command for each, then ask me to rerun /setup.";
