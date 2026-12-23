@@ -197,8 +197,8 @@ export interface GhProbe {
  */
 export function probeGh(run: RunGh = defaultRunGh): GhProbe {
 	const versionResult = run(["--version"]);
-	const match = VERSION_RE.exec(versionResult.stdout);
-	const version = match === null ? null : [match[1], match[2], match[3]].join(".");
+	const parsed = ghVersion(versionResult.stdout);
+	const version = parsed === "" ? null : parsed;
 	if (versionResult.status === null) {
 		return { state: "missing", version, versionResult, authResult: null };
 	}

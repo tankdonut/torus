@@ -209,7 +209,7 @@ function pointerCheck(root: string, off: boolean): CheckResult {
 }
 
 async function ghCheck(): Promise<CheckResult> {
-	const { GH_FLOOR, probeGh } = await import("../tracker/github.ts");
+	const { GH_FLOOR, GH_AUTH_MESSAGE, probeGh } = await import("../tracker/github.ts");
 	const probe = probeGh();
 	// The version is null when gh's version line does not parse, which probeGh reports as old.
 	const version = probe.version ?? "unknown";
@@ -235,7 +235,7 @@ async function ghCheck(): Promise<CheckResult> {
 				name: "gh",
 				status: "fail",
 				detail: "gh is not authenticated",
-				next: "run gh auth login",
+				next: GH_AUTH_MESSAGE,
 				owner: "you",
 			};
 		default:
