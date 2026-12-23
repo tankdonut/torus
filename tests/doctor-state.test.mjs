@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -58,6 +66,35 @@ function writeGhStub(stubBin, script) {
 	chmodSync(file, 0o755);
 }
 
+// The host's git, resolved once here while the PATH is still the host's own.
+// The fixture's `git` stand-in execs it by that absolute path (`exec git`
+// would resolve to the stand-in itself), so the doctor keeps getting real
+// git answers through a stub that records what it was asked.
+const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+
+// Each call appends one record to $GIT_STUB_LOG: the argument count, then one
+// argument per line.
+const GIT_STUB = `#!/bin/sh
+{
+	echo "$#"
+	for arg in "$@"; do printf '%s\\n' "$arg"; done
+} >> "$GIT_STUB_LOG"
+exec "${REAL_GIT}" "$@"
+`;
+
+function gitStubCalls(fx) {
+	const log = path.join(fx.base, "git-stub.log");
+	if (!existsSync(log)) return [];
+	const lines = readFileSync(log, "utf8").split("\n");
+	const calls = [];
+	for (let i = 0; lines[i]; ) {
+		const argc = Number(lines[i]);
+		calls.push(lines.slice(i + 1, i + 1 + argc));
+		i += argc + 1;
+	}
+	return calls;
+}
+
 function fixture() {
 	const base = mkdtempSync(path.join(tmpdir(), "doctor-state-"));
 	const repoRoot = path.join(base, "repo");
@@ -77,6 +114,9 @@ function fixture() {
 	mkdirSync(stubBin);
 	writeFileSync(path.join(stubBin, "which"), "#!/bin/sh\nexit 0\n");
 	chmodSync(path.join(stubBin, "which"), 0o755);
+	const git = path.join(stubBin, "git");
+	writeFileSync(git, GIT_STUB);
+	chmodSync(git, 0o755);
 	writeGhStub(stubBin, GH_LOGGED_OUT);
 	return { base, repoRoot, agentDir, homeDir, stubBin };
 }
@@ -111,7 +151,22 @@ function doctorEnv(fx) {
 		GIT_AUTHOR_EMAIL: undefined,
 		GIT_COMMITTER_NAME: undefined,
 		GIT_COMMITTER_EMAIL: undefined,
+		GIT_STUB_LOG: path.join(fx.base, "git-stub.log"),
 	};
+}
+
+/**
+ * The PATH the doctor runs under with gh nowhere on it: the fixture's `stubBin`
+ * first, then only the host directories that hold no gh. The host often
+ * carries a gh of its own, so removing the stub alone would hand the doctor
+ * the real one; emptying the PATH instead would hide which too, and the
+ * lookups it then fails are cached for every case after it.
+ */
+function pathWithoutGh(fx) {
+	const hostDirs = (process.env.PATH ?? "")
+		.split(path.delimiter)
+		.filter((dir) => !existsSync(path.join(dir, "gh")));
+	return [fx.stubBin, ...hostDirs].join(path.delimiter);
 }
 
 test("full check set resolves in the documented order with stable statuses and details", async (t) => {
@@ -230,9 +285,8 @@ test("github: a gh below the tracker's floor warns with the upgrade message", as
 test("github: a gh missing from the PATH warns with the install message", async (t) => {
 	const fx = fixture();
 	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
-	const emptyPath = path.join(fx.base, "empty-path");
-	mkdirSync(emptyPath);
-	const checks = await withEnv({ ...doctorEnv(fx), PATH: emptyPath }, () =>
+	rmSync(path.join(fx.stubBin, "gh"));
+	const checks = await withEnv({ ...doctorEnv(fx), PATH: pathWithoutGh(fx) }, () =>
 		runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"),
 	);
 	const github = checks.find((check) => check.name === "github");
@@ -262,4 +316,13 @@ test("git identity: the identity a commit would carry from the environment is ok
 	const identity = checks.find((check) => check.name === "git identity");
 	assert.equal(identity.status, "ok");
 	assert.equal(identity.detail, "torus <torus@example.com>");
+});
+
+test("git identity: the probe asks git for the author ident with config-only resolution", async (t) => {
+	const fx = fixture();
+	t.after(() => rmSync(fx.base, { recursive: true, force: true }));
+	await withEnv(doctorEnv(fx), () => runDoctorChecks(fx.repoRoot, process.execPath, "0.0.0-never"));
+	assert.deepEqual(gitStubCalls(fx), [
+		["-C", fx.repoRoot, "-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"],
+	]);
 });

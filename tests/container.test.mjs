@@ -19,6 +19,9 @@ const toolVersions = readFileSync(path.join(root, ".tool-versions"), "utf8");
 const dockerignore = readFileSync(path.join(root, ".dockerignore"), "utf8");
 const ciWorkflow = readFileSync(path.join(root, ".github", "workflows", "ci.yml"), "utf8");
 const makeSh = readFileSync(path.join(root, "make.sh"), "utf8");
+const chartReadme = readFileSync(path.join(root, "deploy", "helm", "torus", "README.md"), "utf8");
+const chartValues = readFileSync(path.join(root, "deploy", "helm", "torus", "values.yaml"), "utf8");
+const kubernetesDoc = readFileSync(path.join(root, "docs", "kubernetes.md"), "utf8");
 
 function dockerfileArg(name) {
 	const match = dockerfile.match(new RegExp(`^ARG ${name}=(\\S+)$`, "m"));
@@ -173,6 +176,18 @@ test("container: gh tarball is checksum-verified before extraction", () => {
 		/\$\{GH_SHA256_X86_64\}/.test(dockerfile) && /\$\{GH_SHA256_AARCH64\}/.test(dockerfile),
 		"the gh verify step must compare against the recorded per-arch constants",
 	);
+	// The tarball comes from the release's deterministic URL, so no API
+	// lookup decides which asset gets verified and extracted.
+	const releaseUrl =
+		/releases\/download\/v\$\{GH_VERSION\}\/gh_\$\{GH_VERSION\}_linux_\$\{GH_ARCH\}\.tar\.gz/;
+	assert.ok(
+		releaseUrl.test(step),
+		"the gh tarball must come from the deterministic release URL for its version and arch",
+	);
+	assert.ok(
+		!step.includes("api.github.com"),
+		"the gh step must not resolve its asset through the GitHub API",
+	);
 });
 
 test("container: the image bakes gh's credential wiring and no commit identity", () => {
@@ -187,6 +202,18 @@ test("container: the image bakes gh's credential wiring and no commit identity",
 	}
 	for (const key of ["user.name", "user.email"]) {
 		assert.ok(!dockerfile.includes(key), `Dockerfile must not bake a commit identity (${key})`);
+	}
+	// The likeliest way an identity ever gets baked is an ENV (or ARG) block:
+	// git reads GIT_AUTHOR_NAME, GIT_COMMITTER_EMAIL, EMAIL, and their kin
+	// straight from the environment, so neither image may define one.
+	for (const [name, text] of [
+		["Dockerfile", dockerfile],
+		["adapters/kagent/Dockerfile", kagentDockerfile],
+	]) {
+		assert.ok(
+			!/^(?:ENV|ARG) .*\b(?:GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|EMAIL)=/m.test(text),
+			`${name} must not set a commit identity through ENV or ARG`,
+		);
 	}
 });
 
@@ -251,6 +278,20 @@ test("container: harness Dockerfile pins its builder, runs as torus, and keeps t
 		/^EXPOSE 80 8081$/m.test(kagentDockerfile),
 		"adapters/kagent/Dockerfile must EXPOSE 80 8081",
 	);
+});
+
+test("container: the chart documents the harness command through tini", () => {
+	// A container command replaces the image's entrypoint, and tini is that
+	// entrypoint's first word: a command that names only the adapter runs it
+	// as PID 1, with nobody to reap zombies. The docs are what people copy.
+	const command = '["tini", "--", "/usr/local/bin/kagent-torus"]';
+	for (const [name, text] of [
+		["deploy/helm/torus/README.md", chartReadme],
+		["deploy/helm/torus/values.yaml", chartValues],
+		["docs/kubernetes.md", kubernetesDoc],
+	]) {
+		assert.ok(text.includes(command), `${name} must document the harness command as ${command}`);
+	}
 });
 
 test("container: PR validation and publishing are separate jobs with separate grants", () => {
@@ -581,6 +622,38 @@ function requireKagentImage() {
 	kagentImageVerified = true;
 }
 
+// `var GIT_AUTHOR_IDENT` asks the configuration and the environment for an
+// author, and user.useConfigOnly=true turns git's guess from the account and
+// host names into exit 128. So with neither image baking an identity the
+// probe must fail. The second run hands an identity over and must succeed:
+// it proves the probe can, so the first failure means no identity rather
+// than a broken git (or a broken docker).
+function assertBakesNoCommitIdentity(image) {
+	const probe = ["-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"];
+	const bare = dockerRun(["run", "--rm", "--entrypoint", "git", image, ...probe], 60_000);
+	assert.notEqual(bare.status, 0, `${image} bakes a commit identity: ${describeResult(bare)}`);
+	const control = dockerRun(
+		[
+			"run",
+			"--rm",
+			"-e",
+			"GIT_AUTHOR_NAME=probe",
+			"-e",
+			"GIT_AUTHOR_EMAIL=probe@example.com",
+			"--entrypoint",
+			"git",
+			image,
+			...probe,
+		],
+		60_000,
+	);
+	assert.equal(
+		control.status,
+		0,
+		`the identity probe must succeed once an identity is given: ${describeResult(control)}`,
+	);
+}
+
 test("container: default entrypoint boots the engine (docker-gated)", (t) => {
 	if (!gated(t)) return;
 	requireImage();
@@ -661,10 +734,10 @@ done`;
 		out.includes(`ast-grep ${astGrepPin}`),
 		`ast-grep: version must match Dockerfile pin ${astGrepPin}, got: ${out}`,
 	);
-	assert.ok(
-		out.includes(`gh version ${ghPin}`),
-		`gh: version must match Dockerfile pin ${ghPin}, got: ${out}`,
-	);
+	// gh prints `gh version <pin> (<date>)`. Anchored at the line start with the
+	// pin's dots escaped, the pattern rejects 2.106.10 and 2.106.1-rc1 alike.
+	const ghVersionLine = new RegExp(`^gh version ${ghPin.replaceAll(".", "\\.")} \\(`, "m");
+	assert.ok(ghVersionLine.test(out), `gh: version must match Dockerfile pin ${ghPin}, got: ${out}`);
 	assert.ok(out.includes("tini version"), `tini: expected a "tini version" line, got: ${out}`);
 	for (const bin of [
 		"typescript-language-server",
@@ -757,6 +830,12 @@ test("container: git reaches github.com credentials through gh (docker-gated)", 
 	);
 });
 
+test("container: the torus image bakes no commit identity (docker-gated)", (t) => {
+	if (!gated(t)) return;
+	requireImage();
+	assertBakesNoCommitIdentity(IMAGE);
+});
+
 test("container: tracker CLI passes the gh floor check (docker-gated)", (t) => {
 	if (!gated(t)) return;
 	requireImage();
@@ -814,4 +893,10 @@ test("container: harness runs as non-root uid 1000 (docker-gated)", (t) => {
 	const uid = dockerRun(["run", "--rm", "--entrypoint", "id", KAGENT_IMAGE, "-u"], 60_000);
 	assert.equal(uid.status, 0, `id -u failed: ${describeResult(uid)}`);
 	assert.equal(stdoutOf(uid), "1000", "harness image must run as non-root uid 1000 (USER torus)");
+});
+
+test("container: the harness image bakes no commit identity (docker-gated)", (t) => {
+	if (!gatedHarness(t)) return;
+	requireKagentImage();
+	assertBakesNoCommitIdentity(KAGENT_IMAGE);
 });
