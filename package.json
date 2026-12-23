@@ -20,7 +20,6 @@
 			"./extensions/providers",
 		"./extensions/model-fallback",
 			"./extensions/roster",
-			"./extensions/acp",
 			"./extensions/prompts",
 			"./extensions/browser",
 			"./extensions/comment-checker",

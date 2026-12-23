@@ -196,7 +196,7 @@ test("coverage-sliced headings in the extension reference exist exactly once", (
 	const guarded = [
 		"### `mcp`",
 		"### `providers`",
-		"### `acp`",
+		"### ACP transport (`extensions/acp`)",
 		"### `setup`",
 		"## Ambient model calls",
 		"## Configuration",

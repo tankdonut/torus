@@ -295,7 +295,7 @@ test("efficiency doc notes ambient routing follows the fast tier", () => {
 });
 
 test("ACP consume section documents the external-agent transport", () => {
-	const start = doc.indexOf("### `acp`");
+	const start = doc.indexOf("### ACP transport (`extensions/acp`)");
 	assert.ok(start !== -1, "docs/extensions.md missing the acp section");
 	const end = doc.indexOf("\n### ", start);
 	const section = doc.slice(start, end === -1 ? undefined : end);
@@ -368,7 +368,7 @@ test("ACP agent serve half is documented", () => {
 	}
 
 	const doc = readFileSync(path.join(root, "docs", "extensions.md"), "utf8");
-	const start = doc.indexOf("### `acp`");
+	const start = doc.indexOf("### ACP transport (`extensions/acp`)");
 	assert.ok(start !== -1, "docs/extensions.md missing the acp section");
 	const end = doc.indexOf("\n### ", start);
 	const section = doc.slice(start, end === -1 ? undefined : end);

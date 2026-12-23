@@ -98,7 +98,7 @@ The triage commands address an issue by number or as a published ticket. `state`
 
 Two files under the torus home are configuration; the rest of the directory is state torus mints as it runs.
 
-`config.json` is the unified config file (above). `acp.json` under `TORUS_HOME` (default `~/.torus`) declares external ACP-speaking agents as delegatable children, which the [acp section](extensions.md#acp) of the extension reference consumes. Shape `{"agents": {"<name>": {"command": "…", "args": […], "env": {"KEY": "value"}}}}`; `args` defaults to `[]`, and `env` is merged over the inherited child environment. An absent file means no ACP agents and the engine delegation path is untouched. Malformed JSON, a non-object root, or a bad entry warns on stderr and skips only that entry.
+`config.json` is the unified config file (above). `acp.json` under `TORUS_HOME` (default `~/.torus`) declares external ACP-speaking agents as delegatable children, which the [ACP transport section](extensions.md#acp-transport-extensionsacp) of the extension reference consumes. Shape `{"agents": {"<name>": {"command": "…", "args": […], "env": {"KEY": "value"}}}}`; `args` defaults to `[]`, and `env` is merged over the inherited child environment. An absent file means no ACP agents and the engine delegation path is untouched. Malformed JSON, a non-object root, or a bad entry warns on stderr and skips only that entry.
 
 Name resolution: an exact name match in `acp.json` **wins over a roster agent** of the same name. The requested name is looked up there before the roster, and a name resolving nowhere is rejected naming both the roster agents and the configured ACP agent set (`torus_roster` and the roster section of the system prompt list configured ACP agents too).
 

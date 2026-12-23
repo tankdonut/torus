@@ -181,14 +181,11 @@ Delivery rides the wake gate and nothing else: background runs pass `emitResult:
 
 `TORUS_DELEGATE_BACKGROUND=0` (config `roster.delegateBackground`, default on) forces every delegation tool back to blocking even when called with `background: true`. The tool result carries a visible note that the run went blocking, ahead of the usual outcome text.
 
-### `acp`
+### ACP transport (`extensions/acp`)
 
-External ACP-speaking agents as delegatable children, and torus itself as an ACP agent for editors.
+A non-entry module: it is not in the `pi.extensions` manifest and registers nothing. It covers external ACP-speaking agents as delegatable children, and torus itself as an ACP agent for editors. roster imports the config readers and the `AcpChild` transport from it, and the serve half is the launcher subcommand `torus acp-agent`.
 
-No tools or commands of its own (the serve half is the launcher subcommand `torus acp-agent`).
-
-- **Env:** none directly (`TORUS_HOME` via the shared `torusHome()`)
-- **Interactions:** roster's `runDelegation()` dispatches to the `AcpChild` transport (`extensions/acp/index.ts`) when the name resolves in `acp.json`; registry/fleet views show ACP runs like any other delegation. The serve half consumes `RpcChild` (`rpc.ts`), `resolveEngineBin`/`childExtensionArgs` (`engine-child.ts`), and `repoRoot()` (`registry.ts`). Loaded in the main window only, not part of the child set
+- **Interactions:** roster's `runDelegation()` dispatches to the `AcpChild` transport (`extensions/acp/index.ts`) when the name resolves in `acp.json`; registry/fleet views show ACP runs like any other delegation. The serve half consumes `RpcChild` (`rpc.ts`), `resolveEngineBin`/`childExtensionArgs` (`engine-child.ts`), and `repoRoot()` (`registry.ts`). Rides with the main session (roster's import plus the launcher subcommand), not part of the child set
 
 #### Consume: external agents as children
 

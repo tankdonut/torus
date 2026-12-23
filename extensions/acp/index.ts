@@ -27,10 +27,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { childExtensionArgs, resolveEngineBin } from "../engine-child.ts";
 import { torusHome } from "../fsutil.ts";
-import { gateExtension, type PlatformSupport } from "../platform.ts";
+import type { PlatformSupport } from "../platform.ts";
 import { repoRoot } from "../registry.ts";
 import { RpcChild } from "../rpc.ts";
 
@@ -878,11 +877,4 @@ export async function runAcpAgentRole(): Promise<void> {
 	});
 	await Promise.race([Promise.all([...sessions.values()].map((s) => s.child.exited)), deadline]);
 	for (const state of sessions.values()) state.child.kill("SIGKILL");
-}
-
-export default function acpExtension(_pi: ExtensionAPI): void {
-	if (!gateExtension("acp", PLATFORM_SUPPORT)) return;
-	// No runtime registration: roster imports the config and transport helpers
-	// directly. Loading this module as an extension keeps the ACP consume
-	// surface versioned with the rest of the payload.
 }
