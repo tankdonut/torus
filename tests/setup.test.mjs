@@ -870,7 +870,10 @@ test("an init failure that is not a refusal reports tracker init failed, skips t
 	);
 	assert.equal(notifications[0].type, "warning");
 	assert.match(notifications[1].message, /^tracker init failed \(1\): /);
-	assert.ok(notifications[1].message.includes("gh label create "), "the failed argv is replayed");
+	assert.ok(
+		notifications[1].message.includes("\ngh label create "),
+		"the failed argv is replayed on its own line",
+	);
 	assert.equal(notifications[1].type, "error");
 	assert.equal(notifications[2].message, "AGENTS.md: reference skipped, no tracker pointer");
 	assert.equal(notifications[2].type, "warning");
@@ -1046,6 +1049,25 @@ test("a docs directory that cannot be created is reported like a write that cann
 		chmodSync(fx.repo, 0o755);
 	}
 	assert.ok(!existsSync(path.join(fx.repo, "docs")), "nothing was created");
+});
+
+test("a scope bar that cannot be written into a read-only docs directory surfaces its error", async () => {
+	const fx = fixture();
+	mkdirSync(path.join(fx.repo, "docs"));
+	chmodSync(path.join(fx.repo, "docs"), 0o555);
+	try {
+		await assert.rejects(
+			runFlow(fx, fx.repo, {
+				select: [DRAFT_SCOPE, DONE],
+				input: ["A paragraph."],
+				editor: ["# Scope\n\nA paragraph."],
+			}),
+			{ code: "EACCES" },
+		);
+	} finally {
+		chmodSync(path.join(fx.repo, "docs"), 0o755);
+	}
+	assert.deepEqual(readdirSync(path.join(fx.repo, "docs")), [], "nothing was written");
 });
 
 // ---- Hand the rest to the session ----
