@@ -591,6 +591,21 @@ test("init warns once on stderr and exits 0 in a read-only repository", {
 	}
 });
 
+test("init refuses to write the pointer through a symlinked docs/agents, and nothing lands through the link", () => {
+	const fresh = gitRepo();
+	const outside = path.join(tmpDir("torus-tracker-cli-link-"), "agents");
+	mkdirSync(outside);
+	mkdirSync(path.join(fresh, "docs"));
+	symlinkSync(outside, path.join(fresh, "docs", "agents"));
+	const out = run(["init"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), ["kind local", "labels ensured 0"]);
+	assert.equal(lines(out.stderr).length, 1, out.stderr);
+	assert.match(out.stderr, /^tracker: could not write docs\/agents\/tracker\.md: /);
+	assert.match(out.stderr, /symbolic link/);
+	assert.equal(readdirSync(outside).length, 0, "nothing written through the link");
+});
+
 test("local: publish-spec then publish-tickets write the spec and one file per wave task", () => {
 	const spec = run(["publish-spec", "--plan", FIXTURE], { cwd: repo });
 	assert.equal(spec.status, 0, spec.stderr);

@@ -58,7 +58,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
-import { hasCode } from "../fsutil.ts";
+import { hasCode, hasSymlinkInPath } from "../fsutil.ts";
 import type { ParsedPlan } from "../plangrammar.ts";
 import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
@@ -588,26 +588,31 @@ const POINTER_PATH = "docs/agents/tracker.md";
  * exists stays byte-identical, whoever wrote it: the pointer is a starting
  * point for the repository's own conventions. `init` says nothing about the
  * pointer on success, so its stdout stays the kind, the repo, and the count
- * the skills read. A write that fails, on a read-only checkout or under a
- * `docs` that is a file, warns once on stderr and `init` still exits 0:
- * the labels are in place, and nothing depends on the pointer.
+ * the skills read. A write that fails — a read-only checkout, a `docs` that
+ * is a file, or a symbolic link anywhere on the pointer's path, which would
+ * land the write outside the repository — warns once on stderr and `init`
+ * still exits 0: the labels are in place, and nothing depends on the pointer.
  */
 function writeTrackerPointer(repo: string, config: TrackerConfig, io: CliIo): void {
 	const file = path.join(repo, POINTER_PATH);
 	if (existsSync(file)) return;
-	const warn = (error: unknown) =>
-		io.stderr(`tracker: could not write ${POINTER_PATH}: ${describe(error)}\n`);
+	const warn = (message: string) =>
+		io.stderr(`tracker: could not write ${POINTER_PATH}: ${message}\n`);
+	if (hasSymlinkInPath(file)) {
+		warn(`${POINTER_PATH} is a symbolic link — refused`);
+		return;
+	}
 	try {
 		mkdirSync(path.dirname(file), { recursive: true });
 	} catch (error) {
-		warn(error);
+		warn(describe(error));
 		return;
 	}
 	try {
 		// "wx" creates only an absent file: one that a concurrent init wrote first stays as it is.
 		writeFileSync(file, trackerPointer(config), { flag: "wx" });
 	} catch (error) {
-		if (!hasCode(error, "EEXIST")) warn(error);
+		if (!hasCode(error, "EEXIST")) warn(describe(error));
 	}
 }
 

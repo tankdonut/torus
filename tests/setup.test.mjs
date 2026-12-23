@@ -890,6 +890,37 @@ test("Apply runs tracker init and appends the AGENTS.md reference behind one con
 	]);
 });
 
+test("a symlinked AGENTS.md refuses the reference append, reports it at the dialog, and writes nothing through the link", async () => {
+	const fx = fixture();
+	write(fx, "docs/agents/tracker.md");
+	const target = path.join(fx.base, "agents-elsewhere.md");
+	writeFileSync(target, "# widgets, elsewhere\n");
+	rmSync(path.join(fx.repo, "AGENTS.md"));
+	symlinkSync(target, path.join(fx.repo, "AGENTS.md"));
+	const before = snapshot(fx.base);
+	const linked = bareChecks(fx.repo);
+	linked[2] = { name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" };
+	const report = formatCheckReport("torus setup: widgets", linked);
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] });
+	assert.deepEqual(notifications, [
+		{ message: report, type: "info" },
+		{ message: "tracker init: kind github; repo acme/widgets; labels ensured 15", type: "info" },
+		{ message: "setup: AGENTS.md is a symbolic link — refused", type: "warning" },
+		{ message: report, type: "info" },
+	]);
+	assert.deepEqual(
+		dialogs.map(({ kind }) => kind),
+		["select", "select"],
+		"the flow returns to the dialog",
+	);
+	assert.equal(
+		readFileSync(target, "utf8"),
+		"# widgets, elsewhere\n",
+		"nothing was appended through the link",
+	);
+	assert.deepEqual(snapshot(fx.base), before);
+});
+
 test("a second Apply names tracker init alone, and AGENTS.md and the pointer stay byte-identical", async () => {
 	const fx = fixture();
 	const log = path.join(fx.base, "gh.log");
@@ -1117,11 +1148,81 @@ test("a docs path that is a regular file reports nothing written instead of thro
 	assert.equal(readFileSync(path.join(fx.repo, "docs"), "utf8"), "not a directory\n");
 });
 
+test("a symlinked docs/SCOPE.md target or a symlinked docs/ ancestor refuses the draft and writes nothing through the link", async () => {
+	const draft = "# Scope\n\nA paragraph.";
+	const runs = [
+		{
+			name: "the scope bar itself is a symlink",
+			checks: (fx) => {
+				// The check reads through the link, so the scope bar reads ok.
+				const expected = bareChecks(fx.repo);
+				expected[5] = { name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" };
+				return expected;
+			},
+			setup: (fx) => {
+				mkdirSync(path.join(fx.repo, "docs"));
+				const target = path.join(fx.base, "scope-elsewhere.md");
+				writeFileSync(target, "# elsewhere\n");
+				symlinkSync(target, path.join(fx.repo, "docs", "SCOPE.md"));
+				return () =>
+					assert.equal(
+						readFileSync(target, "utf8"),
+						"# elsewhere\n",
+						"nothing was written through the link",
+					);
+			},
+		},
+		{
+			name: "docs is a symlink to a directory",
+			checks: (fx) => bareChecks(fx.repo),
+			setup: (fx) => {
+				const dir = path.join(fx.base, "docs-elsewhere");
+				mkdirSync(dir);
+				symlinkSync(dir, path.join(fx.repo, "docs"));
+				return () =>
+					assert.equal(
+						readdirSync(dir).length,
+						0,
+						"nothing was created or written through the link",
+					);
+			},
+		},
+	];
+	for (const { name, checks, setup } of runs) {
+		const fx = fixture();
+		const through = setup(fx);
+		const before = snapshot(fx.base);
+		const { notifications, dialogs } = await runFlow(fx, fx.repo, {
+			select: [DRAFT_SCOPE, DONE],
+			input: ["A paragraph."],
+			editor: [draft],
+		});
+		assert.deepEqual(
+			notifications,
+			[
+				{
+					message: formatCheckReport("torus setup: widgets", checks(fx)),
+					type: "warning",
+				},
+				{ message: "setup: docs/SCOPE.md is a symbolic link — refused", type: "warning" },
+			],
+			name,
+		);
+		assert.deepEqual(
+			dialogs.map(({ kind }) => kind),
+			["select", "input", "editor", "select"],
+			`${name}: the flow returns to the dialog`,
+		);
+		through();
+		assert.deepEqual(snapshot(fx.base), before, `${name}: the snapshot is unchanged`);
+	}
+});
+
 // The two read-only shapes the scope draft can meet. Root ignores file modes, so
-// under uid 0 the writes would succeed and both rejections would be missing.
+// under uid 0 the writes would succeed and both refusals would be missing.
 const ROOT_IGNORES_MODES = (process.getuid?.() ?? 0) === 0 && "chmod 0o555 cannot block root";
 
-test("a scope draft that hits a read-only tree surfaces EACCES instead of reading like a dropped input", {
+test("a scope draft that hits a read-only tree reports the write failure at the dialog and writes nothing", {
 	skip: ROOT_IGNORES_MODES,
 }, async () => {
 	const draft = "# Scope\n\nA paragraph.";
@@ -1144,21 +1245,40 @@ test("a scope draft that hits a read-only tree surfaces EACCES instead of readin
 	for (const { name, setup, lock, unlock, untouched } of runs) {
 		const fx = fixture();
 		setup(fx);
+		const before = snapshot(fx.base);
 		lock(fx);
+		let notifications;
 		try {
-			await assert.rejects(
-				runFlow(fx, fx.repo, {
-					select: [DRAFT_SCOPE, DONE],
-					input: ["A paragraph."],
-					editor: [draft],
-				}),
-				{ code: "EACCES" },
-				name,
-			);
+			({ notifications } = await runFlow(fx, fx.repo, {
+				select: [DRAFT_SCOPE, DONE],
+				input: ["A paragraph."],
+				editor: [draft],
+			}));
 		} finally {
 			unlock(fx);
 		}
+		assert.deepEqual(
+			notifications,
+			[
+				{
+					message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
+					type: "warning",
+				},
+				{
+					message: "setup: docs/SCOPE.md could not be written: EACCES",
+					type: "warning",
+				},
+			],
+			name,
+		);
 		assert.ok(untouched(fx), `${name}: nothing was created or written`);
+		assert.deepEqual(snapshot(fx.base), before, `${name}: the snapshot is unchanged`);
+		const rerun = await runSetup(fx, fx.repo);
+		assert.equal(
+			rerun.notifications[0].message,
+			`${formatCheckReport("torus setup: widgets", bareChecks(fx.repo))}\n${RERUN}`,
+			`${name}: the report keeps the scope bar at warn`,
+		);
 	}
 });
 

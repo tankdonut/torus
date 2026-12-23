@@ -27,7 +27,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { loadAutomodeRules } from "../automode-policy/config.ts";
 import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
-import { hasCode, isInside } from "../fsutil.ts";
+import { hasCode, hasSymlinkInPath, isInside } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { emitTorusCustom } from "../registry.ts";
 import type { TrackerConfig } from "../tracker/config.ts";
@@ -483,11 +483,19 @@ async function runTrackerInit(ctx: ExtensionContext, root: string): Promise<void
 	}
 }
 
+/** The errno when Node set one, else the message, else the value itself. */
+function errorText(error: unknown): string {
+	if (error instanceof Error) return "code" in error ? String(error.code) : error.message;
+	return String(error);
+}
+
 /**
  * The AGENTS.md reference to the pointer, appended as `addTrackerReference`
  * spells it: existing content stays byte-identical and no blank line is
  * added. Without the pointer the reference would lead agents to a file
- * that is not there, so it is skipped.
+ * that is not there, so it is skipped. A symbolic link anywhere on the
+ * destination, a destination outside the work tree, and a failed read or
+ * append are refused at the dialog, and nothing is written.
  */
 function addReference(ctx: ExtensionContext, root: string, trackerOff: boolean): void {
 	if (pointerCheck(root, trackerOff).status !== "ok") {
@@ -495,8 +503,21 @@ function addReference(ctx: ExtensionContext, root: string, trackerOff: boolean):
 		return;
 	}
 	const file = path.join(root, "AGENTS.md");
-	const bytes = addTrackerReference(readFileSync(file, "utf8"));
-	if (bytes !== null) appendFileSync(file, bytes);
+	if (hasSymlinkInPath(file)) {
+		ctx.ui.notify("setup: AGENTS.md is a symbolic link — refused", "warning");
+		return;
+	}
+	if (!isInside(root, file)) {
+		ctx.ui.notify("setup: AGENTS.md could not be written: outside the work tree", "warning");
+		return;
+	}
+	try {
+		const bytes = addTrackerReference(readFileSync(file, "utf8"));
+		if (bytes !== null) appendFileSync(file, bytes);
+	} catch (error) {
+		ctx.ui.notify(`setup: AGENTS.md could not be written: ${errorText(error)}`, "warning");
+		return;
+	}
 	ctx.ui.notify("AGENTS.md: reference added", "info");
 }
 
@@ -504,7 +525,9 @@ function addReference(ctx: ExtensionContext, root: string, trackerOff: boolean):
  * `Draft docs/SCOPE.md`: one paragraph from the person, shown in the
  * editor as the draft it becomes, then the edited text is written once,
  * under the `wx` flag, so a file that is already there stays as it is.
- * True when the file was written.
+ * A symbolic link anywhere on the destination, a destination outside the
+ * work tree, and any write failure but an existing file are refused at
+ * the dialog with nothing written. True when the file was written.
  */
 async function draftScope(ctx: ExtensionContext, root: string, name: string): Promise<boolean> {
 	const paragraph = await ctx.ui.input(
@@ -523,11 +546,22 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 		return false;
 	}
 	const file = path.join(root, "docs", "SCOPE.md");
+	if (hasSymlinkInPath(file)) {
+		ctx.ui.notify("setup: docs/SCOPE.md is a symbolic link — refused", "warning");
+		return false;
+	}
+	if (!isInside(root, file)) {
+		ctx.ui.notify("setup: docs/SCOPE.md could not be written: outside the work tree", "warning");
+		return false;
+	}
 	try {
 		mkdirSync(path.dirname(file), { recursive: true });
 	} catch (error) {
 		// docs cannot become a directory (it is a regular file).
-		if (!hasCode(error, "EEXIST")) throw error;
+		if (!hasCode(error, "EEXIST")) {
+			ctx.ui.notify(`setup: docs/SCOPE.md could not be written: ${errorText(error)}`, "warning");
+			return false;
+		}
 		ctx.ui.notify("nothing written", "info");
 		return false;
 	}
@@ -535,9 +569,12 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 		writeFileSync(file, text, { flag: "wx" });
 	} catch (error) {
 		// Only the scope bar itself can already be there: the directory exists.
-		// Any other write error (a full disk, a read-only tree) is the person's
-		// to see, so it is not swallowed.
-		if (!hasCode(error, "EEXIST")) throw error;
+		// Any other write error (a full disk, a read-only tree) is reported at
+		// the dialog, and the flow returns to it.
+		if (!hasCode(error, "EEXIST")) {
+			ctx.ui.notify(`setup: docs/SCOPE.md could not be written: ${errorText(error)}`, "warning");
+			return false;
+		}
 		ctx.ui.notify("docs/SCOPE.md exists; left as it is", "info");
 		return false;
 	}
