@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -32,9 +32,8 @@ after(() => {
 	delete process.env["TORUS_STATE_DIR"];
 });
 
-const { displayPath, maskPath, maskText, projectKey, projectStateDir } = await import(
-	"../extensions/fsutil.ts"
-);
+const { displayPath, maskPath, maskText, projectKey, projectKeyFor, projectStateDir } =
+	await import("../extensions/fsutil.ts");
 
 // projectKeyFor() keys a linked worktree on its MAIN checkout, so the
 // fixture is a real git worktree under the root built from repo's key.
@@ -123,4 +122,98 @@ test("displayPath keeps the copy-pasteable $TORUS_* env forms", () => {
 		displayPath(path.join(worktree, "src", "index.ts")),
 		`$TORUS_HOME${path.sep}worktrees${path.sep}${projectKey(repo)}${path.sep}feat${path.sep}mask${path.sep}src${path.sep}index.ts`,
 	);
+});
+
+// edit renders its own shell: its success/error color is the background of
+// the Box the engine's edit renderers build in renderCall and refill in
+// renderResult through context.state. The row is therefore driven through the
+// engine's real ToolExecutionComponent, not the renderer slots alone.
+const { ToolExecutionComponent, createEditToolDefinition, initTheme } = await import(
+	"@earendil-works/pi-coding-agent"
+);
+const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
+initTheme("dark");
+
+const registered = new Map();
+const { registerPathmask } = await import("../extensions/pathmask/index.ts");
+registerPathmask({ registerTool: (tool) => registered.set(tool.name, tool) });
+
+// pathmask masks against process.cwd(), so the sample sits under that
+// project's worktree root, which renders as $TORUS_WORKTREE/….
+const rowDir = path.join(WT_ROOT, projectKeyFor(process.cwd()), "row");
+const rowSample = path.join(rowDir, "sample.txt");
+const maskedRowSample = `$TORUS_WORKTREE${path.sep}row${path.sep}sample.txt`;
+
+/** The first SGR background on a line; the edit Box paints one on every line. */
+const backgroundOf = (line) => line?.match(/^\x1b\[(48;(?:\d+;)*\d+)m/)?.[1];
+const isEditHeader = (line) => /^\s*edit\s/.test(stripTerminalSequences(line));
+const editHeaderLine = (lines) => lines.find(isEditHeader);
+/** A rendered line other than the header with visible text: the preview or result body. */
+const hasBody = (lines) =>
+	lines.some((line) => stripTerminalSequences(line).trim().length > 0 && !isEditHeader(line));
+
+/** Drive one edit call through the engine's row: streamed diff preview, then the result. */
+async function settleEditRow(definition, edits) {
+	mkdirSync(rowDir, { recursive: true });
+	writeFileSync(rowSample, "const a = 1;\nconst b = 2;\n");
+	const args = { path: rowSample, edits };
+	const component = new ToolExecutionComponent(
+		"edit",
+		"row",
+		args,
+		{},
+		definition,
+		{ requestRender() {} },
+		rowDir,
+	);
+	component.markExecutionStarted();
+	component.setArgsComplete();
+	for (let i = 0; i < 400 && !hasBody(component.render(200)); i++) {
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	const call = component.render(200);
+	let result;
+	try {
+		result = {
+			...(await definition.execute("row", args, undefined, undefined, { cwd: rowDir })),
+			isError: false,
+		};
+	} catch (error) {
+		result = { content: [{ type: "text", text: error.message }], isError: true };
+	}
+	component.updateResult(result);
+	return { call, settled: component.render(200) };
+}
+
+test("the pathmask edit row keeps the engine's success color", async () => {
+	const edits = [{ oldText: "const a = 1;", newText: "const a = 100;" }];
+	const engine = await settleEditRow(createEditToolDefinition(rowDir), edits);
+	const masked = await settleEditRow(registered.get("edit"), edits);
+	const success = backgroundOf(editHeaderLine(engine.settled));
+	assert.ok(success, "the engine's own edit row paints a success background");
+	assert.ok(hasBody(masked.call), "the streamed diff preview renders under pathmask");
+	assert.equal(backgroundOf(editHeaderLine(masked.call)), success);
+	assert.equal(backgroundOf(editHeaderLine(masked.settled)), success);
+	const header = stripTerminalSequences(editHeaderLine(masked.settled));
+	assert.ok(header.includes(`${maskedRowSample} (1 edit)`), header);
+	assert.ok(!header.includes(WT_ROOT), header);
+});
+
+test("the pathmask edit row keeps the engine's error color", async () => {
+	const edits = [{ oldText: "const missing = 0;", newText: "const c = 3;" }];
+	const engine = await settleEditRow(createEditToolDefinition(rowDir), edits);
+	const masked = await settleEditRow(registered.get("edit"), edits);
+	const error = backgroundOf(editHeaderLine(engine.settled));
+	assert.ok(error, "the engine's own edit row paints an error background");
+	const engineSuccess = await settleEditRow(createEditToolDefinition(rowDir), [
+		{ oldText: "const a = 1;", newText: "const a = 100;" },
+	]);
+	const success = backgroundOf(editHeaderLine(engineSuccess.settled));
+	assert.notEqual(error, success, "the error color is its own, not a stale success");
+	assert.equal(backgroundOf(editHeaderLine(masked.call)), error);
+	assert.equal(backgroundOf(editHeaderLine(masked.settled)), error);
+	// The result renderer rebuilds the header from the raw path on error.
+	const header = stripTerminalSequences(editHeaderLine(masked.settled));
+	assert.ok(header.includes(maskedRowSample), header);
+	assert.ok(!header.includes(WT_ROOT), header);
 });

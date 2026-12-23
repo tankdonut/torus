@@ -6,8 +6,11 @@
  * renderCall that renders maskPath()'d paths and maskText()'d commands
  * ($TORUS_STATE, worktree roots, and the OS home collapse); the engine
  * resolves omitted slots to the built-in renderers, so results keep pi's own
- * presentation (line counts, diffs, expandable output). Only the streaming
- * edit/write previews are renderCall-owned and give way to the short header.
+ * presentation (line counts, diffs, expandable output). The write streaming
+ * preview is renderCall-owned and gives way to the short header. edit renders
+ * its own shell, so both of its slots delegate to the built-in renderers and
+ * only rewrite the header of the Box they own (success/error background,
+ * streamed diff preview).
  * TORUS_PATHMASK=0 disables. Model-facing tool output is never touched.
  */
 
@@ -20,9 +23,11 @@ import {
 	createPowerShellToolDefinition,
 	createReadToolDefinition,
 	createWriteToolDefinition,
+	type EditToolInput,
 	type ExtensionAPI,
+	type Theme,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { Box, Text } from "@earendil-works/pi-tui";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { maskPath, maskText } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
@@ -32,9 +37,32 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 	note: "display-only tool-header path masking",
 };
 
+type EditDefinition = ReturnType<typeof createEditToolDefinition>;
+
+/** The edit definition with the renderers `createEditToolDefinition` spreads in. */
+type EditDefinitionWithRenderers = EditDefinition &
+	Required<Pick<EditDefinition, "renderCall" | "renderResult">>;
+
 /** Masked path text for a header, or "..." when the arg is absent. */
 function headerPath(raw: unknown, cwd: string): string {
 	return typeof raw === "string" && raw.length > 0 ? maskPath(raw, cwd) : "...";
+}
+
+function editHeader(args: EditToolInput, theme: Theme, cwd: string): string {
+	let text = `${theme.fg("toolTitle", theme.bold("edit"))} ${theme.fg("accent", headerPath(args.path, cwd))}`;
+	const ops = Array.isArray(args.edits) ? args.edits.length : 1;
+	if (ops > 0) text += theme.fg("dim", ` (${ops} edit${ops === 1 ? "" : "s"})`);
+	return text;
+}
+
+/**
+ * Rewrite the header line of the edit row's Box, the first child the built-in
+ * renderer adds. Everything else in that Box (its success/error background,
+ * the streamed diff preview) stays the engine's.
+ */
+function maskEditHeader(component: unknown, args: EditToolInput, theme: Theme, cwd: string): void {
+	const header = component instanceof Box ? component.children[0] : undefined;
+	if (header instanceof Text) header.setText(editHeader(args, theme, cwd));
 }
 
 /** The built-in shell renderCall also starts the row timer; keep that alive. */
@@ -63,13 +91,24 @@ export function registerPathmask(pi: ExtensionAPI): void {
 		},
 	});
 
+	// edit renders its own shell, so its success/error color is the background
+	// of the Box the built-in renderers build and share through context.state:
+	// a Text header here would leave the result renderer without that Box.
+	const edit = createEditToolDefinition(cwd) as EditDefinitionWithRenderers;
 	pi.registerTool({
-		...createEditToolDefinition(cwd),
-		renderCall(args, theme) {
-			let text = `${theme.fg("toolTitle", theme.bold("edit"))} ${theme.fg("accent", headerPath(args.path, cwd))}`;
-			const ops = Array.isArray(args.edits) ? args.edits.length : 1;
-			if (ops > 0) text += theme.fg("dim", ` (${ops} edit${ops === 1 ? "" : "s"})`);
-			return new Text(text, 0, 0);
+		...edit,
+		renderCall(args, theme, context) {
+			const component = edit.renderCall(args, theme, context);
+			context.state["pathmaskCallComponent"] = component;
+			maskEditHeader(component, args, theme, cwd);
+			return component;
+		},
+		renderResult(result, options, theme, context) {
+			const component = edit.renderResult(result, options, theme, context);
+			// The built-in result renderer rebuilds the header from the raw path
+			// when the row settles with an error, so the Box is masked again here.
+			maskEditHeader(context.state["pathmaskCallComponent"], context.args, theme, cwd);
+			return component;
 		},
 	});
 
