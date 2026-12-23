@@ -507,7 +507,7 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 	try {
 		mkdirSync(path.dirname(file), { recursive: true });
 	} catch {
-		// docs cannot hold the file (a regular file, a read-only checkout).
+		// docs cannot become a directory (it is a regular file).
 		ctx.ui.notify("nothing written", "info");
 		return false;
 	}
@@ -515,6 +515,8 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 		writeFileSync(file, text, { flag: "wx" });
 	} catch (error) {
 		// Only the scope bar itself can already be there: the directory exists.
+		// Any other write error (a full disk, a read-only tree) is the person's
+		// to see, so it is not swallowed.
 		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
 		ctx.ui.notify("docs/SCOPE.md exists; left as it is", "info");
 		return false;
