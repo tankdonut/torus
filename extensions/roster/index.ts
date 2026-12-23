@@ -6,7 +6,7 @@
  * the JSONL event stream on stdout.
  *
  * Three levers surface the roster:
- *   - torus_roster / torus_delegate / torus_results / torus_steer tools (model-driven)
+ *   - torus_roster / torus_delegate / torus_results / torus_steer / torus_stop tools (model-driven)
  *   - /roster, /leader, /explorer, /builder, /reviewer commands (user-driven;
  *     they inject a user message so results land in the conversation)
  *   - system-prompt roster section (prompts.ts) telling the model when to
@@ -25,6 +25,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionContext,
 	loadSkills,
+	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -77,7 +78,7 @@ import {
 	attachControl,
 	attachSessionId,
 	type DelegationRecord,
-	delegationStopRequested,
+	delegationStopRequest,
 	emitTorusCustom,
 	finishDelegation,
 	listDelegations,
@@ -88,12 +89,14 @@ import {
 	redactSecrets,
 	registryShutdown,
 	repoRoot,
+	type StopActor,
 	setCurrentSession,
 	setCustomSender,
 	setDelegationModel,
 	setSessionPersona,
 	startDelegation,
 	steerDelegation,
+	stopDelegation,
 	updateDelegation,
 } from "../registry.ts";
 import { RpcChild } from "../rpc.ts";
@@ -1437,9 +1440,9 @@ export async function runDelegation(
 		// JSON-mode fallback child via its abort listener (rpc children are
 		// stopped directly through their control).
 		const stopController = new AbortController();
-		// An operator stop can land between startDelegation and the first child's
-		// control attach; this placeholder keeps the abort reachable so an early
-		// stop is never lost to that race (the real control replaces it).
+		// A stop (fleet view or torus_stop) can land between startDelegation and the
+		// first child's control attach; this placeholder keeps the abort reachable
+		// so an early stop is never lost to that race (the real control replaces it).
 		attachControl(delegationId, { stop: () => stopController.abort(), steer: () => false });
 		for (let attemptIndex = 0; attemptIndex < attemptModels.length; attemptIndex += 1) {
 			const candidate = attemptModels[attemptIndex];
@@ -1489,9 +1492,9 @@ export async function runDelegation(
 			carried.cacheRead += attempt.usage.cacheRead;
 			carried.cacheWrite += attempt.usage.cacheWrite;
 			carried.cost += attempt.usage.cost;
-			// An operator stop from the fleet view ends the walk: retrying a
-			// cancelled run down-chain would respawn it on the next model.
-			if (delegationStopRequested(delegationId)) break;
+			// A requested stop ends the walk: retrying a cancelled run down-chain
+			// would respawn it on the next model.
+			if (delegationStopRequest(delegationId) !== undefined) break;
 			// A clean tail vouches for an attempt: engine-signaled model errors
 			// (the engine already auto-retried and gave up) and a trailing run of
 			// no-progress turns are both dead work. Settling alone proves nothing —
@@ -1545,7 +1548,8 @@ export async function runDelegation(
 		};
 		const noProgressTail = finalResult.usage.noProgressTail;
 		const lastError = finalResult.usage.lastError;
-		const stopped = delegationStopRequested(delegationId);
+		const stopRequest = delegationStopRequest(delegationId);
+		const stopped = stopRequest !== undefined;
 		// Engine-signaled model errors are the primary failure signal: an error
 		// event, a stopReason:"error" turn, or an exhausted auto-retry. The
 		// no-progress tail is the defensive net for dead connections the engine
@@ -1555,8 +1559,8 @@ export async function runDelegation(
 		const ok = !stopped && finalResult.exitCode === 0 && !lastError && noProgressTail === 0;
 		const walked = stopped
 			? finalResult.finalText
-				? `${finalResult.finalText}\n\n(interrupted — stopped from the fleet view; partial output above)`
-				: "(interrupted — stopped from the fleet view before any model output)"
+				? `${finalResult.finalText}\n\n(interrupted — ${stopNote(stopRequest)}; partial output above)`
+				: `(interrupted — ${stopNote(stopRequest)} before any model output)`
 			: finalResult.finalText ||
 				`(no text output; exit=${finalResult.exitCode})\n${finalResult.stderr.slice(0, 2000)}`;
 		// Durable fallback record, both outcomes: here so the registry text,
@@ -2110,14 +2114,17 @@ const resultsTool = defineTool({
 	},
 });
 
-type SteerTarget = { record: DelegationRecord } | { error: string };
+type LiveTarget = { record: DelegationRecord } | { error: string };
 
-/** Member records are excluded here: a second prompt stream would race the supervisor, so mail is their only route. */
-function findSteerTarget(
+type LiveAction = "steer" | "stop";
+
+/** Member records are excluded: a second prompt stream or kill would race the supervisor's cycle, so mail is their only route. */
+function findLiveTarget(
 	records: DelegationRecord[],
 	handle: string | undefined,
 	id: string | undefined,
-): SteerTarget {
+	action: LiveAction,
+): LiveTarget {
 	const wanted = handle?.trim().replace(/^@+/, "") || undefined;
 	if (wanted !== undefined && id !== undefined) {
 		return { error: "handle and id each name the run; pass one or the other" };
@@ -2138,28 +2145,62 @@ function findSteerTarget(
 		if (matches.length > 1) {
 			const list = matches.map((r) => r.id.slice(0, 8)).join(", ");
 			return {
-				error: `@${wanted} names ${matches.length} running delegations (${list}); steer one by id`,
+				error: `@${wanted} names ${matches.length} running delegations (${list}); ${action} one by id`,
 			};
 		}
 		return { record: match };
 	}
 	if (id === undefined) {
-		return { error: "name the run to steer: pass its handle or its delegation id" };
+		return { error: `name the run to ${action}: pass its handle or its delegation id` };
 	}
 	const record = findRecordById(records, id);
 	if (!record) return { error: `no delegation record with id ${id}` };
 	const label = record.handle ? `@${record.handle}` : record.id;
 	if (record.id.includes("/")) {
 		return {
-			error: `${label} is a team member; members take mail through team_msg, not a steer`,
+			error:
+				action === "stop"
+					? `${label} is a team member; stop a member from the fleet view (x) or the whole team with team_delete`
+					: `${label} is a team member; members take mail through team_msg, not a steer`,
 		};
 	}
 	if (record.status !== "running") {
+		const verb = action === "stop" ? "be stopped" : "take a steer";
 		return {
-			error: `${label} is not running (status: ${record.status}); only a running delegation takes a steer`,
+			error: `${label} is not running (status: ${record.status}); only a running delegation can ${verb}`,
 		};
 	}
 	return { record };
+}
+
+/** Call-time target: the handle when given, else the id. */
+function callTarget(args: { handle?: string; id?: string }, theme: Theme): string {
+	const handle = typeof args.handle === "string" ? args.handle.trim().replace(/^@+/, "") : "";
+	return theme.fg("accent", handle ? `@${handle}` : String(args.id ?? "?"));
+}
+
+/** Result-time target: the handle when the run had one, else its 8-character id preview. */
+function resultTarget(result: { details?: unknown }): {
+	delegationId: string | undefined;
+	label: string;
+} {
+	const details = (result.details ?? {}) as Record<string, unknown>;
+	const delegationId =
+		typeof details["delegationId"] === "string" ? details["delegationId"] : undefined;
+	const label =
+		typeof details["handle"] === "string"
+			? `@${details["handle"]}`
+			: delegationId
+				? `${delegationId.slice(0, 8)}…`
+				: "?";
+	return { delegationId, label };
+}
+
+/** The interrupted outcome's stop clause: the fleet view for an operator stop, the lead (with its reason) for torus_stop. */
+function stopNote(request: { by: StopActor; reason?: string }): string {
+	if (request.by !== "lead") return "stopped from the fleet view";
+	const reason = request.reason ? `: ${flattenPreview(redactSecrets(request.reason), 200)}` : "";
+	return `stopped by the lead${reason}`;
 }
 
 const steerTool = defineTool({
@@ -2191,15 +2232,12 @@ const steerTool = defineTool({
 		delivered: Type.Optional(Type.Boolean()),
 	}),
 	renderCall(args, theme) {
-		const handle = typeof args.handle === "string" ? args.handle.trim().replace(/^@+/, "") : "";
-		const target = handle
-			? theme.fg("accent", `@${handle} `)
-			: theme.fg("accent", `${String(args.id ?? "?")} `);
 		return clickable(
 			[
 				new Text(
 					theme.fg("toolTitle", theme.bold("steer ")) +
-						target +
+						callTarget(args, theme) +
+						" " +
 						theme.fg("dim", `"${flattenPreview(String(args.message ?? ""), 60)}"`),
 					0,
 					0,
@@ -2210,15 +2248,7 @@ const steerTool = defineTool({
 		);
 	},
 	renderResult(result, { isPartial }, theme, context) {
-		const details = (result.details ?? {}) as Record<string, unknown>;
-		const delegationId =
-			typeof details["delegationId"] === "string" ? details["delegationId"] : undefined;
-		const label =
-			typeof details["handle"] === "string"
-				? `@${details["handle"]}`
-				: delegationId
-					? `${delegationId.slice(0, 8)}…`
-					: "?";
+		const { delegationId, label } = resultTarget(result);
 		if (isPartial) {
 			return clickable(
 				[new Text(theme.fg("warning", `steer ${label}: sending`), 0, 0)],
@@ -2244,7 +2274,7 @@ const steerTool = defineTool({
 		);
 	},
 	async execute(_toolCallId, params) {
-		const found = findSteerTarget(listDelegations(), params.handle, params.id);
+		const found = findLiveTarget(listDelegations(), params.handle, params.id, "steer");
 		if ("error" in found) {
 			return { isError: true, content: [{ type: "text", text: found.error }], details: {} };
 		}
@@ -2281,11 +2311,127 @@ const steerTool = defineTool({
 	},
 });
 
+const stopTool = defineTool({
+	name: "torus_stop",
+	label: "Torus Stop",
+	description:
+		"Stop a running delegation by its handle or delegation id: the child is killed and the run settles as interrupted with its partial output kept (read it back with torus_results); a chain walk never retries a stopped run. Use it when steering cannot save the run: a loop, an obsolete task, a superseded run",
+	parameters: Type.Object({
+		handle: Type.Optional(
+			Type.String({
+				description:
+					"Handle of the running delegation, with or without the leading @; pass exactly one of handle or id",
+			}),
+		),
+		id: Type.Optional(
+			Type.String({
+				description:
+					"Delegation id from a dispatch echo, a torus_results list, or a wake marker (exact id or a unique prefix); pass exactly one of handle or id",
+			}),
+		),
+		reason: Type.Optional(
+			Type.String({
+				description:
+					"Why the run is being stopped; recorded in the run's log and its interrupted outcome",
+			}),
+		),
+	}),
+	outputSchema: Type.Object({
+		id: Type.Optional(Type.String()),
+		handle: Type.Optional(Type.String()),
+		stopped: Type.Optional(Type.Boolean()),
+	}),
+	renderCall(args, theme) {
+		const reason =
+			typeof args.reason === "string" && args.reason.trim()
+				? ` ${theme.fg("dim", `"${flattenPreview(args.reason, 60)}"`)}`
+				: "";
+		return clickable(
+			[
+				new Text(
+					theme.fg("toolTitle", theme.bold("stop ")) + callTarget(args, theme) + reason,
+					0,
+					0,
+				),
+			],
+			undefined,
+		);
+	},
+	renderResult(result, { isPartial }, theme, context) {
+		const { delegationId, label } = resultTarget(result);
+		if (isPartial) {
+			return clickable(
+				[new Text(theme.fg("warning", `stop ${label}: stopping`), 0, 0)],
+				delegationId,
+			);
+		}
+		const outcome =
+			context?.isError === true
+				? theme.fg("error", "not running")
+				: theme.fg("success", "stopping");
+		return clickable(
+			[
+				new Text(
+					theme.fg("toolTitle", theme.bold("stop ")) +
+						theme.fg("accent", label) +
+						theme.fg("dim", " · ") +
+						outcome,
+					0,
+					0,
+				),
+			],
+			delegationId,
+		);
+	},
+	async execute(_toolCallId, params) {
+		const found = findLiveTarget(listDelegations(), params.handle, params.id, "stop");
+		if ("error" in found) {
+			return { isError: true, content: [{ type: "text", text: found.error }], details: {} };
+		}
+		const { record } = found;
+		const label = record.handle ? `@${record.handle}` : record.agent;
+		const details: Record<string, unknown> = { delegationId: record.id, agent: record.agent };
+		if (record.handle) details["handle"] = record.handle;
+		const reason = params.reason?.trim() || undefined;
+		if (delegationStopRequest(record.id)) {
+			return {
+				isError: true,
+				content: [{ type: "text", text: `${label} is already stopping` }],
+				details,
+			};
+		}
+		if (!stopDelegation(record.id, "lead", reason)) {
+			return {
+				isError: true,
+				content: [
+					{ type: "text", text: `${label} is not running right now (settling); nothing to stop` },
+				],
+				details,
+			};
+		}
+		return {
+			content: [
+				{
+					type: "text",
+					text: `stopping ${label} · ${record.agent} run · turn ${record.turns}\nthe run settles as interrupted with its partial output kept; read it back with torus_results once it settles`,
+				},
+			],
+			details,
+			structuredContent: {
+				id: record.id,
+				...(record.handle ? { handle: record.handle } : {}),
+				stopped: true,
+			},
+		};
+	},
+});
+
 export function registerRoster(pi: ExtensionAPI): void {
 	pi.registerTool(rosterTool);
 	pi.registerTool(delegateTool);
 	pi.registerTool(resultsTool);
 	pi.registerTool(steerTool);
+	pi.registerTool(stopTool);
 
 	setCustomSender((message, options) => {
 		pi.sendMessage({ ...message, display: message.display ?? true }, options);

@@ -112,6 +112,11 @@ const TORUS_TOOL_DEFINITIONS: Record<string, ToolDefinitionLike> = {
 		(args) =>
 			`steer ${args["handle"] ? `@${String(args["handle"]).replace(/^@+/, "")}` : String(args["id"] ?? "?")} · ${sanitizeRender(flattenPreview(args["message"], 48))}`,
 	),
+	torus_stop: torusToolDefinition(
+		"torus_stop",
+		(args) =>
+			`stop ${args["handle"] ? `@${String(args["handle"]).replace(/^@+/, "")}` : String(args["id"] ?? "?")}${args["reason"] ? ` · ${sanitizeRender(flattenPreview(args["reason"], 48))}` : ""}`,
+	),
 	hashline_edit: torusToolDefinition("hashline_edit", (args) => {
 		const file =
 			String(args["path"] ?? "?")

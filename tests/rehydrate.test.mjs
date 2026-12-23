@@ -271,6 +271,35 @@ test("stopped run rehydrates with its stop flag from the log marker", () => {
 		assert.ok(rec, "stopped run missing after rehydrate");
 		assert.equal(rec.status, "failed");
 		assert.equal(rec.stopRequested, true, "stop marker not parsed into the record");
+		assert.equal(rec.stopRequestedBy, "operator", "a pre-actor marker reads as an operator stop");
+	} finally {
+		rmSync(file, { force: true });
+		registry.resetRegistryForTesting();
+	}
+});
+
+test("stopped run rehydrates with the lead as its stop actor from the log marker", () => {
+	registry.resetRegistryForTesting();
+	const name = `rehy-${STAMP}-sl`;
+	mkdirSync(PROJECT_LOGS, { recursive: true });
+	const file = path.join(PROJECT_LOGS, `${name}.log`);
+	writeFileSync(
+		file,
+		[
+			'<torus:start agent="build" model="zai/glm-5.3" ts="2026-09-30T00:00:00.000Z" parent="parent-5" />',
+			'<torus:stop-requested by="lead" ts="2026-09-30T00:00:05.000Z" />',
+			"[2026-09-30T00:00:05.000Z] stop requested by lead: wrong angle",
+			'<torus:failed ts="2026-09-30T00:00:06.000Z" />',
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	try {
+		registry.rehydrateFromLogs("parent-5");
+		const rec = registry.listDelegations().find((r) => r.id === name);
+		assert.ok(rec, "lead-stopped run missing after rehydrate");
+		assert.equal(rec.status, "failed");
+		assert.deepEqual(registry.delegationStopRequest(name), { by: "lead" });
 	} finally {
 		rmSync(file, { force: true });
 		registry.resetRegistryForTesting();

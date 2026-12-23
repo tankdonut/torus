@@ -40,6 +40,9 @@ import {
 
 export { CURRENT_SESSION, FLEET_OPENER } from "./shared-state.ts";
 
+/** Who requested a run's stop: the operator (fleet view) or the lead (torus_stop). */
+export type StopActor = "operator" | "lead";
+
 export interface DelegationRecord {
 	id: string;
 	agent: string;
@@ -73,8 +76,11 @@ export interface DelegationRecord {
 	 * transcript, one whose child still lives stays running truthfully.
 	 */
 	childPid?: number;
-	/** Set when the operator stops the run from the fleet view; the run settles failed but its outcome reports interrupted. */
+	/** Set when a stop is requested (fleet view, or the lead's torus_stop); the run settles failed but its outcome reports interrupted. */
 	stopRequested?: boolean;
+	stopRequestedBy?: StopActor;
+	/** Why the lead stopped the run, when it said so. */
+	stopReason?: string;
 	/** Child process exit code at settle; undefined while running or when never known. */
 	exitCode?: number;
 	/** Engine-signaled or crash error string when the run failed with a known cause. */
@@ -303,18 +309,43 @@ export function attachChildPid(id: string, pid: number): void {
 	writeRunBeacon(recordBeacon(record));
 }
 
-export function stopDelegation(id: string): boolean {
+/** Stop log entry for a delegation action log; the reason is redacted before flattening. */
+export function stopLogLine(
+	by: StopActor,
+	reason: string | undefined,
+	ts = new Date().toISOString(),
+): string {
+	const why = reason ? `: ${flattenPreview(redactSecrets(reason), 200)}` : "";
+	return `\n[${ts}] stop requested by ${by}${why}\n`;
+}
+
+export function stopDelegation(id: string, by: StopActor = "operator", reason?: string): boolean {
 	const record = registry.get(id);
 	if (record?.status !== "running") return false;
 	record.stopRequested = true;
-	appendFileSync(record.logFile, `\n<torus:stop-requested ts="${new Date().toISOString()}" />\n`);
+	record.stopRequestedBy = by;
+	if (reason) record.stopReason = reason;
+	const ts = new Date().toISOString();
+	appendFileSync(
+		record.logFile,
+		`\n<torus:stop-requested by="${by}" ts="${ts}" />${stopLogLine(by, reason, ts)}`,
+	);
 	controls.get(id)?.stop();
 	return true;
 }
 
-/** True once the operator stopped this run from the fleet view; the settling outcome reports interrupted instead of failed. */
+/** The recorded stop request once one landed; the settling outcome reports interrupted instead of failed. */
+export function delegationStopRequest(id: string): { by: StopActor; reason?: string } | undefined {
+	const record = registry.get(id);
+	if (record?.stopRequested !== true) return undefined;
+	return {
+		by: record.stopRequestedBy ?? "operator",
+		...(record.stopReason ? { reason: record.stopReason } : {}),
+	};
+}
+
 export function delegationStopRequested(id: string): boolean {
-	return registry.get(id)?.stopRequested === true;
+	return delegationStopRequest(id) !== undefined;
 }
 
 /** Steer log entry for a delegation action log; credential shapes redacted before flattening. */
@@ -405,6 +436,7 @@ export interface RunRecord {
 	text?: string;
 	textTruncated?: boolean;
 	stopRequested?: boolean;
+	stopRequestedBy?: StopActor;
 	/** Per-run verdict fold, mirroring the DelegationRecord slots. */
 	exitCode?: number;
 	error?: string;
@@ -452,7 +484,9 @@ function recordBeacon(record: DelegationRecord): RunRecord {
 		...(record.textTruncated || record.text.length > RECORD_TEXT_CAP
 			? { textTruncated: true }
 			: {}),
-		...(record.stopRequested ? { stopRequested: true } : {}),
+		...(record.stopRequested
+			? { stopRequested: true, stopRequestedBy: record.stopRequestedBy ?? "operator" }
+			: {}),
 		...(record.exitCode !== undefined ? { exitCode: record.exitCode } : {}),
 		...(record.error !== undefined ? { error: record.error } : {}),
 		...(record.noProgress !== undefined ? { noProgress: record.noProgress } : {}),
@@ -1255,7 +1289,12 @@ export function rehydrateFromLogs(currentSessionId?: string): void {
 			project: projectKeyFor(process.cwd()),
 			paneId: null,
 			...(childPid !== null ? { childPid } : {}),
-			...(raw.includes("<torus:stop-requested ") ? { stopRequested: true } : {}),
+			...(raw.includes("<torus:stop-requested ")
+				? {
+						stopRequested: true,
+						stopRequestedBy: raw.includes('<torus:stop-requested by="lead"') ? "lead" : "operator",
+					}
+				: {}),
 		});
 		notifyUsageChange(registry.get(id) as DelegationRecord);
 		count += 1;
@@ -1307,7 +1346,9 @@ function beaconToRecord(beacon: RunRecord): DelegationRecord {
 		project: beacon.project,
 		paneId: null,
 		...(beacon.childPid !== undefined ? { childPid: beacon.childPid } : {}),
-		...(beacon.stopRequested ? { stopRequested: true } : {}),
+		...(beacon.stopRequested
+			? { stopRequested: true, stopRequestedBy: beacon.stopRequestedBy ?? "operator" }
+			: {}),
 		...(beacon.exitCode !== undefined ? { exitCode: beacon.exitCode } : {}),
 		...(beacon.error !== undefined ? { error: beacon.error } : {}),
 		...(beacon.noProgress !== undefined ? { noProgress: beacon.noProgress } : {}),

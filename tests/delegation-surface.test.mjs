@@ -395,6 +395,52 @@ test("delegation stopped from the fleet view reports interrupted, never retries 
 	registry.setCustomSender(() => {});
 });
 
+test("delegation stopped by the lead names the actor and reason, never retries down-chain", async () => {
+	registry.resetRegistryForTesting();
+	const customs = [];
+	captureCustoms(customs);
+
+	await withEngine(HANG_ENGINE, async () => {
+		const run = roster.runDelegation(
+			"builder",
+			"hang probe",
+			undefined,
+			undefined,
+			"sess-stop-lead",
+			"stoppable-lead",
+			null,
+			false,
+		);
+		let record;
+		for (let i = 0; i < 500 && record === undefined; i++) {
+			record = registry.listDelegations().find((r) => r.status === "running" && r.turns >= 1);
+			if (record === undefined) await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		assert.ok(record, "delegation never reached a running first turn");
+		assert.equal(registry.stopDelegation(record.id, "lead", "wrong angle"), true);
+
+		const outcome = await run;
+		assert.equal(outcome.ok, false);
+		assert.equal(outcome.details.stopped, true, "outcome must carry the stop, not a bare failure");
+		assert.match(outcome.text, /interrupted — stopped by the lead: wrong angle/);
+		const log = readFileSync(record.logFile, "utf8");
+		assert.match(log, /<torus:stop-requested by="lead" /);
+		assert.match(log, /stop requested by lead: wrong angle/);
+		assert.ok(!log.includes("retrying down-chain"), "cancelled run respawned down-chain");
+	});
+
+	const results = customs.filter((m) => m.customType === "torus.delegation-result");
+	assert.equal(results.length, 1);
+	assert.deepEqual(results[0].content, [{ type: "text", text: "builder stopped" }]);
+	assert.equal(results[0].details.stopped, true);
+	assert.equal(results[0].details.ok, false);
+	assert.equal(
+		registry.listDelegations().find((r) => r.handle === "stoppable-lead")?.stopRequestedBy,
+		"lead",
+	);
+	registry.setCustomSender(() => {});
+});
+
 test("delegation ending in an engine-signaled model error fails red with the error text surfaced", async () => {
 	registry.resetRegistryForTesting();
 	const customs = [];

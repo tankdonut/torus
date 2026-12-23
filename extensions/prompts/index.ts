@@ -110,6 +110,8 @@ torus_delegate, torus_fanout, and torus_chain also accept background: true: the 
 
 A running delegation takes a mid-run course correction through torus_steer (by handle or delegation id): the message reaches the child before its next model call, and the run keeps going. Reserve it for a run that is heading the wrong way; a settled result comes back through torus_results like any other.
 
+torus_stop ends a run that steering cannot save (a loop, an obsolete task, a superseded run): the child is killed, the run settles as interrupted with its partial output kept, and a stopped run is never retried down the model chain.
+
 Concurrency caps: models limit provider-account concurrent sessions (torus_roster reports each model's cap; a primary model may allow only ~5 parallel runs while flash tiers allow far more). Keep parallel runs per model within its cap: spread wide fan-outs across models/tiers instead of stacking them on one. If runs fail with HTTP 429 / code 1302, a cap was hit, so re-dispatch with fewer parallel runs on that model.
 `;
 }
