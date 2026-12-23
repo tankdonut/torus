@@ -1033,41 +1033,49 @@ test("a docs path that is a regular file reports nothing written instead of thro
 	assert.equal(readFileSync(path.join(fx.repo, "docs"), "utf8"), "not a directory\n");
 });
 
-test("a docs directory that cannot be created is reported like a write that cannot happen, not like a dropped input", async () => {
-	const fx = fixture();
-	chmodSync(fx.repo, 0o555);
-	try {
-		await assert.rejects(
-			runFlow(fx, fx.repo, {
-				select: [DRAFT_SCOPE, DONE],
-				input: ["A paragraph."],
-				editor: ["# Scope\n\nA paragraph."],
-			}),
-			{ code: "EACCES" },
-		);
-	} finally {
-		chmodSync(fx.repo, 0o755);
-	}
-	assert.ok(!existsSync(path.join(fx.repo, "docs")), "nothing was created");
-});
+// The two read-only shapes the scope draft can meet. Root ignores file modes, so
+// under uid 0 the writes would succeed and both rejections would be missing.
+const ROOT_IGNORES_MODES = (process.getuid?.() ?? 0) === 0 && "chmod 0o555 cannot block root";
 
-test("a scope bar that cannot be written into a read-only docs directory surfaces its error", async () => {
-	const fx = fixture();
-	mkdirSync(path.join(fx.repo, "docs"));
-	chmodSync(path.join(fx.repo, "docs"), 0o555);
-	try {
-		await assert.rejects(
-			runFlow(fx, fx.repo, {
-				select: [DRAFT_SCOPE, DONE],
-				input: ["A paragraph."],
-				editor: ["# Scope\n\nA paragraph."],
-			}),
-			{ code: "EACCES" },
-		);
-	} finally {
-		chmodSync(path.join(fx.repo, "docs"), 0o755);
+test("a scope draft that hits a read-only tree surfaces EACCES instead of reading like a dropped input", {
+	skip: ROOT_IGNORES_MODES,
+}, async () => {
+	const draft = "# Scope\n\nA paragraph.";
+	const runs = [
+		{
+			name: "the docs directory cannot be created",
+			setup: () => {},
+			lock: (fx) => chmodSync(fx.repo, 0o555),
+			unlock: (fx) => chmodSync(fx.repo, 0o755),
+			untouched: (fx) => !existsSync(path.join(fx.repo, "docs")),
+		},
+		{
+			name: "the docs directory cannot be written into",
+			setup: (fx) => mkdirSync(path.join(fx.repo, "docs")),
+			lock: (fx) => chmodSync(path.join(fx.repo, "docs"), 0o555),
+			unlock: (fx) => chmodSync(path.join(fx.repo, "docs"), 0o755),
+			untouched: (fx) => readdirSync(path.join(fx.repo, "docs")).length === 0,
+		},
+	];
+	for (const { name, setup, lock, unlock, untouched } of runs) {
+		const fx = fixture();
+		setup(fx);
+		lock(fx);
+		try {
+			await assert.rejects(
+				runFlow(fx, fx.repo, {
+					select: [DRAFT_SCOPE, DONE],
+					input: ["A paragraph."],
+					editor: [draft],
+				}),
+				{ code: "EACCES" },
+				name,
+			);
+		} finally {
+			unlock(fx);
+		}
+		assert.ok(untouched(fx), `${name}: nothing was created or written`);
 	}
-	assert.deepEqual(readdirSync(path.join(fx.repo, "docs")), [], "nothing was written");
 });
 
 // ---- Hand the rest to the session ----
