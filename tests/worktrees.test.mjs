@@ -11,11 +11,11 @@ const {
 	performCreate,
 	performMerge,
 	performRemove,
-	gitEnv,
 	runGit,
 	worktreeRoot,
 	worktreePath,
 } = await import("../extensions/worktrees/index.ts");
+const { gitEnv } = await import("../extensions/git-env.ts");
 
 const WT_ROOT = mkdtempSync(path.join(tmpdir(), "torus-wt-root-"));
 const HOME_SANDBOX = mkdtempSync(path.join(tmpdir(), "torus-wt-home-"));

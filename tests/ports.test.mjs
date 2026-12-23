@@ -11,7 +11,8 @@ process.env.TORUS_STATE_DIR ??= tmpdir();
 
 const { formatDoctorReport } = await import("../extensions/doctor/index.ts");
 const { buildAstgrepArgs } = await import("../extensions/astgrep/index.ts");
-const { searchSessions, findSessionFile } = await import("../extensions/sessions/index.ts");
+const { searchSessions } = await import("../extensions/sessions/index.ts");
+const { findSessionFile } = await import("../extensions/session-files.ts");
 const { detectKeyword, DEFAULT_KEYWORDS, mergeKeywords } = await import(
 	"../extensions/prompts/index.ts"
 );

@@ -15,9 +15,10 @@ import { test } from "node:test";
 const home = mkdtempSync(path.join(tmpdir(), "torus-goal-state-"));
 process.env["TORUS_HOME"] = home;
 
-const goal = await import("../extensions/goal/index.ts");
+const goal = await import("../extensions/goal-state.ts");
+const goalEntry = await import("../extensions/goal/index.ts");
 const fsutil = await import("../extensions/fsutil.ts");
-const sessions = await import("../extensions/sessions/index.ts");
+const sessions = await import("../extensions/session-files.ts");
 
 const ORPHAN = "11111111-1111-7111-8111-111111111111";
 const LIVE = "22222222-2222-7222-8222-222222222222";
@@ -171,7 +172,7 @@ test("goal command dialect: cmdUsage usage line and the prefixed no-goal error",
 	const registry = await import("../extensions/registry.ts");
 	const ui = await import("../extensions/ui/index.ts");
 	const commands = new Map();
-	goal.registerGoal({
+	goalEntry.registerGoal({
 		registerCommand: (name, cmd) => commands.set(name, cmd),
 		registerTool: () => {},
 		on: () => {},

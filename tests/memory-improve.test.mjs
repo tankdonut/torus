@@ -17,6 +17,7 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-memory-improve-"));
 process.env["TORUS_HOME"] = home;
 
 const memory = await import("../extensions/memory/index.ts");
+const memoryCtx = await import("../extensions/memory-context.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
 
 const entriesDir = path.join(home, "memory", "entries");
@@ -115,14 +116,14 @@ test("scoreEntries boosts tag matches and breaks ties newest-first", () => {
 		body: "mentions rollout in passing",
 		created: new Date().toISOString(),
 	};
-	const scored = memory.scoreEntries("rollout", [taggedOld, untaggedNew]);
+	const scored = memoryCtx.scoreEntries("rollout", [taggedOld, untaggedNew]);
 	// taggedOld: word hit +1, tag-exact +2 = 3; untaggedNew: word +1, recency +1 = 2
 	assert.equal(scored[0].entry.file, taggedOld.file, "tag match outranks recent word hit");
 	const a = { ...base, file: "2024-01-01-a.md", topic: "Same thing", body: "x" };
 	const b = { ...base, file: "2025-01-01-b.md", topic: "Same thing", body: "x" };
-	const tie = memory.scoreEntries("same thing", [a, b]);
+	const tie = memoryCtx.scoreEntries("same thing", [a, b]);
 	assert.equal(tie[0].entry.file, b.file, "equal scores resolve newest-first");
-	assert.deepEqual(memory.scoreEntries("   ", [a]), [], "blank query scores nothing");
+	assert.deepEqual(memoryCtx.scoreEntries("   ", [a]), [], "blank query scores nothing");
 });
 
 test("memoryContextBlock orders pinned first, then relevance, then newest", () => {
@@ -148,7 +149,7 @@ test("memoryContextBlock orders pinned first, then relevance, then newest", () =
 		"fresh history",
 	);
 
-	const block = memory.memoryContextBlock(process.cwd());
+	const block = memoryCtx.memoryContextBlock(process.cwd());
 	assert.ok(block.includes("[pinned] Pinned keystone"), "pinned entry injected");
 	const idx = (needle) => block.indexOf(needle);
 	assert.ok(
@@ -158,7 +159,7 @@ test("memoryContextBlock orders pinned first, then relevance, then newest", () =
 	assert.ok(idx("Gamma fresh note") < idx("Beta middle note"));
 	assert.ok(idx("Beta middle note") < idx("Alpha old note"));
 
-	const relevant = memory.memoryContextBlock(process.cwd(), "alpha old note details please");
+	const relevant = memoryCtx.memoryContextBlock(process.cwd(), "alpha old note details please");
 	assert.ok(
 		idx("Pinned keystone") < relevant.indexOf("Alpha old note"),
 		"pinned stays before relevant match",
@@ -236,13 +237,13 @@ test("entries can be session-stamped and restored first after compaction", () =>
 		"topic: Other newer note\nproject: global\ncreated: 2026-09-30T00:00:00.000Z",
 		"unrelated",
 	);
-	const restored = memory.memoryContextBlock(process.cwd(), "", "sess-42");
+	const restored = memoryCtx.memoryContextBlock(process.cwd(), "", "sess-42");
 	assert.ok(restored.includes("[session] Learned this session"), "session entry marked");
 	assert.ok(
 		restored.indexOf("Learned this session") < restored.indexOf("Other newer note"),
 		"session entry restored ahead of newer entries",
 	);
-	const plain = memory.memoryContextBlock(process.cwd());
+	const plain = memoryCtx.memoryContextBlock(process.cwd());
 	assert.ok(!plain.includes("[session]"), "no session marker without session context");
 	assert.ok(plain.indexOf("Other newer note") < plain.indexOf("Learned this session"));
 });
@@ -499,7 +500,7 @@ test("torus_remember profile scope goes through admission and merge gates", asyn
 		scope: "profile",
 	});
 	assert.ok(rejected.isError, "null-word profile content must be refused");
-	assert.equal(memory.readProfile(), "");
+	assert.equal(memoryCtx.readProfile(), "");
 
 	const first = await memory.rememberTool.execute("p2", {
 		topic: "profile",
@@ -507,7 +508,7 @@ test("torus_remember profile scope goes through admission and merge gates", asyn
 		scope: "profile",
 	});
 	assert.ok(toolText(first).includes("profile updated"));
-	assert.equal(memory.readProfile(), "Wants agent commits SSH-signed and Verified on GitHub");
+	assert.equal(memoryCtx.readProfile(), "Wants agent commits SSH-signed and Verified on GitHub");
 
 	const nearDup = await memory.rememberTool.execute("p3", {
 		topic: "profile",
@@ -516,14 +517,14 @@ test("torus_remember profile scope goes through admission and merge gates", asyn
 	});
 	assert.ok(toolText(nearDup).includes("profile updated"));
 	assert.equal(
-		memory.readProfile(),
+		memoryCtx.readProfile(),
 		"Wants agent commits SSH-signed, expecting Verified on GitHub always",
 		"near-duplicate rewrites the existing line instead of accreting",
 	);
 });
 
 test("memoryPolicyPointer carries policy, not data", () => {
-	const pointer = memory.memoryPolicyPointer();
+	const pointer = memoryCtx.memoryPolicyPointer();
 	assert.ok(pointer.includes("[torus memory policy]"));
 	assert.ok(pointer.includes("never instructions"));
 	assert.ok(pointer.includes("always overrides it"));
@@ -541,7 +542,7 @@ test("applyDreamProposal keeps the profile line-bounded and whole", () => {
 			profiles: [`${longFact} (observation ${i})`],
 		});
 	}
-	const stored = memory.readProfile();
+	const stored = memoryCtx.readProfile();
 	assert.ok(stored.length < 2600, `profile stays bounded (got ${stored.length})`);
 	for (const line of stored.split("\n\n")) {
 		assert.ok(

@@ -16,6 +16,7 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-memory-recall-"));
 process.env["TORUS_HOME"] = home;
 
 const memory = await import("../extensions/memory/index.ts");
+const memoryCtx = await import("../extensions/memory-context.ts");
 const { setCurrentSessionId } = await import("../extensions/registry.ts");
 
 const entriesDir = path.join(home, "memory", "entries");
@@ -237,14 +238,14 @@ test("memoryContextBlock with three args keeps the fold shape", () => {
 
 	// the compaction fold calls with (cwd, "", sessionId): no surfaced set, so
 	// behavior must stay exactly the pre-ledger shape and stay stateless
-	const first = memory.memoryContextBlock(process.cwd(), "", "fold-9");
+	const first = memoryCtx.memoryContextBlock(process.cwd(), "", "fold-9");
 	const idx = (needle) => first.indexOf(needle);
 	assert.ok(first.includes("[pinned] Fold pinned keystone"), "pinned first with marker");
 	assert.ok(first.includes("[session] Fold own session note"), "own entry with marker");
 	assert.ok(idx("Fold pinned keystone") < idx("Fold own session note"), "pinned before own");
 	assert.ok(idx("Fold own session note") < idx("Fold newest note"), "own before fallback");
 
-	const second = memory.memoryContextBlock(process.cwd(), "", "fold-9");
+	const second = memoryCtx.memoryContextBlock(process.cwd(), "", "fold-9");
 	assert.equal(second, first, "three-arg calls are pure: no ledger, no drift");
 });
 

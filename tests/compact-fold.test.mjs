@@ -8,7 +8,7 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-compact-fold-"));
 process.env["TORUS_HOME"] = home;
 
 const compact = await import("../extensions/compact/index.ts");
-const goal = await import("../extensions/goal/index.ts");
+const goal = await import("../extensions/goal-state.ts");
 const todo = await import("../extensions/todo/index.ts");
 
 const SID = "33333333-3333-7333-8333-333333333333";

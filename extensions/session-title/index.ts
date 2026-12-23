@@ -21,11 +21,11 @@ import type {
 	SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
 import { knobString } from "../config/knobs.ts";
-import { goalTitleLine } from "../goal/index.ts";
+import { goalTitleLine } from "../goal-state.ts";
 import { isModelMemoFailed, markModelFailed, resolveModels } from "../models/index.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
-import { todoTitleLines } from "../todo/index.ts";
-import { workTitleLine } from "../work/index.ts";
+import { todoTitleLines } from "../todo-state.ts";
+import { workTitleLine } from "../work-state.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

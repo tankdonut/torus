@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-const sessions = await import("../extensions/sessions/index.ts");
+const sessions = await import("../extensions/session-files.ts");
+const sessionsEntry = await import("../extensions/sessions/index.ts");
 
 const SESSION_ID = "01234567-abcd-7def-8000-000000000000";
 
@@ -60,7 +61,7 @@ test("searchSessions: oversized transcripts are skipped and counted, others stil
 		);
 
 		const stats = { skippedOversized: 0 };
-		const hits = sessions.searchSessions("mailbox cursors", root, 10, stats);
+		const hits = sessionsEntry.searchSessions("mailbox cursors", root, 10, stats);
 		assert.equal(stats.skippedOversized, 1);
 		assert.equal(hits.length, 2);
 		assert.ok(
@@ -85,7 +86,7 @@ test("searchSessions: case-insensitive parity with the old toLowerCase scan", ()
 			"utf8",
 		);
 
-		const hits = sessions.searchSessions("hello", root, 5);
+		const hits = sessionsEntry.searchSessions("hello", root, 5);
 		assert.equal(hits.length, 1);
 		// Expected snippet computed exactly as the legacy toLowerCase path did.
 		const lower = line.toLowerCase();
@@ -93,8 +94,8 @@ test("searchSessions: case-insensitive parity with the old toLowerCase scan", ()
 		assert.equal(hits[0].snippet, expected);
 		assert.match(hits[0].snippet, /HeLLo cursors/);
 
-		assert.equal(sessions.searchSessions("HeLLo", root, 5).length, 1);
-		assert.equal(sessions.searchSessions("HELLO CURSORS TODAY", root, 5).length, 1);
+		assert.equal(sessionsEntry.searchSessions("HeLLo", root, 5).length, 1);
+		assert.equal(sessionsEntry.searchSessions("HELLO CURSORS TODAY", root, 5).length, 1);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

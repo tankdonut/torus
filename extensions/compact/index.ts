@@ -23,12 +23,12 @@ import {
 	type SessionBeforeCompactEvent,
 	serializeConversation,
 } from "@earendil-works/pi-coding-agent";
-import { goalContextBlock } from "../goal/index.ts";
-import { memoryContextBlock } from "../memory/index.ts";
+import { goalContextBlock } from "../goal-state.ts";
+import { memoryContextBlock } from "../memory-context.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { currentSessionId, setCurrentSessionId } from "../registry.ts";
-import { todoContextBlock } from "../todo/index.ts";
-import { workContextBlock } from "../work/index.ts";
+import { todoContextBlock } from "../todo-state.ts";
+import { workContextBlock } from "../work-state.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

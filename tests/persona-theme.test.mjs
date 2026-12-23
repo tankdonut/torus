@@ -20,7 +20,7 @@ const { applyPersonaTheme } = await import("../extensions/persona-theme.ts");
 const { personaFg } = await import("../extensions/ui/index.ts");
 const prompts = await import("../extensions/prompts/index.ts");
 const { projectStateDir } = await import("../extensions/fsutil.ts");
-const { sessionFileExists } = await import("../extensions/sessions/index.ts");
+const { sessionFileExists } = await import("../extensions/session-files.ts");
 
 const realTheme = new Theme(
 	{ muted: "#888888", text: "#ffffff", thinkingXhigh: "#aaaaaa" },

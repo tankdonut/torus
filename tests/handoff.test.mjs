@@ -16,8 +16,8 @@ const {
 	rebindWorkToSession,
 	kickoffText,
 } = await import("../extensions/handoff/index.ts");
-const goal = await import("../extensions/goal/index.ts");
-const work = await import("../extensions/work/index.ts");
+const goal = await import("../extensions/goal-state.ts");
+const work = await import("../extensions/work-state.ts");
 
 const A = "aaaaaaaa-1111-7111-8111-111111111111";
 const B = "bbbbbbbb-2222-7222-8222-222222222222";

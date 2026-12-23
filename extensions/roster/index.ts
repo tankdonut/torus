@@ -100,7 +100,7 @@ import {
 	updateDelegation,
 } from "../registry.ts";
 import { RpcChild } from "../rpc.ts";
-import { findSessionFile } from "../sessions/index.ts";
+import { findSessionFile } from "../session-files.ts";
 import {
 	deliverWake,
 	drainWakeSpool,

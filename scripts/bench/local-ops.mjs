@@ -223,7 +223,7 @@ async function main() {
 	{
 		const home = fixtureDir("work-idle-home");
 		process.env.TORUS_HOME = home;
-		const work = await import("../../extensions/work/index.ts");
+		const work = await import("../../extensions/work-state.ts");
 		const medianMs = bench(() => work.workContextBlock("nonexistent-session-id"), 200);
 		if (!Number.isFinite(medianMs)) fail("work-context-idle: non-finite median");
 		rows.push({
@@ -265,7 +265,7 @@ async function main() {
 			);
 		}
 		const memory = await import(
-			`${pathToFileURL(path.join(ROOT, "extensions/memory/index.ts")).href}?store=${count}`
+			`${pathToFileURL(path.join(ROOT, "extensions/memory-context.ts")).href}?store=${count}`
 		);
 		if (typeof memory.memoryContextBlock !== "function") {
 			fail(`memory-list-${count}: memoryContextBlock not exported`);

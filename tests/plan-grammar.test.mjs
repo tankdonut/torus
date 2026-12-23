@@ -15,7 +15,7 @@ delete process.env["TORUS_SCRATCH_DIR"];
 process.env["TORUS_HOME"] = HOME;
 
 const { parsePlan, lintPlan, taskBlockers } = await import("../extensions/plangrammar.ts");
-const { parsePlanTasks } = await import("../extensions/work/index.ts");
+const { parsePlanTasks } = await import("../extensions/work-state.ts");
 
 after(() => rmSync(HOME, { recursive: true, force: true }));
 

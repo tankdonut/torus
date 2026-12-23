@@ -19,7 +19,8 @@ process.env.PI_CODING_AGENT_DIR = AGENT_DIR;
 
 const fsutil = await import("../extensions/fsutil.ts");
 const transcript = await import("../extensions/transcript.ts");
-const sessions = await import("../extensions/sessions/index.ts");
+const sessions = await import("../extensions/session-files.ts");
+const sessionsEntry = await import("../extensions/sessions/index.ts");
 
 const CHILD_ID = "aaaaaaa1-0000-4000-8000-000000000001";
 const PARENT_ID = "aaaaaaa2-0000-4000-8000-000000000002";
@@ -93,31 +94,35 @@ test("sessionFileExists without an explicit root sees the child root", () => {
 
 test("searchSessions scans flat root-level transcripts when asked", () => {
 	const stats = { skippedOversized: 0 };
-	const hits = sessions.searchSessions("mailbox cursors", childRoot, 8, stats, { rootFiles: true });
+	const hits = sessionsEntry.searchSessions("mailbox cursors", childRoot, 8, stats, {
+		rootFiles: true,
+	});
 	assert.equal(hits.length, 1);
 	assert.equal(hits[0].file, childFile);
 	assert.equal(hits[0].sessionId, CHILD_ID);
 	assert.equal(hits[0].project, "child-sessions");
 	// Without the flag the flat file stays invisible — pi's default layout has
 	// no root-level transcripts.
-	assert.equal(sessions.searchSessions("mailbox cursors", childRoot, 8).length, 0);
+	assert.equal(sessionsEntry.searchSessions("mailbox cursors", childRoot, 8).length, 0);
 });
 
 test("sessionSearchRoots maps each scope to its roots in scan order", () => {
 	const piRoot = path.join(AGENT_DIR, "sessions");
-	assert.deepEqual(sessions.sessionSearchRoots("all"), [
+	assert.deepEqual(sessionsEntry.sessionSearchRoots("all"), [
 		{ root: piRoot, rootFiles: false },
 		{ root: childRoot, rootFiles: true },
 	]);
-	assert.deepEqual(sessions.sessionSearchRoots("torus"), [{ root: childRoot, rootFiles: true }]);
-	assert.deepEqual(sessions.sessionSearchRoots("interactive"), [
+	assert.deepEqual(sessionsEntry.sessionSearchRoots("torus"), [
+		{ root: childRoot, rootFiles: true },
+	]);
+	assert.deepEqual(sessionsEntry.sessionSearchRoots("interactive"), [
 		{ root: piRoot, rootFiles: false },
 	]);
 });
 
 test("torus_sessions scope steers which roots a search covers", async () => {
 	// torus: the child transcript hits, the interactive one stays invisible.
-	const scoped = await sessions.sessionsTool.execute("t-scope-1", {
+	const scoped = await sessionsEntry.sessionsTool.execute("t-scope-1", {
 		query: "mailbox cursors",
 		scope: "torus",
 		limit: 8,
@@ -125,14 +130,14 @@ test("torus_sessions scope steers which roots a search covers", async () => {
 	assert.match(scoped.content[0].text, new RegExp(CHILD_ID));
 	assert.doesNotMatch(scoped.content[0].text, /no sessions match/);
 
-	const scopedMiss = await sessions.sessionsTool.execute("t-scope-2", {
+	const scopedMiss = await sessionsEntry.sessionsTool.execute("t-scope-2", {
 		query: "interactive lens review",
 		scope: "torus",
 		limit: 8,
 	});
 	assert.match(scopedMiss.content[0].text, /no sessions match/);
 
-	const interactive = await sessions.sessionsTool.execute("t-scope-3", {
+	const interactive = await sessionsEntry.sessionsTool.execute("t-scope-3", {
 		query: "interactive lens review",
 		scope: "interactive",
 		limit: 8,
@@ -140,7 +145,7 @@ test("torus_sessions scope steers which roots a search covers", async () => {
 	assert.match(interactive.content[0].text, new RegExp(PARENT_ID));
 
 	// default (no scope): default root first, falling through to the child root.
-	const byDefault = await sessions.sessionsTool.execute("t-scope-4", {
+	const byDefault = await sessionsEntry.sessionsTool.execute("t-scope-4", {
 		query: "mailbox cursors",
 		limit: 8,
 	});

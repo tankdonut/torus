@@ -8,7 +8,7 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-reflect-state-"));
 process.env["TORUS_HOME"] = home;
 
 const rs = await import("../extensions/reflect-state.ts");
-const { sessionFileExists } = await import("../extensions/sessions/index.ts");
+const { sessionFileExists } = await import("../extensions/session-files.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
 
 const DAY = 24 * 60 * 60 * 1000;

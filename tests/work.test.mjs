@@ -19,22 +19,24 @@ process.env["TORUS_HOME"] = HOME;
 const {
 	parsePlanTasks,
 	frontierTasks,
-	completionBlocker,
-	approvalBlocker,
-	planLintBlocker,
-	registerWork,
-	resolvePlan,
 	readWorkState,
 	writeWorkState,
-	appendLedgerEntry,
 	readLedger,
-	ledgerAppendError,
-	resolveLedgerSlug,
 	listWorkStates,
 	activeWorkFor,
 	workContextBlock,
 	workTitleLine,
 	_workStats,
+} = await import("../extensions/work-state.ts");
+const {
+	completionBlocker,
+	approvalBlocker,
+	planLintBlocker,
+	registerWork,
+	resolvePlan,
+	appendLedgerEntry,
+	ledgerAppendError,
+	resolveLedgerSlug,
 } = await import("../extensions/work/index.ts");
 const { setCurrentSessionId } = await import("../extensions/registry.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");

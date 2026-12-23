@@ -42,6 +42,7 @@ import {
 import { Type } from "typebox";
 import { runChild } from "../child-run.ts";
 import { projectKey, torusHome } from "../fsutil.ts";
+import { gitEnv } from "../git-env.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { setTorusChip } from "../statusline-chip.ts";
 
@@ -149,19 +150,6 @@ async function isClean(repoDir: string): Promise<boolean> {
 
 async function currentBranch(repoDir: string): Promise<string> {
 	return (await runGit(repoDir, ["branch", "--show-current"])).stdout;
-}
-
-/**
- * Spawn env for git: ambient GIT_* variables must not leak into worktree
- * operations — e.g. GIT_INDEX_FILE is set when running under a git hook
- * (husky pre-commit) and would redirect index ops to the parent repo.
- */
-export function gitEnv(): NodeJS.ProcessEnv {
-	const env = { ...process.env };
-	for (const key of Object.keys(env)) {
-		if (key.startsWith("GIT_")) delete env[key];
-	}
-	return env;
 }
 
 async function conflictsIn(repoDir: string): Promise<string[]> {

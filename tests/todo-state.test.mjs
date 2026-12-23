@@ -8,7 +8,8 @@ const home = mkdtempSync(path.join(tmpdir(), "torus-todo-state-"));
 process.env["TORUS_HOME"] = home;
 
 const todo = await import("../extensions/todo/index.ts");
-const { sessionFileExists } = await import("../extensions/sessions/index.ts");
+const todoState = await import("../extensions/todo-state.ts");
+const { sessionFileExists } = await import("../extensions/session-files.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
 
 function todoDir() {
@@ -130,7 +131,7 @@ test("completed items omitted from a write are retained; pending omitted are rem
 		]);
 		const state = todo.writeTodos("sess-retain", [{ content: "ship it", status: "completed" }]);
 		assert.deepEqual(state.todos, [{ id: "t1", content: "ship it", status: "completed" }]);
-		assert.equal(todo.readTodoState("sess-retain").stats.tracked, 2);
+		assert.equal(todoState.readTodoState("sess-retain").stats.tracked, 2);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -152,7 +153,7 @@ test("status dropped removes an item explicitly and the tracked count never shri
 			{ id: "t2", content: "live thing", status: "in_progress" },
 			{ id: "t3", content: "later thing", status: "pending" },
 		]);
-		const after = todo.readTodoState("sess-drop");
+		const after = todoState.readTodoState("sess-drop");
 		assert.equal(after.stats.tracked, 3);
 		assert.deepEqual(after.stats.completedIds, ["t1"]);
 	} finally {
@@ -167,7 +168,7 @@ test("a paraphrased rewrite updates the original item instead of duplicating", (
 			{ content: "fix tests", status: "completed" },
 		]);
 		assert.deepEqual(state.todos, [{ id: "t1", content: "fix tests", status: "completed" }]);
-		assert.equal(todo.readTodoState("sess-paraphrase").stats.tracked, 1);
+		assert.equal(todoState.readTodoState("sess-paraphrase").stats.tracked, 1);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -196,7 +197,7 @@ test("empty write clears the list but keeps the monotone counters", () => {
 		]);
 		const state = todo.writeTodos("sess-clear", []);
 		assert.deepEqual(state.todos, []);
-		const after = todo.readTodoState("sess-clear");
+		const after = todoState.readTodoState("sess-clear");
 		assert.equal(after.stats.tracked, 3);
 		assert.deepEqual(after.stats.completedIds, ["t1", "t2"]);
 	} finally {
@@ -228,7 +229,7 @@ test("a fully-completed list closes: the next write starts a fresh list", () => 
 		]);
 		const state = todo.writeTodos("sess-close", [{ content: "new work", status: "in_progress" }]);
 		assert.deepEqual(state.todos, [{ id: "t3", content: "new work", status: "in_progress" }]);
-		const after = todo.readTodoState("sess-close");
+		const after = todoState.readTodoState("sess-close");
 		assert.equal(after.stats.tracked, 3);
 		assert.deepEqual(after.stats.completedIds, ["t1", "t2"]);
 	} finally {
@@ -339,12 +340,12 @@ test("title lines: data-only items with their status spelled out, empty when unt
 		{ content: "first task", status: "completed", priority: "high" },
 		{ content: "second task", status: "in_progress", priority: "medium" },
 	]);
-	assert.deepEqual(todo.todoTitleLines("sess-title"), [
+	assert.deepEqual(todoState.todoTitleLines("sess-title"), [
 		"- completed t1 first task",
 		"- in_progress t2 second task",
 	]);
-	assert.deepEqual(todo.todoTitleLines(null), []);
-	assert.deepEqual(todo.todoTitleLines("no-such-session"), []);
+	assert.deepEqual(todoState.todoTitleLines(null), []);
+	assert.deepEqual(todoState.todoTitleLines("no-such-session"), []);
 });
 
 test("context block spells out open statuses and collapses completed items to their ids", () => {
@@ -353,7 +354,7 @@ test("context block spells out open statuses and collapses completed items to th
 			{ content: "shipped feature", status: "completed" },
 			{ content: "polish docs", status: "in_progress" },
 		]);
-		const block = todo.todoContextBlock("sess-block");
+		const block = todoState.todoContextBlock("sess-block");
 		assert.ok(block.startsWith("[torus todos — snapshot of the session's task list"));
 		assert.ok(block.includes("re-sent every turn: a status report, not a"));
 		assert.ok(block.includes("send only the pending and"));
@@ -372,7 +373,7 @@ test("context block collapses to one closed line when every item is completed", 
 			{ content: "first done", status: "completed" },
 			{ content: "second done", status: "completed" },
 		]);
-		const block = todo.todoContextBlock("sess-block-closed");
+		const block = todoState.todoContextBlock("sess-block-closed");
 		assert.ok(block.startsWith("[torus todos"));
 		assert.ok(block.includes("every item completed (2 of 2)"));
 		assert.equal(/[●◐○]/.test(block), false, "no unlabeled status glyph reaches the model");
@@ -389,7 +390,7 @@ test("todoLines sorts completed ids numerically, so t10 follows t9", () => {
 		content: `item ${n}`,
 		status: "completed",
 	}));
-	assert.deepEqual(todo.todoLines(items), ["completed: t1, t2, t9, t10"]);
+	assert.deepEqual(todoState.todoLines(items), ["completed: t1, t2, t9, t10"]);
 });
 
 test("an identical rewrite reports no change; a real change echoes the list lines", async () => {
