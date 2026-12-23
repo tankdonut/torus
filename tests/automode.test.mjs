@@ -1077,7 +1077,7 @@ test("softDeny tier: psql migrations ride the guidance to the judge; scripted re
 
 const projectDir = mkdtempSync(path.join(tmpdir(), "torus-automode-wizard-"));
 const gitConfigPath = path.join(projectDir, ".git", "config");
-const { appendAuditRow } = await import("../extensions/automode/config.ts");
+const { appendAuditRow } = await import("../extensions/automode-policy/config.ts");
 
 function seedGitConfig(...urls) {
 	mkdirSync(path.dirname(gitConfigPath), { recursive: true });

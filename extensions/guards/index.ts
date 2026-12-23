@@ -31,7 +31,7 @@ import {
 	type ToolResultEvent,
 	type WriteToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
-import { isBypassActive } from "../automode/config.ts";
+import { isBypassActive } from "../automode-policy/config.ts";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
 import { projectStateDir, readFileCached, torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";

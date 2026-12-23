@@ -18,7 +18,7 @@ const {
 	classifyWithChat,
 	decide,
 	DecisionCache,
-} = await import("../extensions/automode/classify.ts");
+} = await import("../extensions/automode-policy/classify.ts");
 
 const classifierModel = (id = "perm-1", provider = "typesafe") => ({
 	type: "classifier",

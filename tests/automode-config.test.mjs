@@ -18,7 +18,7 @@ const {
 	appendAuditRow,
 	auditPath,
 	AUDIT_LOG_NAME,
-} = await import("../extensions/automode/config.ts");
+} = await import("../extensions/automode-policy/config.ts");
 const { torusHome } = await import("../extensions/fsutil.ts");
 
 // Live-env defaults below must resolve against the fake home even when the

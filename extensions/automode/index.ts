@@ -32,6 +32,32 @@ import {
 	isToolCallEventType,
 	type ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
+import { DecisionCache, decide, pickChatModel, pickModel } from "../automode-policy/classify.ts";
+import {
+	type AuditRow,
+	type AutomodeProfile,
+	type AutomodeRulesFile,
+	type AutomodeRulesSource,
+	appendAuditRow,
+	auditPath,
+	CIRCUIT_BREAKER_DENIES,
+	type LoadedAutomodeRules,
+	loadAutomodeRules,
+	type PermissionMode,
+	type PermissionModeSource,
+	parseModelPin,
+	resolveModeSource,
+	resolveProfileSource,
+} from "../automode-policy/config.ts";
+import {
+	criticalAskFloor,
+	type Decision,
+	effectiveRules,
+	findBroadAllowEntries,
+	isReadOnlyFastPath,
+	isScratchFastPath,
+	matchRules,
+} from "../automode-policy/policy.ts";
 import {
 	configFilePath,
 	loadConfigFile,
@@ -49,32 +75,6 @@ import {
 	trustDialogTimeoutMs,
 	trustDurabilityLine,
 } from "../ui/index.ts";
-import { DecisionCache, decide, pickChatModel, pickModel } from "./classify.ts";
-import {
-	type AuditRow,
-	type AutomodeProfile,
-	type AutomodeRulesFile,
-	type AutomodeRulesSource,
-	appendAuditRow,
-	auditPath,
-	CIRCUIT_BREAKER_DENIES,
-	type LoadedAutomodeRules,
-	loadAutomodeRules,
-	type PermissionMode,
-	type PermissionModeSource,
-	parseModelPin,
-	resolveModeSource,
-	resolveProfileSource,
-} from "./config.ts";
-import {
-	criticalAskFloor,
-	type Decision,
-	effectiveRules,
-	findBroadAllowEntries,
-	isReadOnlyFastPath,
-	isScratchFastPath,
-	matchRules,
-} from "./policy.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };
 

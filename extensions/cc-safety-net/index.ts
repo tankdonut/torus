@@ -10,7 +10,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import ccsn from "../../node_modules/cc-safety-net/dist/pi/index.js";
-import { isBypassActive } from "../automode/config.ts";
+import { isBypassActive } from "../automode-policy/config.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = { platforms: ["linux", "darwin", "win32"] };

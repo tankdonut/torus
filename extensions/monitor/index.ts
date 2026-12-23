@@ -25,7 +25,7 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolveProfileSource } from "../automode/config.ts";
+import { resolveProfileSource } from "../automode-policy/config.ts";
 import { runChild } from "../child-run.ts";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { flattenPreview } from "../fleet/theme-kit.ts";

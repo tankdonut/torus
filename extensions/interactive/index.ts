@@ -39,7 +39,7 @@ import { type Component, parseKey, type TUI, truncateToWidth } from "@earendil-w
 import type { ITerminalInitOnlyOptions, ITerminalOptions, Terminal } from "@xterm/headless";
 import * as xtermHeadless from "@xterm/headless";
 import { Type } from "typebox";
-import { resolveProfileSource } from "../automode/config.ts";
+import { resolveProfileSource } from "../automode-policy/config.ts";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 

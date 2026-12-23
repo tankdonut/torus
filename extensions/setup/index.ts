@@ -24,7 +24,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { loadAutomodeRules } from "../automode/config.ts";
+import { loadAutomodeRules } from "../automode-policy/config.ts";
 import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";

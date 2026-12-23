@@ -14,7 +14,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { CONFIG_SECTIONS, PROJECT_READABLE_SECTIONS } = await import(
 	"../extensions/config/sections.ts"
 );
-const { validateRulesObject } = await import("../extensions/automode/config.ts");
+const { validateRulesObject } = await import("../extensions/automode-policy/config.ts");
 const { validateTriggers } = await import("../extensions/serve/index.ts");
 const { MODEL_CHAINS } = await import("../extensions/models/index.ts");
 

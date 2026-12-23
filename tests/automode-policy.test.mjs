@@ -10,7 +10,7 @@ const {
 	isScratchFastPath,
 	CI_BASELINE_DENY,
 	effectiveRules,
-} = await import("../extensions/automode/policy.ts");
+} = await import("../extensions/automode-policy/policy.ts");
 
 test("normalizeCommand trims and collapses whitespace runs", () => {
 	assert.equal(normalizeCommand("  git   push\t\torigin   main "), "git push origin main");
