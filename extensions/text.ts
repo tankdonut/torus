@@ -23,6 +23,18 @@ export function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/**
+ * Rewrite the printable runs of a styled string: terminal sequences (SGR and
+ * the other CSI forms, plus OSC such as hyperlinks) pass through untouched, so
+ * `rewrite` sees only the text between them and the styling is kept as written.
+ */
+export function rewritePlainRuns(text: string, rewrite: (run: string) => string): string {
+	return text
+		.split(/(\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/)
+		.map((part, i) => (i % 2 === 0 ? rewrite(part) : part))
+		.join("");
+}
+
 /** First meaningful line of a result, flattened and trimmed for the toast body. */
 export function previewLine(text: string, max = 140): string {
 	for (const raw of sanitizeRender(text).split("\n")) {

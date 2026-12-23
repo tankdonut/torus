@@ -247,8 +247,8 @@ function displayRoots(cwd: string): Array<[string, string]> {
 }
 
 /**
- * Display-only masking for tool-call headers (read/edit/write/hashline_edit):
- * this project's worktree root renders as `$TORUS_WORKTREE/<branch>` (the
+ * Display-only masking for one file path (hashline_edit's header): this
+ * project's worktree root renders as `$TORUS_WORKTREE/<branch>` (the
  * dashed project key is pure filesystem layout — the branch is the only
  * human-meaningful part), then displayPath's rules ($TORUS_SCRATCH_DIR,
  * $TORUS_STATE_DIR, $TORUS_HOME — all exported, so they stay
@@ -269,20 +269,30 @@ export function maskPath(file: string, cwd: string = process.cwd()): string {
 }
 
 /**
- * Display-only masking for free-form tool-header text (bash/powershell
- * command lines): every display root is replaced wherever it appears as a
- * path prefix (followed by a separator, a shell boundary, or end of string),
- * so `cd <state>/work && ...` reads `cd $TORUS_STATE_DIR/work && ...` and
- * `/var/home/<user>/Development/repo` reads `~/Development/repo`. A root that
- * is merely a substring of a longer name does not match (the boundary
- * lookahead), and model-facing tool output must never pass through here.
+ * Display-only masking for already-rendered tool-header text (every
+ * pathmask header, bash/powershell command lines included): each display
+ * root is replaced wherever it appears as a path prefix (followed by a
+ * separator, a shell boundary, or end of string), in its absolute form or in
+ * the `~`-shortened form the engine's headers print for paths under the OS
+ * home, so `cd <state>/work && ...` reads `cd $TORUS_STATE_DIR/work && ...`
+ * and both `/var/home/<user>/Development/repo` and `~/Development/repo` read
+ * `~/Development/repo`. A root that is merely a substring of a longer name
+ * does not match (the boundary lookahead), and model-facing tool output must
+ * never pass through here.
  */
 export function maskText(text: string, cwd: string = process.cwd()): string {
 	if (typeof text !== "string" || text.length === 0) return text;
+	const home = homedir();
 	let out = text;
 	for (const [root, alias] of displayRoots(cwd)) {
-		const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		out = out.replace(new RegExp(`${escaped}(?=/|["'\\s,;)]|$)`, "g"), alias);
+		const forms = [root];
+		if (root !== home && root.startsWith(`${home}${path.sep}`)) {
+			forms.push(`~${root.slice(home.length)}`);
+		}
+		for (const form of forms) {
+			const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			out = out.replace(new RegExp(`${escaped}(?=/|["'\\s,;)]|$)`, "g"), alias);
+		}
 	}
 	return out;
 }

@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 const { normalizeHandle, shellQuote, AGENT_NAME_RE, redactSecrets } = await import(
 	"../extensions/registry.ts"
 );
-const { padStatusHead, sanitizeRender, STATUS_HEAD_WIDTH } = await import("../extensions/text.ts");
+const { padStatusHead, rewritePlainRuns, sanitizeRender, STATUS_HEAD_WIDTH } = await import(
+	"../extensions/text.ts"
+);
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -221,6 +223,19 @@ test("sanitizeRender strips OSC/CSI escapes and C1 controls from rendered string
 	assert.equal(sanitizeRender("\u001b[31mred\u001b[0m"), "red");
 	assert.equal(sanitizeRender("before\u0085after"), "beforeafter");
 	assert.equal(sanitizeRender("clean text"), "clean text");
+});
+
+test("rewritePlainRuns rewrites only the printable runs and keeps SGR and OSC 8 sequences", () => {
+	const upper = (run) => run.toUpperCase();
+	assert.equal(
+		rewritePlainRuns("\u001b[1mbold\u001b[22m plain", upper),
+		"\u001b[1mBOLD\u001b[22m PLAIN",
+	);
+	assert.equal(
+		rewritePlainRuns("\u001b]8;;file:///a/b\u001b\\a/b\u001b]8;;\u001b\\", upper),
+		"\u001b]8;;file:///a/b\u001b\\A/B\u001b]8;;\u001b\\",
+	);
+	assert.equal(rewritePlainRuns("", upper), "");
 });
 
 test("redactSecrets removes credential shapes but keeps benign prose", () => {

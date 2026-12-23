@@ -113,6 +113,26 @@ test("maskText replaces bare roots and OS home, but keeps path-name boundaries",
 	assert.equal(maskText("", worktree), "");
 });
 
+test("maskText also masks the ~-shortened form the engine's headers print", () => {
+	// The sandbox TORUS_HOME sits outside the OS home, so only a root moved
+	// under it has a ~ form at all.
+	process.env["TORUS_WORKTREES_ROOT"] = path.join(homedir(), ".torus-mask-wt");
+	try {
+		const root = path.join(homedir(), ".torus-mask-wt", projectKey(repo));
+		assert.equal(
+			maskText(`read ~${root.slice(homedir().length)}${path.sep}x.ts`, repo),
+			`read $TORUS_WORKTREE${path.sep}x.ts`,
+		);
+		assert.equal(
+			maskText(`read ${root}${path.sep}x.ts`, repo),
+			`read $TORUS_WORKTREE${path.sep}x.ts`,
+		);
+	} finally {
+		process.env["TORUS_WORKTREES_ROOT"] = WT_ROOT;
+	}
+	assert.equal(maskText("ls ~/Development/x", worktree), "ls ~/Development/x");
+});
+
 test("displayPath keeps the copy-pasteable $TORUS_* env forms", () => {
 	assert.equal(
 		displayPath(path.join(stateDir, "logs", "x.log")),
@@ -124,15 +144,26 @@ test("displayPath keeps the copy-pasteable $TORUS_* env forms", () => {
 	);
 });
 
-// edit renders its own shell: its success/error color is the background of
-// the Box the engine's edit renderers build in renderCall and refill in
-// renderResult through context.state. The row is therefore driven through the
-// engine's real ToolExecutionComponent, not the renderer slots alone.
-const { ToolExecutionComponent, createEditToolDefinition, initTheme } = await import(
-	"@earendil-works/pi-coding-agent"
-);
-const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
+// Every built-in row is driven through the engine's real ToolExecutionComponent,
+// so the masked header is compared with the engine's own header line, byte for
+// byte, terminal sequences included: pathmask rewrites only the path text and
+// keeps the engine's colors, read's line range, hyperlinks, and previews.
+const {
+	ToolExecutionComponent,
+	createBashToolDefinition,
+	createEditToolDefinition,
+	createFindToolDefinition,
+	createGrepToolDefinition,
+	createLsToolDefinition,
+	createReadToolDefinition,
+	createWriteToolDefinition,
+	initTheme,
+} = await import("@earendil-works/pi-coding-agent");
+const { setCapabilityOverrides, stripTerminalSequences } = await import("@earendil-works/pi-tui");
+const { rewritePlainRuns } = await import("../extensions/text.ts");
 initTheme("dark");
+// Terminals with OSC 8 get the path as a hyperlink; the engine's href must survive masking.
+setCapabilityOverrides({ hyperlinks: true });
 
 const registered = new Map();
 const { registerPathmask } = await import("../extensions/pathmask/index.ts");
@@ -141,16 +172,143 @@ registerPathmask({ registerTool: (tool) => registered.set(tool.name, tool) });
 // pathmask masks against process.cwd(), so the sample sits under that
 // project's worktree root, which renders as $TORUS_WORKTREE/….
 const rowDir = path.join(WT_ROOT, projectKeyFor(process.cwd()), "row");
+const maskedRowDir = `$TORUS_WORKTREE${path.sep}row`;
 const rowSample = path.join(rowDir, "sample.txt");
-const maskedRowSample = `$TORUS_WORKTREE${path.sep}row${path.sep}sample.txt`;
+const maskedRowSample = `${maskedRowDir}${path.sep}sample.txt`;
+
+/** The engine's row for one tool call, rendered with the call complete and nothing executed. */
+const renderCallRow = (definition, toolName, args) => {
+	const component = new ToolExecutionComponent(
+		toolName,
+		"row",
+		args,
+		{},
+		definition,
+		{ requestRender() {} },
+		rowDir,
+	);
+	component.setArgsComplete();
+	// Wide enough for the engine's unwrapped raw-path headers: a wrapped one spans lines.
+	return component.render(600);
+};
+
+/** A rendered line's text, unstyled and unpadded. */
+const plain = (line) => stripTerminalSequences(line ?? "").trim();
+
+/** The first line whose text names `fragment`. */
+const lineWith = (lines, fragment) => lines.find((line) => plain(line).includes(fragment));
+
+/**
+ * `line` with each `[from, to]` pair swapped in its printable runs only, the
+ * way the engine's own header reads once its path text is masked: the OSC 8
+ * href keeps the real path in both.
+ */
+const withSwaps = (line, swaps) =>
+	rewritePlainRuns(line, (run) =>
+		swaps.reduce((text, [from, to]) => text.split(from).join(to), run),
+	);
+
+const isEditHeader = (line) => /^edit\s/.test(plain(line));
+
+/** A rendered line other than the header with visible text: a preview or result body. */
+const hasBody = (lines, isHeader) =>
+	lines.some((line) => plain(line).length > 0 && !isHeader(line));
+
+/** A rendered line without the row's width padding: the Box pads a shorter masked header further. */
+const unpadded = (line) => line.replace(/ +(?=(\x1b\[[0-9;]*m)*$)/, "");
 
 /** The first SGR background on a line; the edit Box paints one on every line. */
 const backgroundOf = (line) => line?.match(/^\x1b\[(48;(?:\d+;)*\d+)m/)?.[1];
-const isEditHeader = (line) => /^\s*edit\s/.test(stripTerminalSequences(line));
-const editHeaderLine = (lines) => lines.find(isEditHeader);
-/** A rendered line other than the header with visible text: the preview or result body. */
-const hasBody = (lines) =>
-	lines.some((line) => stripTerminalSequences(line).trim().length > 0 && !isEditHeader(line));
+
+const headerCases = [
+	{
+		name: "read",
+		create: createReadToolDefinition,
+		args: { path: rowSample, offset: 5, limit: 10 },
+		swaps: [[rowSample, maskedRowSample]],
+	},
+	{
+		name: "write",
+		create: createWriteToolDefinition,
+		args: { path: rowSample, content: "const a = 1;\n" },
+		swaps: [[rowSample, maskedRowSample]],
+	},
+	{
+		name: "bash",
+		create: createBashToolDefinition,
+		args: { command: `cd ${rowDir} && node ${rowSample}`, timeout: 30 },
+		swaps: [[rowDir, maskedRowDir]],
+	},
+	{
+		name: "grep",
+		create: createGrepToolDefinition,
+		args: { pattern: "const", path: rowDir, glob: "*.ts" },
+		swaps: [[rowDir, maskedRowDir]],
+	},
+	{
+		name: "find",
+		create: createFindToolDefinition,
+		args: { pattern: "*.ts", path: rowDir, limit: 5 },
+		swaps: [[rowDir, maskedRowDir]],
+	},
+	{
+		name: "ls",
+		create: createLsToolDefinition,
+		args: { path: rowDir, limit: 5 },
+		swaps: [[rowDir, maskedRowDir]],
+	},
+];
+
+for (const { name, create, args, swaps } of headerCases) {
+	test(`the pathmask ${name} header is the engine's header with only the path rewritten`, () => {
+		const engine = lineWith(renderCallRow(create(rowDir), name, args), swaps[0][0]);
+		const lines = renderCallRow(registered.get(name), name, args);
+		const masked = lineWith(lines, swaps[0][1]);
+		assert.ok(engine, "the engine's row names the raw path");
+		assert.ok(masked, "the masked row names the masked path");
+		assert.equal(unpadded(masked), unpadded(withSwaps(engine, swaps)));
+		assert.ok(!plain(lines.join("\n")).includes(WT_ROOT), lines.join("\n"));
+	});
+}
+
+test("the pathmask read header keeps the engine's line range", () => {
+	const lines = renderCallRow(registered.get("read"), "read", {
+		path: rowSample,
+		offset: 5,
+		limit: 10,
+	});
+	assert.ok(plain(lineWith(lines, maskedRowSample)).endsWith("sample.txt:5-14"), lines.join("\n"));
+});
+
+test("the pathmask bash header keeps the command in the engine's title color", () => {
+	const args = { command: `cd ${rowDir}` };
+	const engine = lineWith(renderCallRow(createBashToolDefinition(rowDir), "bash", args), rowDir);
+	const masked = lineWith(renderCallRow(registered.get("bash"), "bash", args), maskedRowDir);
+	assert.equal(plain(masked), `$ cd ${maskedRowDir}`);
+	assert.equal(unpadded(masked), unpadded(withSwaps(engine, [[rowDir, maskedRowDir]])));
+});
+
+test("the pathmask write row keeps the engine's content preview with the file's real paths", () => {
+	const content = `// owns ${rowSample}\nconst a = 1;\n`;
+	const lines = renderCallRow(registered.get("write"), "write", { path: rowSample, content });
+	const header = lineWith(lines, "write");
+	assert.ok(plain(header).includes(maskedRowSample), lines.join("\n"));
+	assert.ok(
+		hasBody(lines, (line) => line === header),
+		lines.join("\n"),
+	);
+	assert.ok(plain(lineWith(lines, "// owns")).includes(rowSample), lines.join("\n"));
+});
+
+test("the pathmask header keeps the engine's OSC 8 hyperlink to the real file", () => {
+	const header = lineWith(
+		renderCallRow(registered.get("read"), "read", { path: rowSample }),
+		maskedRowSample,
+	);
+	const href = header?.match(/\x1b\]8;;(file:\/\/[^\x1b]*)/)?.[1];
+	assert.ok(href, header);
+	assert.ok(href.endsWith(encodeURI(rowSample)), href);
+});
 
 /** Drive one edit call through the engine's row: streamed diff preview, then the result. */
 async function settleEditRow(definition, edits) {
@@ -168,7 +326,7 @@ async function settleEditRow(definition, edits) {
 	);
 	component.markExecutionStarted();
 	component.setArgsComplete();
-	for (let i = 0; i < 400 && !hasBody(component.render(200)); i++) {
+	for (let i = 0; i < 400 && !hasBody(component.render(200), isEditHeader); i++) {
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
 	const call = component.render(200);
@@ -185,21 +343,25 @@ async function settleEditRow(definition, edits) {
 	return { call, settled: component.render(200) };
 }
 
-test("the pathmask edit row keeps the engine's success color", async () => {
+const editHeaderLine = (lines) => lines.find(isEditHeader);
+
+test("the pathmask edit row keeps the engine's success color and header", async () => {
 	const edits = [{ oldText: "const a = 1;", newText: "const a = 100;" }];
 	const engine = await settleEditRow(createEditToolDefinition(rowDir), edits);
 	const masked = await settleEditRow(registered.get("edit"), edits);
 	const success = backgroundOf(editHeaderLine(engine.settled));
 	assert.ok(success, "the engine's own edit row paints a success background");
-	assert.ok(hasBody(masked.call), "the streamed diff preview renders under pathmask");
+	assert.ok(hasBody(masked.call, isEditHeader), "the streamed diff preview renders under pathmask");
 	assert.equal(backgroundOf(editHeaderLine(masked.call)), success);
 	assert.equal(backgroundOf(editHeaderLine(masked.settled)), success);
-	const header = stripTerminalSequences(editHeaderLine(masked.settled));
-	assert.ok(header.includes(`${maskedRowSample} (1 edit)`), header);
-	assert.ok(!header.includes(WT_ROOT), header);
+	const expected = unpadded(
+		withSwaps(editHeaderLine(engine.settled), [[rowSample, maskedRowSample]]),
+	);
+	assert.equal(unpadded(editHeaderLine(masked.settled)), expected);
+	assert.ok(!plain(editHeaderLine(masked.settled)).includes(WT_ROOT));
 });
 
-test("the pathmask edit row keeps the engine's error color", async () => {
+test("the pathmask edit row keeps the engine's error color and header", async () => {
 	const edits = [{ oldText: "const missing = 0;", newText: "const c = 3;" }];
 	const engine = await settleEditRow(createEditToolDefinition(rowDir), edits);
 	const masked = await settleEditRow(registered.get("edit"), edits);
@@ -213,7 +375,8 @@ test("the pathmask edit row keeps the engine's error color", async () => {
 	assert.equal(backgroundOf(editHeaderLine(masked.call)), error);
 	assert.equal(backgroundOf(editHeaderLine(masked.settled)), error);
 	// The result renderer rebuilds the header from the raw path on error.
-	const header = stripTerminalSequences(editHeaderLine(masked.settled));
-	assert.ok(header.includes(maskedRowSample), header);
-	assert.ok(!header.includes(WT_ROOT), header);
+	assert.equal(
+		unpadded(editHeaderLine(masked.settled)),
+		unpadded(withSwaps(editHeaderLine(engine.settled), [[rowSample, maskedRowSample]])),
+	);
 });
