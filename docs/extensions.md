@@ -19,6 +19,20 @@ The cast, defined once so the catalog stays terse:
 - **Engine pin**: the `@earendil-works/pi-coding-agent` version pinned in `package.json`. Every shipped binary carries it.
 - **srt**: `@anthropic-ai/sandbox-runtime`, the sandbox runtime the `sandbox` extension builds on.
 
+## The entry bar
+
+A manifest entry never imports another entry's internals: entries import non-entry modules and their own directory only. Shared code lives in non-entry modules under `extensions/`, such as `config/`, `models/`, `automode-policy/`, `acp/`, and single-file modules like `delegation.ts`. `tests/no-cross-entry-imports.test.mjs` enforces the rule.
+
+Add a manifest entry when the directory has all three of:
+
+- **Its own load profile**: main-only, delegated-child, or deferred loading.
+- **Its own failure domain**: it can fail without taking other features down.
+- **Its own user-facing surface**: tools, commands, hooks, or a named behavior it enables or documents as a unit.
+
+Keep the directory a non-entry module when the code is library-shaped (pure functions other entries import), a shim over an npm package, or a feature with no registrations of its own.
+
+Entries also draw the child boundary: delegated children load a fixed entry subset by path (`childExtensionArgs` in `extensions/engine-child.ts`).
+
 ## Torus-native extensions
 
 ### `mcp`

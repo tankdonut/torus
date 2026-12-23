@@ -25,18 +25,6 @@ import {
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import {
-	delegationIcon,
-	entityColor,
-	externalRunIcon,
-	flattenPreview,
-	fleetStats,
-	rule,
-	SPINNER,
-	shortModel,
-	type Theme,
-	teamBadgeText,
-} from "../theme-kit.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import {
 	type DelegationRecord,
@@ -49,6 +37,18 @@ import {
 	stopDelegation,
 } from "../registry.ts";
 import { sanitizeRender } from "../text.ts";
+import {
+	delegationIcon,
+	entityColor,
+	externalRunIcon,
+	flattenPreview,
+	fleetStats,
+	rule,
+	SPINNER,
+	shortModel,
+	type Theme,
+	teamBadgeText,
+} from "../theme-kit.ts";
 import { liveTail, type TranscriptItem, transcriptItems } from "../transcript.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {

@@ -20,10 +20,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { runChild } from "./child-run.ts";
 import { knobBoolean, parseZeroDisables } from "./config/knobs.ts";
-import { formatDuration, formatTokens, shortModel, statusGlyphText } from "./theme-kit.ts";
 import { MARKER } from "./markers.ts";
 import { dbusNotify } from "./osnotify-dbus.ts";
 import { previewLine } from "./text.ts";
+import { formatDuration, formatTokens, shortModel, statusGlyphText } from "./theme-kit.ts";
 
 /** Runs shorter than this never announce their start; completion always toasts. */
 export const RUNNING_LATE_MS = 45_000;

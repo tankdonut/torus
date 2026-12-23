@@ -39,7 +39,7 @@ The user-level directory torus keeps the **runtime**, user configuration, **memo
 _Avoid_: the torus directory, the config dir
 
 **extension**:
-A module that adds **tools**, hooks, or commands to the **engine**. torus's own load only after they are added to the repository manifest's extension list.
+A module that adds **tools**, hooks, or commands to the **engine**. torus's own load only after they are added to the repository manifest's extension list. An entry imports non-entry modules and its own directory only; see the entry bar in [docs/extensions.md](docs/extensions.md).
 _Avoid_: plugin, add-on
 
 **extension pack**:

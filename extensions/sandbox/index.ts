@@ -51,7 +51,11 @@ import {
 	type ToolCallEvent,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
-import { type AutomodeProfile, isBypassActive, resolveProfileSource } from "../automode-policy/config.ts";
+import {
+	type AutomodeProfile,
+	isBypassActive,
+	resolveProfileSource,
+} from "../automode-policy/config.ts";
 import { scratchDir, torusHome } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { SANDBOX_SLOT } from "../shared-state.ts";

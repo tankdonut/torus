@@ -29,10 +29,10 @@ import {
 	type AutocompleteProvider,
 	fuzzyFilter,
 } from "@earendil-works/pi-tui";
-import { entityColor } from "../theme-kit.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { listDelegations, listTeams, steerDelegation } from "../registry.ts";
 import { THEME_SLOT } from "../shared-state.ts";
+import { entityColor } from "../theme-kit.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],

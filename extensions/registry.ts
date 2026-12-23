@@ -15,8 +15,6 @@ import {
 	statSync,
 } from "node:fs";
 import path from "node:path";
-import { killPane, tmuxPaneFor } from "./tmux-panes.ts";
-import { flattenPreview } from "./theme-kit.ts";
 import {
 	formatCost,
 	projectKeyFor,
@@ -37,6 +35,8 @@ import {
 	sharedState,
 	TEAMS_KEY,
 } from "./shared-state.ts";
+import { flattenPreview } from "./theme-kit.ts";
+import { killPane, tmuxPaneFor } from "./tmux-panes.ts";
 
 export { CURRENT_SESSION, FLEET_OPENER } from "./shared-state.ts";
 
