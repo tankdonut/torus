@@ -90,14 +90,15 @@ export function stripAnchorPrefix(line: string): string {
 }
 
 /**
- * Normalize model-submitted lines: split strings, strip echoed anchor
- * prefixes, and strip leading diff +/- markers (only when followed by a
- * space, so legitimate leading-sign lines survive).
+ * Normalize model-submitted lines: split strings and strip echoed anchor
+ * prefixes. Everything else is taken verbatim — leading `- ` / `+ ` list
+ * markers are never stripped (they are legitimate content, e.g. Markdown
+ * bullets) and never re-added.
  */
 export function normalizeSubmittedLines(raw: string[] | string | null | undefined): string[] {
 	if (raw === null || raw === undefined) return [];
 	const arr = typeof raw === "string" ? raw.split("\n") : raw.flatMap((line) => line.split("\n"));
-	return arr.map((line) => stripAnchorPrefix(line).replace(/^[+-] /, ""));
+	return arr.map((line) => stripAnchorPrefix(line));
 }
 
 function leadingWs(line: string): string {

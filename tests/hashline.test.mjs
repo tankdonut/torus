@@ -41,13 +41,43 @@ test("anchoredLine/anchorAll round-trip with stripAnchorPrefix", () => {
 	assert.deepEqual(stripped, lines);
 });
 
-test("normalizeSubmittedLines: string split, anchor + diff-marker stripping", () => {
+test("normalizeSubmittedLines: string split, anchor stripping, markers kept verbatim", () => {
 	assert.deepEqual(normalizeSubmittedLines("a\nb"), ["a", "b"]);
 	assert.deepEqual(
 		normalizeSubmittedLines(["3#QQZZ|kept", "+ added", "- removed", "kept-plus + sign"]),
-		["kept", "added", "removed", "kept-plus + sign"],
+		["kept", "+ added", "- removed", "kept-plus + sign"],
 	);
 	assert.deepEqual(normalizeSubmittedLines(null), []);
+});
+
+test("applyHashlineEdits: range replace keeps exactly one leading '- ' bullet per replacement line", () => {
+	const lines = ["- Now: R7", "- Next: R8", "- Later: none"];
+	const p = `1#${computeLineHash("- Now: R7")}`;
+	const e = `3#${computeLineHash("- Later: none")}`;
+	const out = applyHashlineEdits(lines, [
+		{ op: "replace", pos: p, end: e, lines: ["- Now: R7", "- Next: R8", "- Later: R9"] },
+	]);
+	assert.ok(out.ok);
+	if (out.ok) assert.deepEqual(out.lines, ["- Now: R7", "- Next: R8", "- Later: R9"]);
+});
+
+test("applyHashlineEdits: replacement omitting the bullet replaces a bulleted line verbatim (markers never re-added)", () => {
+	const lines = ["- Now: R7", "tail"];
+	const p = `1#${computeLineHash("- Now: R7")}`;
+	const out = applyHashlineEdits(lines, [{ op: "replace", pos: p, lines: ["Now: R8"] }]);
+	assert.ok(out.ok);
+	if (out.ok) assert.deepEqual(out.lines, ["Now: R8", "tail"]);
+});
+
+test("applyHashlineEdits: range replace keeps '1. ' ordered-list markers on replacement lines", () => {
+	const lines = ["1. first", "2. second"];
+	const p = `1#${computeLineHash("1. first")}`;
+	const e = `2#${computeLineHash("2. second")}`;
+	const out = applyHashlineEdits(lines, [
+		{ op: "replace", pos: p, end: e, lines: ["1. rewritten", "2. also rewritten"] },
+	]);
+	assert.ok(out.ok);
+	if (out.ok) assert.deepEqual(out.lines, ["1. rewritten", "2. also rewritten"]);
 });
 
 test("applyHashlineEdits: single-line replace via verified anchor", () => {

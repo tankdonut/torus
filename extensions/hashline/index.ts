@@ -46,7 +46,7 @@ OPERATIONS (edits[] against the ORIGINAL snapshot; applied bottom-up):
 - lines is required on every op: a string, string[], or null — null or [] with replace deletes the range; inserts need at least one line
 - op is optional: replace when pos is given, append otherwise
 
-RULES: replacement lines contain ONLY the content inside the consumed range — a uniform indent base is restored automatically (flagged in the result), so keep relative nesting; boundary-echoed neighbors are auto-deduped; never guess tags — copy them from read output, the Current anchors block of a >>> mismatch error, or the success anchor map; one logical mutation site per operation, smallest change wins; preserve formatting.
+RULES: replacement lines contain ONLY the content inside the consumed range — a uniform indent base is restored automatically (flagged in the result), so keep relative nesting; list markers like "- " on submitted lines are taken verbatim — never stripped or re-added; boundary-echoed neighbors are auto-deduped; never guess tags — copy them from read output, the Current anchors block of a >>> mismatch error, or the success anchor map; one logical mutation site per operation, smallest change wins; preserve formatting.
 
 FILE MODES: delete=true removes the file (edits must be absent or empty); rename writes the final content to a new path and removes the old one.
 
