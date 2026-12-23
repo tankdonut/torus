@@ -21,7 +21,7 @@
  * under the ci trust profile, where bypass is inert and registration proceeds.
  */
 
-import { lstatSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import path from "node:path";
 import {
 	type BashToolCallEvent,
@@ -33,7 +33,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { isBypassActive } from "../automode-policy/config.ts";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
-import { projectStateDir, readFileCached, torusHome } from "../fsutil.ts";
+import { hasSymlinkInPath, projectStateDir, readFileCached, torusHome } from "../fsutil.ts";
+
+export { hasSymlinkInPath } from "../fsutil.ts";
+
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { escapeRegExp, truncateText } from "../text.ts";
 
@@ -220,31 +223,6 @@ export function foreignStateWriteReason(target: string): string | null {
 
 function teamsStateDir(): string {
 	return path.join(torusHome(), "state");
-}
-
-/**
- * True when any existing component of the target path (from the root down) is
- * a symbolic link, so a write/read "inside" it lands wherever the link points.
- * Trailing components that do not exist yet are skipped — the write may be
- * what creates them.
- */
-export function hasSymlinkInPath(target: string): boolean {
-	const absolute = path.resolve(target);
-	const root = path.parse(absolute).root;
-	const parts = absolute
-		.slice(root.length)
-		.split(path.sep)
-		.filter((part) => part.length > 0);
-	let current = root;
-	for (const part of parts) {
-		current = path.join(current, part);
-		try {
-			if (lstatSync(current).isSymbolicLink()) return true;
-		} catch {
-			return false;
-		}
-	}
-	return false;
 }
 
 /** Absolute file operand of a plain cat-family dump, or null when the command is not one. */

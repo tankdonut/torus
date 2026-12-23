@@ -58,6 +58,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
+import { hasCode } from "../fsutil.ts";
 import type { ParsedPlan } from "../plangrammar.ts";
 import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
@@ -608,10 +609,6 @@ function writeTrackerPointer(repo: string, config: TrackerConfig, io: CliIo): vo
 	} catch (error) {
 		if (!hasCode(error, "EEXIST")) warn(error);
 	}
-}
-
-function hasCode(error: unknown, code: string): boolean {
-	return error instanceof Error && "code" in error && error.code === code;
 }
 
 /**

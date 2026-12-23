@@ -27,6 +27,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { loadAutomodeRules } from "../automode-policy/config.ts";
 import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
+import { hasCode } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { emitTorusCustom } from "../registry.ts";
 import type { TrackerConfig } from "../tracker/config.ts";
@@ -78,11 +79,6 @@ export function addTrackerReference(agentsText: string): string | null {
 /** The scope bar as a first draft: the heading, a blank line, and the paragraph as the person gave it. */
 export function scopeDraft(paragraph: string): string {
 	return `# Scope\n\n${paragraph}`;
-}
-
-/** True when a filesystem error carries the given code (Node sets `code` on every E-constant it throws). */
-function hasCode(error: unknown, code: string): boolean {
-	return error instanceof Error && "code" in error && error.code === code;
 }
 
 /** Every setup check for the session's `cwd`, in report order. */

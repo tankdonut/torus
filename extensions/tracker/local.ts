@@ -39,6 +39,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
+import { hasCode } from "../fsutil.ts";
 import type { Ref, Ticket, TrackerBackend } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { ResolvedLabels } from "./labels.ts";
@@ -357,11 +358,7 @@ function lstatKind(component: string): "symlink" | "directory" | "other" {
 		if (stats.isSymbolicLink()) return "symlink";
 		return stats.isDirectory() ? "directory" : "other";
 	} catch (error) {
-		if (
-			error instanceof Error &&
-			"code" in error &&
-			(error.code === "ENOENT" || error.code === "ENOTDIR")
-		) {
+		if (hasCode(error, "ENOENT") || hasCode(error, "ENOTDIR")) {
 			return "other";
 		}
 		throw error;

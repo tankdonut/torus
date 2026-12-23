@@ -11,11 +11,13 @@ import type { Stats } from "node:fs";
 import {
 	closeSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
 	readFileSync,
 	readSync,
+	realpathSync,
 	renameSync,
 	statSync,
 	unlinkSync,
@@ -538,6 +540,65 @@ export function splitList(raw: string | undefined): string[] {
  * - Exactly 0 with no tokens → "" (nothing measurable happened)
  * - 3 decimal places at every magnitude, matching the engine footer chip
  */
+/** True when a filesystem error carries the given code (Node sets `code` on every E-constant it throws). */
+export function hasCode(error: unknown, code: string): boolean {
+	return error instanceof Error && "code" in error && error.code === code;
+}
+
+/**
+ * True when any existing component of the target path (from the root down) is
+ * a symbolic link, so a write/read "inside" it lands wherever the link points.
+ * Trailing components that do not exist yet are skipped — the write may be
+ * what creates them.
+ */
+export function hasSymlinkInPath(target: string): boolean {
+	const absolute = path.resolve(target);
+	const root = path.parse(absolute).root;
+	const parts = absolute
+		.slice(root.length)
+		.split(path.sep)
+		.filter((part) => part.length > 0);
+	let current = root;
+	for (const part of parts) {
+		current = path.join(current, part);
+		try {
+			if (lstatSync(current).isSymbolicLink()) return true;
+		} catch {
+			return false;
+		}
+	}
+	return false;
+}
+
+/**
+ * True when the target lies under the root once symlinks are resolved: the
+ * realpath of the target's existing parent chain must resolve under the
+ * root's realpath, the prefix compared on separated paths (`path.relative`
+ * must not start with ".." and must not be absolute). Any realpath failure —
+ * a missing root, a chain that climbs past the filesystem root — is false.
+ */
+export function isInside(root: string, target: string): boolean {
+	try {
+		const rootReal = realpathSync(root);
+		let candidate = path.resolve(path.dirname(target));
+		for (;;) {
+			let resolved: string;
+			try {
+				resolved = realpathSync(candidate);
+			} catch {
+				const up = path.dirname(candidate);
+				if (up === candidate) return false;
+				candidate = up;
+				continue;
+			}
+			const relative = path.relative(rootReal, resolved);
+			return !relative.startsWith("..") && !path.isAbsolute(relative);
+		}
+	} catch {
+		return false;
+	}
+}
+
 export function formatCost(cost: number | undefined, tokensSpent: boolean): string {
 	if (typeof cost !== "number" || !Number.isFinite(cost)) return "";
 	if (cost < 0) return "";

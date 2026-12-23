@@ -50,6 +50,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { hasCode } from "../fsutil.ts";
 import type { ParsedPlan, PlanWave } from "../plangrammar.ts";
 import type { Ref, Ticket, TrackerBackend } from "./core.ts";
 import { TrackerError } from "./errors.ts";
@@ -574,7 +575,7 @@ function labelNames(result: RunGhResult, args: string[]): string[] {
 /** Exit code 3 for a check command that produced no exit status: gh is not installed, or something else kept it from running. */
 function spawnFailure(result: RunGhResult, args: string[]): TrackerError {
 	const error = result.error;
-	if (error !== undefined && "code" in error && error.code === "ENOENT") {
+	if (error !== undefined && hasCode(error, "ENOENT")) {
 		return new TrackerError(GH_NOT_FOUND_MESSAGE, 3, args, result.stderr);
 	}
 	return new TrackerError(
