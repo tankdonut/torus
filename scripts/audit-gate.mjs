@@ -20,9 +20,29 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** Shared reason for the domutils advisories: the fix ships only in domutils
+ *  4.1.x, a breaking release (4.0.0 made the module ESM-only and dropped the
+ *  deprecated fns), and every consumer still on a domutils 3 range loads it
+ *  through CJS: the engine's pi-web-access -> linkedom@0.16 -> css-select@5 /
+ *  htmlparser2@9 (web fetch -> defuddle, the one path that parses untrusted
+ *  HTML) and the site build's astro -> svgo@4 -> css-select@6 (trusted SVGs).
+ *  Forcing ^4.1 via overrides would put ESM-only domutils under those consumers;
+ *  no engine pin helps (pi-web-access still declares linkedom ^0.16). The
+ *  in-range node (css-select@7 -> domutils ^4) is already at 4.1.x. Re-evaluate
+ *  at the next engine pin bump or once linkedom@0.16 or svgo move to domutils 4. */
+const DOMUTILS_4_ONLY =
+	"domutils DoS (deep or wide document CPU/stack exhaustion): fix is domutils 4.1.x only, a breaking ESM-only release; every consumer here declares ^3 (pi-web-access -> linkedom@0.16 -> css-select@5/htmlparser2@9, astro -> svgo -> css-select@6), so no in-range bump clears it and an overrides pin would break those CJS consumers. Tracked upstream via linkedom/svgo.";
+
 /** GHSA id -> why it does not block CI. Entries are removed, never added to,
  *  by hand once the audit stops reporting the id (the gate enforces this). */
-export const ALLOWED = {};
+export const ALLOWED = {
+	"GHSA-42h4-gpjh-8xhf": DOMUTILS_4_ONLY,
+	"GHSA-qx47-vpjg-465w": DOMUTILS_4_ONLY,
+	"GHSA-f3vc-4w2g-4762": DOMUTILS_4_ONLY,
+	"GHSA-5pwf-qwq7-cwxj": DOMUTILS_4_ONLY,
+	"GHSA-pvqx-4ghw-x6gp": DOMUTILS_4_ONLY,
+	"GHSA-67qx-9g9r-35qr": DOMUTILS_4_ONLY,
+};
 
 /** @returns {{exit: number, lines: string[], blocking: string[], suppressed: string[], stale: string[]}} */
 export function assess(report, allowlist) {
