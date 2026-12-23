@@ -434,6 +434,128 @@ test("multiple files: clean files still get their ok line", () => {
 	);
 });
 
+// Same fixture machinery as expectViolation, asserting the opposite: the
+// variant must lint clean (exit 0, whatever the ok line prints).
+function expectClean(name, replacements = []) {
+	let content = ROADMAP;
+	for (const [from, to] of replacements) {
+		assert.ok(
+			content.includes(from),
+			`${name}: clean anchor "${from}" is missing from the canonical roadmap template`,
+		);
+		content = content.replace(from, to);
+	}
+	const file = path.join(dir, `${name}.md`);
+	writeFileSync(file, content, "utf8");
+	const run = runLint([file]);
+	assert.equal(
+		run.status,
+		0,
+		`${name}: linter must exit 0, got ${run.status}\nstdout:\n${run.stdout}`,
+	);
+}
+
+// Turns the canonical R1/R2 pair into decision items with the given types;
+// R1 keeps its Depends: R2 unless the type details say otherwise.
+function asDecisionItems(type1, details1, type2, details2) {
+	return [
+		[
+			"- R1. Adopt the roadmap grammar — planned\n  Note: blocked on the grammar linter landing\n  Depends: R2",
+			`- R1. Settle the storage question — planned\n  Kind: decision\n  Type: ${type1}${details1}`,
+		],
+		[
+			"- R2. Ship the grammar linter — in-flight\n  Plan: port the checker and cover it with contract tests\n  Depends: R3\n  Decision: D1",
+			`- R2. Grill the storage options — planned\n  Kind: decision\n  Type: ${type2}${details2}`,
+		],
+	];
+}
+
+const DEPENDS_ON_R2 = "\n  Depends: R2";
+
+const RESEARCH_MESSAGE =
+	"a research-type decision item always blocks the grilling item where its findings are discussed";
+const FOG_MESSAGE = "the map is not done while Not yet specified holds work";
+
+const EMPTY_NOT_YET_SPECIFIED = [
+	"## Now / Next / Later",
+	"## Not yet specified\n\n## Now / Next / Later",
+];
+
+const FOGGY_NOT_YET_SPECIFIED = [
+	"## Now / Next / Later",
+	"## Not yet specified\n\nSomething is still vague about the migration path.\n\n## Now / Next / Later",
+];
+
+test("a completed roadmap whose Not yet specified section holds prose is rejected", () => {
+	expectViolation(
+		"completed-with-fog",
+		[["Status: active", "Status: completed"], FOGGY_NOT_YET_SPECIFIED],
+		[FOG_MESSAGE],
+	);
+});
+
+test("a completed roadmap without the section, or with an empty one, passes", () => {
+	expectClean("completed-no-section", [["Status: active", "Status: completed"]]);
+	expectClean("completed-empty-section", [
+		["Status: active", "Status: completed"],
+		EMPTY_NOT_YET_SPECIFIED,
+	]);
+});
+
+test("a research decision item depending on the grilling item passes", () => {
+	expectClean(
+		"research-blocks-grilling",
+		asDecisionItems("research", DEPENDS_ON_R2, "grilling", ""),
+	);
+});
+
+test("a research decision item with no Depends, or with a non-grilling Depends, is rejected", () => {
+	expectViolation("research-no-depends", asDecisionItems("research", "", "grilling", ""), [
+		RESEARCH_MESSAGE,
+	]);
+	expectViolation(
+		"research-depends-on-task",
+		asDecisionItems("research", DEPENDS_ON_R2, "task", ""),
+		[RESEARCH_MESSAGE],
+	);
+});
+
+test("items without Type: research are unaffected by the research rule", () => {
+	expectClean(
+		"prototype-and-grilling-no-depends",
+		asDecisionItems("prototype", "", "grilling", ""),
+	);
+});
+
+test("a roadmap shaped like the real onboarding one lints clean", () => {
+	const file = path.join(dir, "real-shape.md");
+	writeFileSync(
+		file,
+		`# Roadmap — onboarding flow
+Created: 2026-12-01
+Status: active
+
+## Items
+
+- R1. Cut first-run onboarding to one screen — planned
+  Plan: draft the copy and the single-screen flow
+
+## Now / Next / Later
+
+- Now: R1
+- Next: none
+- Later: none
+
+## Decision log
+
+- D1 (2026-12-01): adopt the roadmap grammar for the onboarding initiative
+`,
+		"utf8",
+	);
+	const run = runLint([file]);
+	assert.equal(run.status, 0, `expected exit 0, got ${run.status}\nstdout:\n${run.stdout}`);
+});
+
 test("a UTF-8 BOM and CRLF line endings are normalized away", () => {
 	const file = path.join(dir, "bom-crlf.md");
 	writeFileSync(file, `\uFEFF${ROADMAP.replaceAll("\n", "\r\n")}`, "utf8");

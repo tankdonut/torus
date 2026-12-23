@@ -66,7 +66,7 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
    A decision ticket wears `torus:decision`, plus `torus:decision/<type>` when its item carries a `Type:` line. `Type: research|prototype|grilling|task` is an optional detail line. On an item without `Kind: decision` the grammar consumes it without a violation and keeps it out of the prose, so neither the lint nor the projection validates the value; a decision item must carry a valid one, which the projection reads for the per-type label.
    The type says whether the session runs human-in-the-loop (HITL) or away from keyboard (AFK). One session resolves one decision ticket; research is the exception:
 
-   - `research`: AFK. A subagent reads the external sources.
+   - `research`: AFK. A subagent reads the external sources. It always blocks a grilling item where its findings are discussed: a finding is never recorded as a decision the user did not make.
    - `prototype`: HITL.
    - `grilling`: HITL. You never answer your own questions.
    - `task`: manual work that unblocks a decision, HITL or AFK.
@@ -77,7 +77,7 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
 - Thinness: statuses, sequencing, and decisions only. The moment an item carries acceptance criteria, it belongs in a plan. A decision item's title is its question; its answer is a decision-log row, never an edit to the title.
 - Mutation discipline: statuses and lanes mutate freely; destination or scope changes require a decision-log entry; items are never deleted, they are `dropped` with a `Decision:` ref.
 - The decision log is append-only: a superseded decision gets a new row, never an edit.
-- `Status:` is initiative-level: active while items remain open, completed when the destination holds, parked while nothing can run.
+- `Status:` is initiative-level: active while items remain open, completed when the destination holds, parked while nothing can run. Status is completed only while the Not yet specified section is absent or empty; the linter refuses a completed roadmap that still holds unspecified work.
 - Lanes and statuses must agree; hand-edited lanes that contradict item statuses are lint failures, not opinions.
 - Artifact containment: roadmap paths and item IDs never appear in commits, code comments, or branch names.
 - Memory split: initiative decisions go to the decision log; cross-project lessons go to `torus_remember`.

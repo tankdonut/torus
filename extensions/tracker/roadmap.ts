@@ -18,7 +18,10 @@
  * item in the same file; every Decision reference resolves to a decision log
  * row; the three lanes together list each planned or in-flight item exactly
  * once and no item of any other status; a `## Not yet specified` section,
- * when present, is unique and holds no item rows.
+ * when present, is unique, holds no item rows, and keeps a `Status:`
+ * `completed` map from declaring itself done; a decision item typed
+ * `research` depends on the same file's grilling decision item, the one
+ * where its findings are discussed.
  *
  * `parseRoadmap` never throws. A malformed file comes back as the best-effort
  * parse beside every rule the file breaks, in line order, the way the lint
@@ -226,6 +229,7 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 		report(extra.headingLine, `duplicate "## ${NOT_YET_SPECIFIED}" section`);
 	}
 	checkNotYetSpecified(unspecifiedSections, report);
+	checkFogDone(header, unspecifiedSections, report);
 
 	const { items, sawItemRow } = parseItems(itemsSections, report);
 	const itemsSection = itemsSections[0];
@@ -235,6 +239,7 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 	checkUniqueItemIds(items, report);
 	checkRequiredDetails(items, report);
 	checkDependsRefs(items, report);
+	checkResearchBlocksGrilling(items, report);
 	// The log is read before the references to it are checked, so a malformed
 	// row is reported along with each reference that no longer resolves.
 	checkDecisionRefs(items, collectDecisionIds(logSections, report), report);
@@ -443,6 +448,49 @@ function checkNotYetSpecified(unspecifiedSections: Section[], report: Report): v
 					`Not yet specified holds no item rows: R${group(row, 1)} looks like an item; move it to Items or write it as prose`,
 				);
 			}
+		}
+	}
+}
+
+// Status completed closes the map, so its Not yet specified section must be
+// gone or empty: unspecified work means the destination does not hold yet.
+function checkFogDone(header: SourceLine[], unspecifiedSections: Section[], report: Report): void {
+	const status = header.find(({ text }) => text.startsWith("Status:"));
+	if (status === undefined) return;
+	if (status.text.slice("Status:".length).trim() !== "completed") return;
+	for (const section of unspecifiedSections) {
+		if (section.body.some(({ text }) => text.trim() !== "")) {
+			report(section.headingLine, "the map is not done while Not yet specified holds work");
+			return;
+		}
+	}
+}
+
+// A research decision item settles a question whose findings are discussed in
+// a grilling item, so the two must be wired together while the research is
+// still open: either the research waits on the grilling, or the grilling waits
+// on the research. A resolved item's answer already sits in the decision log,
+// so only planned or in-flight research is checked.
+function checkResearchBlocksGrilling(items: ScannedItem[], report: Report): void {
+	const byId = new Map(items.map((item) => [item.id, item] as const));
+	for (const item of items) {
+		if (item.kind !== "decision" || item.type !== "research") continue;
+		if (!OPEN_STATUSES.has(item.status)) continue;
+		const dependsOnGrilling = (item.details.get("Depends") ?? [])
+			.flatMap((entry) => splitRefs(entry.value))
+			.some((ref) => byId.get(ref)?.type === "grilling");
+		const blocksGrilling = items.some(
+			(other) =>
+				other.type === "grilling" &&
+				(other.details.get("Depends") ?? []).some((entry) =>
+					splitRefs(entry.value).includes(item.id),
+				),
+		);
+		if (!dependsOnGrilling && !blocksGrilling) {
+			report(
+				item.line,
+				"a research-type decision item always blocks the grilling item where its findings are discussed",
+			);
 		}
 	}
 }
