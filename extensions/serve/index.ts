@@ -660,6 +660,9 @@ function issueCommentGateRefusal(
 ): string | null {
 	const issue = payloadField(payload, "issue");
 	const comment = payloadField(payload, "comment");
+	if (payload.action !== "created") {
+		return `issue_comment fire on trigger "${trigger.name}": only created comments fire the chain (got ${JSON.stringify(payload.action ?? null)})`;
+	}
 	const commenter = nestedString(payloadField(comment ?? {}, "user"), "login");
 	const reporter = nestedString(payloadField(issue ?? {}, "user"), "login");
 	if (commenter === null || reporter === null || commenter !== reporter) {
@@ -976,7 +979,7 @@ async function handleWebhookRequest(
 	// author gate reads it back as the provenance anchor. A re-label
 	// overwrites the entry; removing the label kills nothing on disk, but
 	// the payload's own issue.labels check refuses the stale entry.
-	if (event === "labeled") {
+	if (event === "issues" && payload.action === "labeled") {
 		const issue = payloadField(payload, "issue");
 		const issueNumber = issue?.["number"];
 		const label = nestedString(payloadField(payload, "label"), "name");

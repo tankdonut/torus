@@ -963,7 +963,7 @@ function writeReissueServeConfig() {
 					repo: "tankdonut/torus",
 					cwd: GH_CHECKOUT,
 					secret: GITHUB_SECRET,
-					events: ["labeled", "issue_comment"],
+					events: ["issues", "issue_comment"],
 					needsInfoLabel: "needs-info",
 				},
 			},
@@ -1017,7 +1017,7 @@ test("validateTriggers requires needsInfoLabel when events include issue_comment
 		agent: "builder",
 		task: "t",
 		webhook: { path: "/hook/gh" },
-		github: { repo: "o/r", cwd: "/abs/checkout", events: ["labeled", "issue_comment"] },
+		github: { repo: "o/r", cwd: "/abs/checkout", events: ["issues", "issue_comment"] },
 	};
 	assert.match(
 		serve.validateTriggers([base]).error ?? "",
@@ -1050,7 +1050,7 @@ test("a labeled fire with the needs-info label persists the applier login per is
 	openHandles.push(started);
 	try {
 		const hookUrl = `http://127.0.0.1:${started.port}/hook/reissue`;
-		const res = await postGithub(hookUrl, "labeled", JSON.stringify(labeledPayload()));
+		const res = await postGithub(hookUrl, "issues", JSON.stringify(labeledPayload()));
 		assert.equal(res.status, 200, "the labeled fire routes");
 		await res.arrayBuffer();
 		assert.deepEqual(
@@ -1060,7 +1060,7 @@ test("a labeled fire with the needs-info label persists the applier login per is
 		);
 		const relabel = await postGithub(
 			hookUrl,
-			"labeled",
+			"issues",
 			JSON.stringify(labeledPayload({ sender: { login: STRANGER } })),
 		);
 		assert.equal(relabel.status, 200, "the re-label fire routes");
