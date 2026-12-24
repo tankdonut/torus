@@ -349,6 +349,20 @@ test("docs/pi-packages.md exists and documents the pi-package distribution chann
 	}
 });
 
+test("every packaged skill has its skills-guide heading", () => {
+	const guidePath = path.join(root, "docs", "skills-guide.md");
+	assert.ok(existsSync(guidePath), "docs/skills-guide.md does not exist");
+	const guide = readFileSync(guidePath, "utf8");
+	const headings = new Set([...guide.matchAll(/^## ([a-z0-9-]+)$/gm)].map((m) => m[1]));
+	const skillDirs = readdirSync(path.join(root, "skills"), { withFileTypes: true })
+		.filter((e) => e.isDirectory() && existsSync(path.join(root, "skills", e.name, "SKILL.md")))
+		.map((e) => e.name);
+	assert.ok(skillDirs.length > 0, "skill-directory extraction looks broken (found 0)");
+	for (const name of skillDirs) {
+		assert.ok(headings.has(name), `docs/skills-guide.md missing heading for skill: ${name}`);
+	}
+});
+
 test("ACP agent serve half is documented", () => {
 	const serveDoc = readFileSync(path.join(root, "docs", "serve.md"), "utf8");
 	const serveStart = serveDoc.indexOf("## ACP agent (`torus acp-agent`)");
