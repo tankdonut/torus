@@ -107,7 +107,7 @@
 			"zod": "^4.6.6"
 		},
 		"@earendil-works/pi-coding-agent": {
-			"minimatch": "11.0.13"
+			"minimatch": "11.0.15"
 		}
 	}
 }
