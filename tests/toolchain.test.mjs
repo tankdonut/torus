@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -72,6 +81,7 @@ const { default: registerToolchain, PLATFORM_SUPPORT } = await import(
 );
 const { buildSandboxConfig, registerSandbox } = await import("../extensions/sandbox/index.ts");
 const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
+const { linkSeedPlugins, ensureInstalled } = await import("../extensions/toolchain/install.ts");
 
 /** A pi stub that records registerTool calls and one handler per event. */
 const stubPi = () => {
@@ -277,6 +287,168 @@ test("the session report: no missing toolchain, no warning", async () => {
 		delete process.env.TORUS_TOOLCHAIN;
 		process.chdir(fixtureCwd);
 	}
+});
+
+// --- the installer ----------------------------------------------------------
+// The pure installer's two seams, exercised on real temp directories with a
+// recorded-runs stub: the `run` stub records the argv and env it is handed and
+// resolves with a canned result, so the four install cases read off the record.
+
+const recordedRuns = (result) => {
+	const calls = [];
+	return {
+		calls,
+		run: async (argv, env) => {
+			calls.push({ argv, env });
+			return result;
+		},
+	};
+};
+
+const makeSeed = (names) => {
+	const seedDir = makeTempDir("torus-installer-seed-");
+	for (const name of names) {
+		mkdirSync(path.join(seedDir, "plugins", name), { recursive: true });
+		writeFileSync(path.join(seedDir, "plugins", name, "bin"), "hook\n");
+	}
+	return seedDir;
+};
+
+const missingTool = (plugin, version) => ({
+	plugin,
+	version,
+	pathEntries: [],
+	state: "missing",
+});
+
+test("seed links: every plugin source under the seed dir is linked into the data dir, and a second call creates none", () => {
+	const seedDir = makeSeed(["golang", "nodejs"]);
+	const dataDir = makeTempDir("torus-installer-data-");
+
+	assert.equal(linkSeedPlugins(dataDir, seedDir), 2, "one link per seed plugin");
+	assert.equal(
+		readlinkSync(path.join(dataDir, "plugins", "golang")),
+		path.join(seedDir, "plugins", "golang"),
+	);
+	assert.equal(
+		readlinkSync(path.join(dataDir, "plugins", "nodejs")),
+		path.join(seedDir, "plugins", "nodejs"),
+	);
+	assert.equal(linkSeedPlugins(dataDir, seedDir), 0, "the second call creates no links");
+});
+
+test("seed links: an existing link or real directory is left alone, a seed with no plugins creates none", () => {
+	const seedDir = makeSeed(["golang", "nodejs"]);
+	writeFileSync(path.join(seedDir, "plugins", "stray.txt"), "not a plugin\n");
+	const dataDir = makeTempDir("torus-installer-data-");
+	mkdirSync(path.join(dataDir, "plugins", "golang"), { recursive: true });
+	writeFileSync(path.join(dataDir, "plugins", "golang", "marker"), "keep\n");
+	symlinkSync("/nowhere", path.join(dataDir, "plugins", "nodejs"));
+
+	assert.equal(linkSeedPlugins(dataDir, seedDir), 0, "both entries already exist");
+	assert.equal(
+		readFileSync(path.join(dataDir, "plugins", "golang", "marker"), "utf8"),
+		"keep\n",
+		"a real directory is never overwritten",
+	);
+	assert.equal(
+		readlinkSync(path.join(dataDir, "plugins", "nodejs")),
+		"/nowhere",
+		"an existing link is never re-pointed",
+	);
+	assert.ok(!existsSync(path.join(dataDir, "plugins", "stray.txt")), "a seed file is not linked");
+
+	assert.equal(
+		linkSeedPlugins(makeTempDir("torus-installer-data-"), makeTempDir("torus-seed-none-")),
+		0,
+		"no seed plugins dir: no links",
+	);
+});
+
+test("missing without a plugin source: reported with the plugin's name, run never called", async () => {
+	const dataDir = makeTempDir("torus-installer-data-");
+	const { calls, run } = recordedRuns({ status: 0, output: "" });
+
+	const result = await ensureInstalled({
+		tool: missingTool("ghost", "9.9.9"),
+		dataDir,
+		timeoutMs: 1_000,
+		run,
+	});
+
+	assert.deepEqual(result, { installed: false, reason: "ghost" });
+	assert.equal(calls.length, 0, "nothing is fetched for a plugin the image does not pin");
+});
+
+test("an unsafe plugin or version token is reported without touching the filesystem or spawning", async () => {
+	const dataDir = makeTempDir("torus-installer-data-");
+	const { calls, run } = recordedRuns({ status: 0, output: "" });
+
+	const traversal = await ensureInstalled({
+		tool: missingTool("../evil", "9.9.9"),
+		dataDir,
+		timeoutMs: 1_000,
+		run,
+	});
+	const hostileVersion = await ensureInstalled({
+		tool: missingTool("golang", "/bin/sh"),
+		dataDir,
+		timeoutMs: 1_000,
+		run,
+	});
+
+	assert.deepEqual(traversal, { installed: false, reason: "unsafe name ../evil 9.9.9" });
+	assert.deepEqual(hostileVersion, { installed: false, reason: "unsafe name golang /bin/sh" });
+	assert.equal(calls.length, 0, "an unsafe name never reaches the filesystem or the spawn");
+});
+
+test("missing with a plugin source: run receives the asdf install argv with the fixed env over the caller's ambient env", async () => {
+	const dataDir = makeTempDir("torus-installer-data-");
+	mkdirSync(path.join(dataDir, "plugins", "golang"), { recursive: true });
+	const { calls, run } = recordedRuns({ status: 0, output: "" });
+
+	const result = await ensureInstalled({
+		tool: missingTool("golang", "1.25.4"),
+		dataDir,
+		timeoutMs: 1_000,
+		env: { PATH: "/usr/bin:/bin", HOME: "/home/x", ASDF_DATA_DIR: "/elsewhere" },
+		run,
+	});
+
+	assert.deepEqual(result, { installed: true });
+	assert.equal(calls.length, 1);
+	assert.deepEqual(calls[0].argv, ["asdf", "install", "golang", "1.25.4"]);
+	assert.equal(calls[0].env.ASDF_DATA_DIR, dataDir, "the data dir wins over the ambient value");
+	assert.equal(calls[0].env.GIT_TERMINAL_PROMPT, "0");
+	assert.equal(calls[0].env.CI, "1");
+	assert.equal(calls[0].env.PATH, "/usr/bin:/bin", "the caller's ambient env rides along");
+});
+
+test("a failing install: the reason is the last non-empty line, a null status fails too, and a hung run is cut off at the timeout", async () => {
+	const dataDir = makeTempDir("torus-installer-data-");
+	mkdirSync(path.join(dataDir, "plugins", "golang"), { recursive: true });
+	const input = {
+		tool: missingTool("golang", "1.25.4"),
+		dataDir,
+		timeoutMs: 1_000,
+	};
+
+	const failed = await ensureInstalled({
+		...input,
+		run: async () => ({ status: 1, output: "Download failed\n\nSomething went sideways\n\n" }),
+	});
+	assert.deepEqual(failed, { installed: false, reason: "Something went sideways" });
+
+	const nullStatus = await ensureInstalled({
+		...input,
+		run: async () => ({ status: null, output: "spawn attempt died\nlast words\n" }),
+	});
+	assert.deepEqual(nullStatus, { installed: false, reason: "last words" });
+
+	const started = Date.now();
+	const hung = await ensureInstalled({ ...input, timeoutMs: 50, run: () => new Promise(() => {}) });
+	assert.deepEqual(hung, { installed: false, reason: "timeout after 50ms" });
+	assert.ok(Date.now() - started < 5_000, "the cut-off resolves instead of hanging");
 });
 
 // --- the slot-sharing case --------------------------------------------------

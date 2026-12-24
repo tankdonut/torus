@@ -24,6 +24,7 @@ const CHECK_ORDER = [
 	"mcp servers",
 	"lsp",
 	"ast-grep",
+	"toolchain",
 	"tmux",
 	"git identity",
 	"github",
@@ -145,6 +146,7 @@ function doctorEnv(fx) {
 		TORUS_HOME: fx.homeDir,
 		PATH: `${fx.stubBin}${path.delimiter}${process.env.PATH ?? ""}`,
 		TMUX: undefined,
+		ASDF_DATA_DIR: undefined,
 		GIT_CONFIG_GLOBAL: "/dev/null",
 		GIT_CONFIG_SYSTEM: "/dev/null",
 		GIT_AUTHOR_NAME: undefined,
@@ -196,6 +198,8 @@ test("full check set resolves in the documented order with stable statuses and d
 	assert.equal(byName.lsp.detail, "typescript-language-server on PATH");
 	assert.equal(byName["ast-grep"].status, "ok");
 	assert.equal(byName["ast-grep"].detail, "sg on PATH");
+	assert.equal(byName.toolchain.status, "ok");
+	assert.equal(byName.toolchain.detail, path.join(fx.homeDir, "asdf"));
 	assert.equal(byName.tmux.status, "warn");
 	assert.equal(byName.tmux.detail, "installed but not in a tmux session (no live panes)");
 	assert.equal(byName["git identity"].status, "warn");
@@ -212,8 +216,8 @@ test("full check set resolves in the documented order with stable statuses and d
 	assert.equal(byName.platform.status, "ok");
 	assert.equal(byName.platform.detail, "no gate decisions recorded");
 	const report = formatDoctorReport(checks);
-	assert.match(report, /^torus doctor — 13 checks: 0 fail, 5 warn/);
-	assert.equal(report.split("\n").length, 14);
+	assert.match(report, /^torus doctor — 14 checks: 0 fail, 5 warn/);
+	assert.equal(report.split("\n").length, 15);
 });
 
 test("engine check reports ok when the pin matches the running version", async (t) => {

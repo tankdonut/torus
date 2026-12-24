@@ -310,15 +310,15 @@ Masked paths in built-in tool headers: every built-in tool (`read`, `edit`, `wri
 
 ### `toolchain`
 
-Puts the toolchains a repository's `.tool-versions` declares on the `bash` tool's `PATH` for the session, points the package-manager caches at the torus home, and reports missing toolchains once per session. Off by default; registering it with the knob off adds nothing.
+Puts the toolchains a repository's `.tool-versions` declares on the `bash` tool's `PATH` for the session, points the package-manager caches at the torus home, installs the toolchains still missing after the first resolution from the seed's pinned plugin sources, and reports what is still missing once per session. Off by default; registering it with the knob off adds nothing.
 
 | Tool | Purpose |
 |---|---|
 | `bash` | Re-registered through the shared `bash-spawn` module (never a second registration): the spawn hook leads `PATH` with the resolved toolchain directories at every spawn; with `pathmask` on (the pinned manifest order), the tool also carries pathmask's masked `renderCall` |
 
-- **Hooks:** `session_start` starts the resolution as a memoized promise; `tool_call` awaits it before the session's first bash call; a resolution with missing toolchains produces one `ui.notify` warning naming each asdf plugin and version, once per session (none produces no warning)
+- **Hooks:** `session_start` starts the resolution as a memoized promise: resolve, link every plugin source under the seed dir's `plugins/` into the data dir (existing entries left alone), then one install pass over the tools still `missing`, each through `asdf install <plugin> <version>` with `ASDF_DATA_DIR`, `GIT_TERMINAL_PROMPT=0`, and `CI=1` in its environment under a fifteen-minute timeout, and only when the tool's asdf plugin has a source under the data dir (a plugin the image does not pin is reported by name, never fetched), then a fresh resolve on the same input; `tool_call` awaits the same memoized promise before the session's first bash call, so the pass runs once per session and a second await never re-runs it; a resolution with toolchains still missing after the pass produces one `ui.notify` warning naming each asdf plugin and version, once per session (none produces no warning)
 - **Env:** `TORUS_TOOLCHAIN=0` disables; any other set value (including `1`) enables (config: `toolchain.enabled`). When on, the cache variables `ASDF_DATA_DIR` (`<torus home>/asdf` unless already set), `GOPATH`, `GOMODCACHE`, `GOCACHE`, and `npm_config_cache` are added to `process.env` only where unset, so delegated children inherit them through the engine-child env spread and the sandbox's install-cache widening reads them unchanged; the spawn hook's `PATH` change reaches only bash commands, never a child's own `process.env.PATH`
-- **Interactions:** the resolution reads the nearest `.tool-versions` (then the torus home's), the data dir from `ASDF_DATA_DIR` or `<torus home>/asdf`, and the seed dir `~/.asdf`; each plugin's `list-bin-paths` hook runs when present. The `bash` registration goes through `extensions/bash-spawn.ts`, shared with `pathmask`: the first registration wins and the hook consults the contributors live at every spawn, so the composition holds in both orders (a custom composition loading `toolchain` first registers a `bash` tool without pathmask's `renderCall`; that configuration is not shipped)
+- **Interactions:** the resolution reads the nearest `.tool-versions` (then the torus home's), the data dir from `ASDF_DATA_DIR` or `<torus home>/asdf`, and the seed dir `~/.asdf`; each plugin's `list-bin-paths` hook runs when present, and an install runs the plugin's own hook code already linked under the data dir: the extension's asdf spawns pass through neither the automode judgment nor the sandbox extension, which judge tool calls only. The `bash` registration goes through `extensions/bash-spawn.ts`, shared with `pathmask`: the first registration wins and the hook consults the contributors live at every spawn, so the composition holds in both orders (a custom composition loading `toolchain` first registers a `bash` tool without pathmask's `renderCall`; that configuration is not shipped). `/doctor` reports the `toolchain` check beside `ast-grep`: ok when `asdf` is on the `PATH`, with the effective data dir (`ASDF_DATA_DIR` or `<torus home>/asdf`) as its detail
 
 ### `interactive`
 
@@ -447,7 +447,7 @@ The judge prompts carry rule prose in a fixed tier order: environment context, s
 
 One-command health check.
 
-- **Commands:** `/doctor`: engine pin drift vs the `package.json` pin, provider auth (`auth.json`), default provider, MCP wiring, LSP binary, `sg` (ast-grep), tmux, git identity (as a commit would carry it), GitHub readiness (`gh` at the tracker's floor, then `gh auth status`), torus home writability (honoring `TORUS_HOME`), sandbox state, and platform support decisions; each check reports ok/warn/fail
+- **Commands:** `/doctor`: engine pin drift vs the `package.json` pin, provider auth (`auth.json`), default provider, MCP wiring, LSP binary, `sg` (ast-grep), the asdf toolchain (its effective data dir), tmux, git identity (as a commit would carry it), GitHub readiness (`gh` at the tracker's floor, then `gh auth status`), torus home writability (honoring `TORUS_HOME`), sandbox state, and platform support decisions; each check reports ok/warn/fail
 
 No tools or hooks.
 

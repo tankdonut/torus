@@ -37,6 +37,9 @@ Agent-writable files that trusted processes consume:
 | `~/.torus/state/--<project>--/teams/<id>/team.json` + `tasks.json` | Team tools (`team_status`, `team_task_*`, and `team_respawn`, which revives members from the persisted spec) | Partial. Agent and member names are gated to `^[a-z0-9-]+$` before reaching shell command lines or tmux format strings; tasklist updates take a lock and re-read on mtime change. Spec and task text are otherwise consumed as-is. |
 | Monitor commands (`torus_monitor`, `torus_monitor_stop`) | `extensions/monitor/index.ts` re-executes the stored command string via `bash -c` on an interval for the session's lifetime | **Unmitigated.** Bounded to 5 monitors, ≥ 5 s interval, 30 s per run, but the command executes with the session user's privileges on every tick. |
 | `~/.pi/mcp.json` | The pi engine reads MCP server configs; `command` / `args` entries spawn local processes at session start | **Unmitigated by torus.** Engine-owned user config. torus's own registrations (`context7`, `grep_app`) are remote URLs registered in-session, with no local spawn. |
+| `.tool-versions` (nearest to the session cwd, then the torus home's) | `extensions/toolchain`: the declared plugins and versions drive `asdf install` into the data dir, and the resolved toolchain directories lead the bash tool's `PATH` | Partial. The file is repo-controlled (it ships with the checkout), and an install spawns only the plugin hooks already present under the data or seed dir; a plugin the image does not pin has no source and is reported, never fetched. |
+
+The toolchain extension's own `asdf` spawns (plugin installs) pass through neither the automode judgment nor the sandbox extension, which judge tool calls only: the install pass runs inside the extension's resolution chain, not as agent tool calls, so it is not judged, logged, or confined the way a bash call is.
 
 ## Serve (headless listener)
 

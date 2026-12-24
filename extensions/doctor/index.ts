@@ -22,6 +22,7 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 	deps: [
 		{ name: "git", required: false, note: "identity check" },
 		{ name: "tmux", required: false, note: "pane check" },
+		{ name: "asdf", required: false, note: "toolchain installs" },
 	],
 };
 
@@ -192,6 +193,22 @@ function astGrepCheck(): CheckResult {
 	};
 }
 
+/** The effective toolchain data dir: the env value, else the torus home's asdf dir. */
+function toolchainDataDir(): string {
+	return process.env["ASDF_DATA_DIR"] ?? path.join(torusHome(), "asdf");
+}
+
+function toolchainCheck(): CheckResult {
+	const present = which("asdf");
+	return present
+		? { name: "toolchain", status: "ok", detail: toolchainDataDir() }
+		: {
+				name: "toolchain",
+				status: "warn",
+				detail: "asdf absent — .tool-versions toolchains will not install",
+			};
+}
+
 function tmuxCheck(): CheckResult {
 	const present = which("tmux");
 	const inSession = Boolean(process.env["TMUX"]);
@@ -338,6 +355,7 @@ export async function runDoctorChecks(
 		mcpCheck(repoRoot),
 		lspCheck(),
 		astGrepCheck(),
+		toolchainCheck(),
 		tmuxCheck(),
 		gitIdentityCheck(repoRoot),
 		githubCheck(),
@@ -351,7 +369,7 @@ export async function runDoctorChecks(
 export function registerDoctor(pi: ExtensionAPI): void {
 	pi.registerCommand("doctor", {
 		description:
-			"Health-check torus: engine pin, auth, MCP, LSP, ast-grep, tmux, git, GitHub, state dirs",
+			"Health-check torus: engine pin, auth, MCP, LSP, ast-grep, toolchain, tmux, git, GitHub, state dirs",
 		handler: async (_args, ctx) => {
 			const { resolveEngineBin } = await import("../engine-child.ts");
 			const { repoRoot } = await import("../registry.ts");
