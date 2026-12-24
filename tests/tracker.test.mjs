@@ -55,6 +55,9 @@ const DEFAULT_LABELS = {
 const FORCED_GITHUB_MESSAGE =
 	"kind is github but origin is not a GitHub remote; point origin at GitHub or set kind local";
 
+/** The two location knobs when nothing sets them, inside every resolveTrackerConfig result. */
+const PATHS = { issuesPath: "docs/issues", initiativesPath: "docs/initiatives" };
+
 const tmpDirs = [];
 function tmpDir(prefix) {
 	const dir = mkdtempSync(path.join(tmpdir(), prefix));
@@ -518,7 +521,12 @@ test("config: a GitHub ssh origin detects github with owner/repo and default lab
 		cwd: gitRepo("git@github.com:acme/widgets.git"),
 		stderr: out.stderr,
 	});
-	assert.deepEqual(resolved, { kind: "github", repo: "acme/widgets", labels: DEFAULT_LABELS });
+	assert.deepEqual(resolved, {
+		kind: "github",
+		repo: "acme/widgets",
+		...PATHS,
+		labels: DEFAULT_LABELS,
+	});
 	assert.equal(out.lines.length, 0);
 });
 
@@ -528,7 +536,12 @@ test("config: an https origin ending in .git detects the same repo", () => {
 		cwd: gitRepo("https://github.com/acme/widgets.git"),
 		stderr: out.stderr,
 	});
-	assert.deepEqual(resolved, { kind: "github", repo: "acme/widgets", labels: DEFAULT_LABELS });
+	assert.deepEqual(resolved, {
+		kind: "github",
+		repo: "acme/widgets",
+		...PATHS,
+		labels: DEFAULT_LABELS,
+	});
 	assert.equal(out.lines.length, 0);
 });
 
@@ -536,7 +549,7 @@ test("config: a GitLab ssh origin and a repo without origin both detect local", 
 	const out = sink();
 	for (const origin of ["git@gitlab.com:acme/widgets.git", undefined]) {
 		const resolved = resolveTrackerConfig({ cwd: gitRepo(origin), stderr: out.stderr });
-		assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+		assert.deepEqual(resolved, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 	}
 	assert.equal(out.lines.length, 0);
 });
@@ -544,7 +557,7 @@ test("config: a GitLab ssh origin and a repo without origin both detect local", 
 test("config: a missing cwd detects local", () => {
 	const out = sink();
 	const resolved = resolveTrackerConfig({ cwd: path.join(HOME, "missing"), stderr: out.stderr });
-	assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+	assert.deepEqual(resolved, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 	assert.equal(out.lines.length, 0);
 });
 
@@ -577,14 +590,14 @@ test("config: TORUS_TRACKER=off returns off with no repo", () => {
 	const out = sink();
 	const cwd = gitRepo("git@github.com:acme/widgets.git");
 	const resolved = withTrackerEnv("off", () => resolveTrackerConfig({ cwd, stderr: out.stderr }));
-	assert.deepEqual(resolved, { kind: "off", repo: null, labels: DEFAULT_LABELS });
+	assert.deepEqual(resolved, { kind: "off", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 });
 
 test("config: TORUS_TRACKER=local overrides a GitHub origin", () => {
 	const out = sink();
 	const cwd = gitRepo("git@github.com:acme/widgets.git");
 	const resolved = withTrackerEnv("local", () => resolveTrackerConfig({ cwd, stderr: out.stderr }));
-	assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+	assert.deepEqual(resolved, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 });
 
 test("config: a project kind local is honored in a GitHub-origin repo", () => {
@@ -593,7 +606,7 @@ test("config: a project kind local is honored in a GitHub-origin repo", () => {
 		tracker: { kind: "local" },
 	});
 	const resolved = resolveTrackerConfig({ cwd, stderr: out.stderr });
-	assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+	assert.deepEqual(resolved, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 	assert.equal(out.lines.length, 0);
 });
 
@@ -609,7 +622,7 @@ test("config: ssh.github.com, a port, a password-bearing userinfo, and a mixed-c
 		["https://github.com/acme/widgets/", "acme/widgets"],
 	]) {
 		const resolved = resolveTrackerConfig({ cwd: gitRepo(origin), stderr: out.stderr });
-		assert.deepEqual(resolved, { kind: "github", repo, labels: DEFAULT_LABELS }, origin);
+		assert.deepEqual(resolved, { kind: "github", repo, ...PATHS, labels: DEFAULT_LABELS }, origin);
 	}
 	assert.equal(out.lines.length, 0);
 });
@@ -638,7 +651,11 @@ test("config: github.com as a path segment, a look-alike host, a misplaced autho
 	const out = sink();
 	for (const origin of NOT_GITHUB_ORIGINS) {
 		const resolved = resolveTrackerConfig({ cwd: gitRepo(origin), stderr: out.stderr });
-		assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS }, origin);
+		assert.deepEqual(
+			resolved,
+			{ kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS },
+			origin,
+		);
 	}
 	assert.equal(out.lines.length, 0);
 });
@@ -674,18 +691,18 @@ test("config: a project kind local and TORUS_TRACKER=off never run git; a detect
 	try {
 		const out = sink();
 		const resolved = resolveTrackerConfig({ cwd: repo, stderr: out.stderr });
-		assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+		assert.deepEqual(resolved, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 		assert.equal(existsSync(marker), false, "a project kind local ran git");
 		const off = withTrackerEnv("off", () =>
 			resolveTrackerConfig({ cwd: repo, stderr: out.stderr }),
 		);
-		assert.deepEqual(off, { kind: "off", repo: null, labels: DEFAULT_LABELS });
+		assert.deepEqual(off, { kind: "off", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 		assert.equal(existsSync(marker), false, "TORUS_TRACKER=off ran git");
 		rmSync(path.join(repo, ".torus", "config.json"));
 		_resetConfigCache();
 		const detected = resolveTrackerConfig({ cwd: repo, stderr: out.stderr });
 		// The fake git fails, so the detect has no origin to read and lands on local.
-		assert.deepEqual(detected, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+		assert.deepEqual(detected, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 		assert.equal(existsSync(marker), true, "a detect did not run git");
 		assert.equal(readFileSync(marker, "utf8"), "remote get-url origin\n");
 		assert.equal(out.lines.length, 0);
@@ -703,7 +720,7 @@ test("config: a user tracker.kind local is honored in a GitHub-origin repo", () 
 		const out = sink();
 		const cwd = gitRepo("git@github.com:acme/widgets.git");
 		const resolved = resolveTrackerConfig({ cwd, stderr: out.stderr });
-		assert.deepEqual(resolved, { kind: "local", repo: null, labels: DEFAULT_LABELS });
+		assert.deepEqual(resolved, { kind: "local", repo: null, ...PATHS, labels: DEFAULT_LABELS });
 		assert.equal(out.lines.length, 0);
 	} finally {
 		rmSync(file);
@@ -732,6 +749,7 @@ test("config: a user tracker.labels kind override beats the project's through re
 		assert.deepEqual(resolved, {
 			kind: "github",
 			repo: "acme/widgets",
+			...PATHS,
 			labels: {
 				...DEFAULT_LABELS,
 				kind: { spec: "user:plan", ticket: "user:task" },
@@ -743,6 +761,94 @@ test("config: a user tracker.labels kind override beats the project's through re
 		rmSync(file);
 		_resetConfigCache();
 	}
+});
+
+test("config: tracker.issuesPath resolves the store root and an empty value keeps the default", () => {
+	const out = sink();
+	const cwd = withProjectConfig(gitRepo(), { tracker: { issuesPath: "state/tickets" } });
+	const resolved = resolveTrackerConfig({ cwd, stderr: out.stderr });
+	assert.deepEqual(resolved, {
+		kind: "local",
+		repo: null,
+		issuesPath: "state/tickets",
+		initiativesPath: "docs/initiatives",
+		labels: DEFAULT_LABELS,
+	});
+	assert.equal(out.lines.length, 0);
+	const empty = withProjectConfig(gitRepo(), { tracker: { issuesPath: "" } });
+	const emptyResolved = resolveTrackerConfig({ cwd: empty, stderr: out.stderr });
+	assert.equal(emptyResolved.issuesPath, "docs/issues");
+	assert.equal(out.lines.length, 0);
+});
+
+test("config: tracker.issuesPath that is absolute or carries a .. component is refused with exit code 2", () => {
+	const out = sink();
+	for (const bad of ["/tmp/store", "C:\\store", "../outside", "docs/../escape", "..\\escape"]) {
+		const cwd = withProjectConfig(gitRepo(), { tracker: { issuesPath: bad } });
+		assert.throws(
+			() => resolveTrackerConfig({ cwd, stderr: out.stderr }),
+			(error) =>
+				error instanceof TrackerError &&
+				error.exitCode === 2 &&
+				error.message.includes(JSON.stringify(bad)),
+			bad,
+		);
+	}
+	assert.equal(out.lines.length, 0);
+});
+
+test("config: initiatives.path resolves the initiative directory and refuses the same shapes", () => {
+	const out = sink();
+	const cwd = withProjectConfig(gitRepo(), { initiatives: { path: "notes/initiatives" } });
+	const resolved = resolveTrackerConfig({ cwd, stderr: out.stderr });
+	assert.equal(resolved.initiativesPath, "notes/initiatives");
+	assert.equal(resolved.issuesPath, "docs/issues");
+	assert.equal(out.lines.length, 0);
+	for (const bad of ["/abs", "a/../b"]) {
+		const refused = withProjectConfig(gitRepo(), { initiatives: { path: bad } });
+		assert.throws(
+			() => resolveTrackerConfig({ cwd: refused, stderr: out.stderr }),
+			(error) =>
+				error instanceof TrackerError &&
+				error.exitCode === 2 &&
+				error.message.includes("initiatives.path"),
+			bad,
+		);
+	}
+});
+
+test("config: the resolved issuesPath drives the local backend's store, and nothing lands under docs/issues", async () => {
+	const cwd = withProjectConfig(gitRepo(), {
+		tracker: { kind: "local", issuesPath: "state/tickets" },
+	});
+	const out = sink();
+	const resolved = resolveTrackerConfig({ cwd, stderr: out.stderr });
+	const backend = createLocalBackend({
+		cwd,
+		stem: STEM,
+		labels: DEFAULT_LABELS,
+		issuesPath: resolved.issuesPath,
+	});
+	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
+	assert.match(
+		readFileSync(path.join(cwd, "state", "tickets", STEM, "issue.md"), "utf8"),
+		/^Plan: tracker-plan$/m,
+	);
+	assert.ok(!existsSync(path.join(cwd, "docs")), "no default store was created");
+});
+
+test("config: the local backend refuses an issuesPath with a .. component at creation", () => {
+	assert.throws(
+		() =>
+			createLocalBackend({
+				cwd: ".",
+				stem: null,
+				labels: DEFAULT_LABELS,
+				issuesPath: "../outside",
+			}),
+		(error) =>
+			error instanceof TrackerError && error.exitCode === 2 && error.message.includes("../outside"),
+	);
 });
 
 // ---- errors ----

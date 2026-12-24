@@ -1,7 +1,8 @@
 /**
  * torus tracker — the local markdown backend.
  *
- * The store is `<cwd>/docs/issues/`: one directory per plan stem holding
+ * The store is `<cwd>/<issuesPath>/` (`docs/issues` by default, per the
+ * `tracker.issuesPath` knob): one directory per plan stem holding
  * the parent `issue.md` and one `NN-<slug>.md` per ticket, numbered in publish order.
  * Markdown a team can read, hand-edit, and commit is the point, so a ticket
  * file is a header block (`Key: value` lines up to the first blank line), the
@@ -20,8 +21,9 @@
  *
  * The stem scopes every write to its directory and `listTickets` to that
  * plan; a null stem reads every plan directory and makes every write throw.
- * A write never goes through a symbolic link: a symlinked `docs`, store,
- * or plan directory refuses it (exit code 2) before anything is created, a
+ * A write never goes through a symbolic link: a symlinked directory on the
+ * store's path (the store root's own directories, the store,
+ * or plan directory) refuses it (exit code 2) before anything is created, a
  * symlinked spec or ticket file the store would create refuses it the same
  * way, and the null-stem listing skips a symlinked plan directory (lstat,
  * not stat).
@@ -40,14 +42,21 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { hasCode } from "../fsutil.ts";
+import { DEFAULT_ISSUES_PATH, resolveRelativePath } from "./config.ts";
 import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
 import { attentionState } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { ResolvedLabels } from "./labels.ts";
 
 export interface LocalBackendInput {
-	/** Repository root: the store is `<cwd>/docs/issues/`. */
+	/** Repository root: the store is `<cwd>/<issuesPath>/`. */
 	cwd: string;
+	/**
+	 * Store root of the local backend, repository-relative; unset (or empty)
+	 * keeps `docs/issues`. An absolute path or one with a `..` component is
+	 * refused at creation, before anything is written.
+	 */
+	issuesPath?: string;
 	/**
 	 * Plan stem whose directory every write lands in and `listTickets` reads;
 	 * validated at creation (`validateStem`), before anything is written.
@@ -82,7 +91,17 @@ interface TicketDoc {
 }
 
 export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
-	const store = path.join(input.cwd, "docs", "issues");
+	const issuesPath = resolveRelativePath(
+		DEFAULT_ISSUES_PATH,
+		"tracker.issuesPath",
+		input.issuesPath,
+	);
+	const store = path.join(input.cwd, issuesPath);
+	/** Every directory on the store's own path, repository root aside: the symlink walk covers them. */
+	const storeDirs = issuesPath
+		.split(/[\\/]+/)
+		.filter((component) => component !== "" && component !== ".")
+		.map((_, index, components) => path.join(input.cwd, ...components.slice(0, index + 1)));
 	const stem = input.stem === null ? null : validateStem(input.stem);
 
 	/** The plan directory a write lands in; a backend without a stem only reads, and no write goes through a symbolic link. */
@@ -94,7 +113,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			);
 		}
 		const dir = path.join(store, stem);
-		for (const component of [path.join(input.cwd, "docs"), store, dir]) {
+		for (const component of [...storeDirs, dir]) {
 			if (lstatKind(component) === "symlink") {
 				throw new TrackerError(
 					`${operation}: ${component} is a symlink; the local tracker store refuses to write through one`,

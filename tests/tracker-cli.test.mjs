@@ -201,8 +201,11 @@ function assertPointerShape(text) {
 	);
 	assert.match(
 		text,
-		/^Reference this file from the repository's `AGENTS\.md`, as `@docs\/agents\/tracker\.md`\./m,
+		/^Reference this file from the repository's `AGENTS\.md`, as the exact line `@docs\/agents\/tracker\.md` on a line of its own under a suitable existing section\./m,
 	);
+	assert.match(text, /^## Locations$/m);
+	assert.ok(text.includes("/<slug>.md`"), "names the initiative directory");
+	assert.ok(text.includes("initiatives.path"), "names the initiatives knob");
 	// A pointer, not a store: no label name and no table.
 	for (const label of INIT_LABELS) {
 		assert.ok(!text.includes(label), `the pointer does not list the label ${label}`);
@@ -571,6 +574,10 @@ test("local: init creates docs/agents/ with a pointer naming the local backend, 
 		text,
 		/^Kind `local`: committed markdown under `docs\/issues\/`\. Commit the directory with the work\.$/m,
 	);
+	assert.match(
+		text,
+		/^The store lives at `docs\/issues\/` \(`tracker\.issuesPath` in the torus config\): one directory per plan stem, committed with the work\./m,
+	);
 	assertPointerShape(text);
 
 	const before = [text, statSync(file).mtimeMs];
@@ -580,6 +587,36 @@ test("local: init creates docs/agents/ with a pointer naming the local backend, 
 		before,
 		"and leaves the pointer byte-identical",
 	);
+});
+
+test("local: init writes the pointer with the configured store and initiative paths", () => {
+	const fresh = gitRepo();
+	mkdirSync(path.join(fresh, ".torus"));
+	writeFileSync(
+		path.join(fresh, ".torus", "config.json"),
+		`${JSON.stringify({
+			tracker: { issuesPath: "state/tickets" },
+			initiatives: { path: "notes/initiatives" },
+		})}\n`,
+	);
+	const out = run(["init"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(out.stderr, "");
+	const text = readFileSync(path.join(fresh, POINTER), "utf8");
+	assert.match(
+		text,
+		/^Kind `local`: committed markdown under `state\/tickets\/`\. Commit the directory with the work\.$/m,
+	);
+	assert.match(
+		text,
+		/^The store lives at `state\/tickets\/` \(`tracker\.issuesPath` in the torus config\): one directory per plan stem, committed with the work\./m,
+	);
+	assert.match(
+		text,
+		/`state\/tickets\/` \(`tracker\.issuesPath` in the torus config\): one directory per plan stem, committed with the work\. The initiative files live at `notes\/initiatives\/<slug>\.md` \(`initiatives\.path`\), committed with the work they direct\./,
+	);
+	assert.ok(!text.includes("docs/issues"), "no default path remains in the pointer");
+	assertPointerShape(text);
 });
 
 test("init keeps a docs/agents/tracker.md that already exists, byte-identical", () => {
@@ -2311,6 +2348,11 @@ test("github: init prints the kind, the repo, and the fifteen labels it created"
 test("github: the pointer names the github backend, the repository, and where its labels are", () => {
 	const text = readFileSync(path.join(ghRepo, POINTER), "utf8");
 	assert.match(text, /^Kind `github`: `acme\/widgets` on GitHub, through `gh`\.$/m);
+	assert.match(
+		text,
+		/^The initiative files live at `docs\/initiatives\/<slug>\.md` \(`initiatives\.path` in the torus config\), committed with the work they direct\.$/m,
+	);
+	assert.ok(!text.includes("The store lives at"), "a github tracker names no local store");
 	assert.match(
 		text,
 		/^`init` from the same CLI creates every label the repository lacks, so the repository's own labels are the vocabulary in use\.$/m,

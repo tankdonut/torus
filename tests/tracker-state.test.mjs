@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -365,6 +365,29 @@ async function publishOne(backend) {
 		[],
 	);
 }
+
+test("local: a configured issuesPath relocates the store, and publish and applyState land there", async () => {
+	const cwd = tmpDir("torus-tracker-local-");
+	const tracker = createLocalBackend({
+		cwd,
+		stem: STEM,
+		labels: LABELS,
+		issuesPath: "state/tickets",
+	});
+	backends.push(tracker);
+	const ref = await publishOne(tracker);
+	await tracker.applyState(ref, { state: "ready-for-agent" });
+	const dir = path.join(cwd, "state", "tickets", STEM);
+	const file = readFileSync(
+		path.join(
+			dir,
+			readdirSync(dir).find((name) => name.startsWith("01-")),
+		),
+		"utf8",
+	);
+	assert.match(file, /^State: ready-for-agent$/m);
+	assert.ok(!existsSync(path.join(cwd, "docs")), "no default store was created");
+});
 
 test("local: applyState gains State and Category lines after the existing keys, and the file reparses with its facts unchanged", async () => {
 	const cwd = tmpDir("torus-tracker-local-");

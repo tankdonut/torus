@@ -9,7 +9,7 @@ You own long-horizon initiative state. One initiative outlives many torus-plan a
 
 ## Location
 
-`docs/initiatives/<slug>.md` in the host repository, committed with the work it directs: the file is a project artifact, not planning metadata.
+`initiatives.path` from the torus config (project or user file, read like any knob) gives the directory, default `docs/initiatives`: the file is `<path>/<slug>.md`, so `docs/initiatives/<slug>.md` by default, in the host repository, committed with the work it directs. The file is a project artifact, not planning metadata.
 
 The `<slug>` is the file's basename without `.md`, so the slug IS the stem: one file per initiative, named for the initiative and stable for its life; the plans you feed carry its repo-relative path back as their stamp.
 
@@ -53,7 +53,7 @@ One file per initiative, machine-checked. `assets/INITIATIVE.example.md` in this
 
    Run it after `create` and after every `sync`, where statuses change. The command closes the ticket of an item that left the planned or in-flight set. On GitHub, run `init` once per host repository first; it creates the labels.
    The command lints first and exits 2 on a violation, writing nothing. It publishes one decision spec, titled from the H1, and one ticket per planned or in-flight item, task id `R<n>`. The spec's body is the initiative's map: the gist, one `## Now` / `## Next` / `## Later` section per lane with `- R<n>. <title> — <status>` rows, the `## Decisions so far` rows, and the closing pointer to the initiative file. Each `Depends:` ref to a planned or in-flight item becomes a blocked-by edge. A rerun restates a missing edge and refreshes the map body in place, printing a `map <stem> -> #<ref>` line only when the body changed; on an unchanged initiative it prints nothing.
-   The initiative file lives in the host repository (`docs/initiatives/<slug>.md`, see Location), committed with the work. The projection lives in the host repository's tracker. The path you hand `--roadmap` is the initiative file's repo-relative path.
+   The initiative file lives in the host repository at the Location path (`initiatives.path`, default `docs/initiatives`), committed with the work. The projection lives in the host repository's tracker. The path you hand `--roadmap` is the initiative file's repo-relative path.
    The tracker is a projection and a claim surface only. Set every status in the initiative file and run `project` to carry it out; never read a status back from the tracker. The initiative file stays the canonical source.
    The stem is the initiative file's basename without `.md`, so it is the Location's `<slug>`. The stem is the claim surface. Another session names it to see what is ready and to take a ticket:
 

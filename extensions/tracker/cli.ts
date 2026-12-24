@@ -570,11 +570,16 @@ function buildTracker(
 			},
 		};
 	}
-	const backend = createLocalBackend({ cwd: repo, stem, labels: config.labels });
+	const backend = createLocalBackend({
+		cwd: repo,
+		stem,
+		labels: config.labels,
+		issuesPath: config.issuesPath,
+	});
 	return {
 		backend,
 		async publishSpec(spec) {
-			const file = stem === null ? null : path.join(repo, "docs", "issues", stem, "issue.md");
+			const file = stem === null ? null : path.join(repo, config.issuesPath, stem, "issue.md");
 			const existed = file !== null && existsSync(file);
 			const ref = await backend.publishSpec(spec);
 			return { ref, created: !existed };
@@ -669,7 +674,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		github
 			? "The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one ticket per wave task. Raw issues and external pull requests go through triage on the same tracker."
-			: "The tracker keeps torus plans as committed markdown under `docs/issues/`: one spec per plan, one ticket per wave task. Triage applies to those tickets; the store holds no raw issues.",
+			: `The tracker keeps torus plans as committed markdown under \`${config.issuesPath}/\`: one spec per plan, one ticket per wave task. Triage applies to those tickets; the store holds no raw issues.`,
 		"",
 		"This file points at the backend, the label vocabulary, and the conventions without copying any of them. `init` wrote it and leaves it alone from then on, so edit it freely.",
 		"",
@@ -677,7 +682,13 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		github
 			? `Kind \`github\`: \`${config.repo ?? "the GitHub repository"}\` on GitHub, through \`gh\`.`
-			: "Kind `local`: committed markdown under `docs/issues/`. Commit the directory with the work.",
+			: `Kind \`local\`: committed markdown under \`${config.issuesPath}/\`. Commit the directory with the work.`,
+		"",
+		"## Locations",
+		"",
+		github
+			? `The initiative files live at \`${config.initiativesPath}/<slug>.md\` (\`initiatives.path\` in the torus config), committed with the work they direct.`
+			: `The store lives at \`${config.issuesPath}/\` (\`tracker.issuesPath\` in the torus config): one directory per plan stem, committed with the work. The initiative files live at \`${config.initiativesPath}/<slug>.md\` (\`initiatives.path\`), committed with the work they direct.`,
 		"",
 		"## Label vocabulary",
 		"",
@@ -718,7 +729,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		"## Reference this file",
 		"",
-		"Reference this file from the repository's `AGENTS.md`, as `@docs/agents/tracker.md`. An agent harness that follows `AGENTS.md` conventions then finds the tracker workflow without torus-specific state.",
+		"Reference this file from the repository's `AGENTS.md`, as the exact line `@docs/agents/tracker.md` on a line of its own under a suitable existing section. An agent harness that follows `AGENTS.md` conventions then finds the tracker workflow without torus-specific state.",
 	]
 		.join("\n")
 		.concat("\n");

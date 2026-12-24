@@ -746,6 +746,10 @@ const TITLE = "torus setup: choose what to do";
 const APPLY_BOTH = "Apply: run tracker init, add @docs/agents/tracker.md to AGENTS.md";
 const APPLY_INIT = "Apply: run tracker init";
 const DRAFT_SCOPE = "Draft docs/SCOPE.md";
+const LOCATIONS = "Set the artifact locations";
+const LOCATIONS_TITLE = "torus setup: the two artifact locations";
+const KEEP_LOCATIONS = "Keep the defaults (store docs/issues, initiatives docs/initiatives)";
+const CUSTOM_LOCATIONS = "Set custom paths";
 const HAND_OFF = "Hand the rest to the session";
 const DONE = "Done";
 
@@ -774,7 +778,7 @@ test("Done, or an unanswered dialog, ends the command with no further call and n
 	const report = formatCheckReport("torus setup: widgets", bareChecks(fx.repo));
 	const done = await runFlow(fx, fx.repo, { select: [DONE, APPLY_BOTH] });
 	assert.deepEqual(done.dialogs, [
-		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE] },
 	]);
 	assert.deepEqual(done.notifications, [{ message: report, type: "warning" }]);
 	const unanswered = await runFlow(fx, fx.repo, { select: [undefined, APPLY_BOTH] });
@@ -834,7 +838,7 @@ test("a work-tree root without a .git entry reports the warning and opens no dia
 	assert.deepEqual(snapshot(fx.base), before);
 });
 
-test("a repository with nothing left to do is information, and the dialog offers Done alone", async () => {
+test("a repository with nothing left to do is information, and the dialog offers the locations question beside Done", async () => {
 	const fx = readyFixture();
 	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [DONE] });
 	assert.deepEqual(
@@ -844,7 +848,7 @@ test("a repository with nothing left to do is information, and the dialog offers
 	assert.ok(
 		notifications[0].message.startsWith("torus setup: widgets — 9 checks: 0 fail, 0 warn\n"),
 	);
-	assert.deepEqual(dialogs, [{ kind: "select", title: TITLE, shown: [DONE] }]);
+	assert.deepEqual(dialogs, [{ kind: "select", title: TITLE, shown: [LOCATIONS, DONE] }]);
 });
 
 // ---- Apply ----
@@ -867,8 +871,8 @@ test("Apply runs tracker init and appends the AGENTS.md reference behind one con
 		{ SETUP_GH_LOG: log },
 	);
 	assert.deepEqual(dialogs, [
-		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
-		{ kind: "select", title: TITLE, shown: [APPLY_INIT, DRAFT_SCOPE, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_INIT, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE] },
 	]);
 	assert.ok(
 		existsSync(path.join(fx.repo, "docs", "agents", "tracker.md")),
@@ -936,7 +940,7 @@ test("a second Apply names tracker init alone, and AGENTS.md and the pointer sta
 	assert.deepEqual(dialogs[0], {
 		kind: "select",
 		title: TITLE,
-		shown: [APPLY_INIT, DRAFT_SCOPE, HAND_OFF, DONE],
+		shown: [APPLY_INIT, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE],
 	});
 	const report = formatCheckReport("torus setup: widgets", appliedChecks(fx.repo));
 	assert.deepEqual(notifications, [
@@ -966,7 +970,7 @@ test("without gh on PATH, Apply reports the refused tracker init and skips the A
 		{ message: "AGENTS.md: reference skipped, no tracker pointer", type: "warning" },
 		{ message: report, type: "warning" },
 	]);
-	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
+	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE]);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
 	assert.ok(!existsSync(path.join(fx.repo, "docs")), "no pointer was written");
 });
@@ -996,7 +1000,7 @@ test("an init failure that is not a refusal reports tracker init failed, skips t
 		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
 		type: "warning",
 	});
-	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
+	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE]);
 	const created = readFileSync(log, "utf8")
 		.split("\n")
 		.filter((line) => line.startsWith("label create "));
@@ -1026,7 +1030,7 @@ test("a successful init without a pointer skips the reference: the decision re-r
 		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
 		type: "warning",
 	});
-	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE]);
+	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE]);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
 	assert.ok(
 		statSync(path.join(fx.repo, "docs")).isFile(),
@@ -1063,7 +1067,7 @@ test("Draft docs/SCOPE.md asks for a paragraph, shows the draft in the editor, a
 		editor: [edited],
 	});
 	assert.deepEqual(dialogs, [
-		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE] },
 		{
 			kind: "input",
 			title: "Scope: one paragraph on what widgets does and does not accept",
@@ -1074,7 +1078,7 @@ test("Draft docs/SCOPE.md asks for a paragraph, shows the draft in the editor, a
 			title: "docs/SCOPE.md: edit before it is written",
 			shown: "# Scope\n\nWidgets renders dashboards. It does not accept server-side state.",
 		},
-		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, LOCATIONS, HAND_OFF, DONE] },
 	]);
 	assert.equal(readFileSync(path.join(fx.repo, "docs", "SCOPE.md"), "utf8"), edited);
 	assert.deepEqual(notifications, [
@@ -1288,6 +1292,153 @@ test("a scope draft that hits a read-only tree reports the write failure at the 
 	}
 });
 
+// ---- Set the artifact locations ----
+
+function userConfigText(fx) {
+	try {
+		return readFileSync(path.join(fx.home, "config.json"), "utf8");
+	} catch {
+		return null;
+	}
+}
+
+test("Set the artifact locations offers the defaults first, and keeping them writes no config", async () => {
+	const fx = fixture();
+	const before = snapshot(fx.base);
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, {
+		select: [LOCATIONS, KEEP_LOCATIONS, DONE],
+	});
+	assert.deepEqual(dialogs, [
+		{
+			kind: "select",
+			title: TITLE,
+			shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE],
+		},
+		{ kind: "select", title: LOCATIONS_TITLE, shown: [KEEP_LOCATIONS, CUSTOM_LOCATIONS] },
+		{
+			kind: "select",
+			title: TITLE,
+			shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE],
+		},
+	]);
+	assert.equal(userConfigText(fx), null, "no user config was written");
+	assert.deepEqual(snapshot(fx.base), before, "the repository is untouched");
+	assert.ok(notifications.every(({ message }) => !message.includes("issuesPath")));
+});
+
+test("custom paths persist as tracker.issuesPath and initiatives.path in the user config", async () => {
+	const fx = fixture();
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, {
+		select: [LOCATIONS, CUSTOM_LOCATIONS, DONE],
+		input: ["state/tickets", "notes/initiatives"],
+	});
+	assert.deepEqual(dialogs, [
+		{
+			kind: "select",
+			title: TITLE,
+			shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE],
+		},
+		{ kind: "select", title: LOCATIONS_TITLE, shown: [KEEP_LOCATIONS, CUSTOM_LOCATIONS] },
+		{
+			kind: "input",
+			title: "Tracker store path, repository-relative (default docs/issues)",
+			shown: undefined,
+		},
+		{
+			kind: "input",
+			title: "Initiatives path, repository-relative (default docs/initiatives)",
+			shown: undefined,
+		},
+		// After the write the locations are no longer at the defaults, so the option drops out.
+		{
+			kind: "select",
+			title: TITLE,
+			shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE],
+		},
+	]);
+	assert.deepEqual(JSON.parse(userConfigText(fx)), {
+		tracker: { issuesPath: "state/tickets" },
+		initiatives: { path: "notes/initiatives" },
+	});
+	assert.ok(
+		notifications.some(
+			({ message, type }) =>
+				type === "info" &&
+				message.includes("store state/tickets (tracker.issuesPath)") &&
+				message.includes("initiatives notes/initiatives (initiatives.path)"),
+		),
+	);
+});
+
+test("a configured repository drops the locations option: the defaults are no longer offered", async () => {
+	const fx = fixture({ origin: null });
+	projectConfig(fx, { tracker: { issuesPath: "state/tickets" } });
+	const { dialogs } = await runFlow(fx, fx.repo, { select: [DONE] });
+	assert.deepEqual(dialogs, [
+		{
+			kind: "select",
+			title: TITLE,
+			shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE],
+		},
+	]);
+});
+
+test("one custom path alone writes only its knob, and an empty answer keeps the other default", async () => {
+	const fx = fixture();
+	await runFlow(fx, fx.repo, {
+		select: [LOCATIONS, CUSTOM_LOCATIONS, DONE],
+		input: ["state/tickets", ""],
+	});
+	assert.deepEqual(JSON.parse(userConfigText(fx)), { tracker: { issuesPath: "state/tickets" } });
+});
+
+test("a path the config layer refuses is named in one warning and nothing is written", async () => {
+	for (const bad of ["/tmp/store", "../outside"]) {
+		const fx = fixture();
+		const before = snapshot(fx.base);
+		const { notifications } = await runFlow(fx, fx.repo, {
+			select: [LOCATIONS, CUSTOM_LOCATIONS, DONE],
+			input: [bad, "notes/initiatives"],
+		});
+		assert.deepEqual(
+			notifications.filter(
+				({ type, message }) => type === "warning" && !messageIsReport({ message }),
+			),
+			[
+				{
+					message: `setup: unknown tracker.issuesPath value ${JSON.stringify(bad)}: expected a repository-relative path without ".." components, or empty for the default docs/issues; nothing written`,
+					type: "warning",
+				},
+			],
+			bad,
+		);
+		assert.equal(userConfigText(fx), null, `${bad}: no user config was written`);
+		assert.deepEqual(snapshot(fx.base), before, `${bad}: the repository is untouched`);
+	}
+});
+
+/** The report line the flow opens with: everything else is a round's own message. */
+function messageIsReport({ message }) {
+	return message.startsWith("torus setup: widgets — 9 checks:");
+}
+
+test("the locations round answers stay merged over an existing tracker section, and labels survive", async () => {
+	const fx = fixture();
+	userConfig(fx, { tracker: { kind: "local", labels: { kind: { spec: "user:plan" } } } });
+	await runFlow(fx, fx.repo, {
+		select: [LOCATIONS, CUSTOM_LOCATIONS, DONE],
+		input: ["state/tickets", "notes/initiatives"],
+	});
+	assert.deepEqual(JSON.parse(userConfigText(fx)), {
+		tracker: {
+			kind: "local",
+			labels: { kind: { spec: "user:plan" } },
+			issuesPath: "state/tickets",
+		},
+		initiatives: { path: "notes/initiatives" },
+	});
+});
+
 // ---- Hand the rest to the session ----
 
 const RERUN_LINE = "Run the named skill or command for each, then ask me to rerun /setup.";
@@ -1298,7 +1449,7 @@ test("Hand the rest to the session sends one follow-up carrying the session's li
 	sent.length = 0;
 	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [HAND_OFF, DONE] });
 	assert.deepEqual(dialogs, [
-		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE] },
+		{ kind: "select", title: TITLE, shown: [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE] },
 	]);
 	assert.equal(sent.length, 1);
 	assert.deepEqual(sent[0].options, { triggerTurn: true, deliverAs: "followUp" });

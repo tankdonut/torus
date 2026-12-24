@@ -27,6 +27,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { loadAutomodeRules } from "../automode-policy/config.ts";
 import { type CheckResult, formatCheckReport } from "../checks.ts";
 import { runChild } from "../child-run.ts";
+import { loadConfigFile, writeSection } from "../config/loader.ts";
 import { hasCode, hasSymlinkInPath, isInside } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { emitTorusCustom } from "../registry.ts";
@@ -91,11 +92,13 @@ async function collectSetupState(cwd: string): Promise<SetupState> {
 	return setupState(await workTreeRoot(cwd), cwd);
 }
 
-/** What the dialog works from: the lines of the report, and the fact behind them that `Apply` needs. */
+/** What the dialog works from: the lines of the report, and the facts behind them that the options need. */
 interface SetupState {
 	checks: CheckResult[];
 	/** True when `tracker.kind` is off and `tracker init` has nothing to do. False outside a work tree, where nothing is offered. */
 	trackerOff: boolean;
+	/** True while both location knobs resolve to their defaults, so the dialog still offers to set them. */
+	locationsAtDefaults: boolean;
 }
 
 /**
@@ -113,6 +116,7 @@ async function setupState(root: string | null, cwd: string): Promise<SetupState>
 	const refused = (detail: string): SetupState => ({
 		checks: [{ name: "repository", status: "fail", detail }],
 		trackerOff: false,
+		locationsAtDefaults: false,
 	});
 	if (root === null) {
 		return refused("not a git repository: /setup configures one");
@@ -130,7 +134,7 @@ async function setupState(root: string | null, cwd: string): Promise<SetupState>
 	const checks: CheckResult[] = [
 		{ name: "repository", status: "ok", detail: `work tree ${path.basename(root)} at ${root}` },
 	];
-	const { check: trackerLine, config: tracker } = await trackerCheck(root);
+	const { check: trackerLine, config: tracker, locationsAtDefaults } = await trackerCheck(root);
 	const off = tracker?.kind === "off";
 	checks.push(trackerLine, pointerCheck(root, off));
 	if (tracker?.kind === "github") checks.push(await ghCheck());
@@ -141,7 +145,7 @@ async function setupState(root: string | null, cwd: string): Promise<SetupState>
 		lspConfigCheck(root),
 		automodeRulesCheck(),
 	);
-	return { checks, trackerOff: off };
+	return { checks, trackerOff: off, locationsAtDefaults };
 }
 
 /**
@@ -150,20 +154,30 @@ async function setupState(root: string | null, cwd: string): Promise<SetupState>
  * of the file: every lead session loads this module, and the tracker stack
  * sits on no other startup path.
  */
-async function trackerCheck(
-	root: string,
-): Promise<{ check: CheckResult; config: TrackerConfig | null }> {
-	const { resolveTrackerConfig } = await import("../tracker/config.ts");
+async function trackerCheck(root: string): Promise<{
+	check: CheckResult;
+	config: TrackerConfig | null;
+	locationsAtDefaults: boolean;
+}> {
+	const { DEFAULT_ISSUES_PATH, DEFAULT_INITIATIVES_PATH, resolveTrackerConfig } = await import(
+		"../tracker/config.ts"
+	);
 	const warnings: string[] = [];
 	let config: TrackerConfig;
 	try {
 		config = resolveTrackerConfig({ cwd: root, stderr: (line) => warnings.push(line) });
 	} catch (error) {
-		return { check: await trackerFailure(error), config: null };
+		return { check: await trackerFailure(error), config: null, locationsAtDefaults: false };
 	}
 	const backend = backendDetail(config);
 	const detail = warnings.length === 0 ? backend : `${backend}; ${warnings.join("; ")}`;
-	return { check: { name: "tracker", status: "ok", detail }, config };
+	return {
+		check: { name: "tracker", status: "ok", detail },
+		config,
+		locationsAtDefaults:
+			config.issuesPath === DEFAULT_ISSUES_PATH &&
+			config.initiativesPath === DEFAULT_INITIATIVES_PATH,
+	};
 }
 
 function backendDetail(config: TrackerConfig): string {
@@ -360,6 +374,9 @@ const SETUP_TITLE = "torus setup: choose what to do";
 const INIT_WRITE = "run tracker init";
 const REFERENCE_WRITE = `add ${TRACKER_REFERENCE} to AGENTS.md`;
 const DRAFT_SCOPE = "Draft docs/SCOPE.md";
+const LOCATIONS = "Set the artifact locations";
+const LOCATIONS_TITLE = "torus setup: the two artifact locations";
+const CUSTOM_LOCATIONS = "Set custom paths";
 const HAND_OFF = "Hand the rest to the session";
 const DONE = "Done";
 
@@ -389,11 +406,17 @@ function applyWrites(checks: CheckResult[], trackerOff: boolean): string[] {
 	return writes;
 }
 
-/** The options of the dialog, in order, each only while it applies. */
-function setupOptions(checks: CheckResult[], writes: string[]): string[] {
+/** The options of the dialog, in order, each only while it applies. The artifact locations ride along whenever the tracker is not off. */
+function setupOptions(
+	checks: CheckResult[],
+	writes: string[],
+	trackerOff: boolean,
+	locationsAtDefaults: boolean,
+): string[] {
 	const options: string[] = [];
 	if (writes.length > 0) options.push(`Apply: ${writes.join(", ")}`);
 	if (notOk(checks, "scope bar")) options.push(DRAFT_SCOPE);
+	if (!trackerOff && locationsAtDefaults) options.push(LOCATIONS);
 	if (checks.some((check) => check.owner === "session" && check.status !== "ok")) {
 		options.push(HAND_OFF);
 	}
@@ -433,7 +456,10 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 	if (root === null || repository?.status === "fail") return;
 	for (;;) {
 		const writes = applyWrites(state.checks, state.trackerOff);
-		const choice = await ctx.ui.select(SETUP_TITLE, setupOptions(state.checks, writes));
+		const choice = await ctx.ui.select(
+			SETUP_TITLE,
+			setupOptions(state.checks, writes, state.trackerOff, state.locationsAtDefaults),
+		);
 		if (choice === undefined || choice === DONE) return;
 		if (choice === HAND_OFF) {
 			handOff(ctx, state.checks);
@@ -442,6 +468,8 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 		let written: boolean;
 		if (choice === DRAFT_SCOPE) {
 			written = await draftScope(ctx, root, name);
+		} else if (choice === LOCATIONS) {
+			written = await askLocations(ctx);
 		} else {
 			// Anything else is the Apply option, which named exactly these writes.
 			if (writes.includes(INIT_WRITE)) await runTrackerInit(ctx, root);
@@ -580,6 +608,97 @@ async function draftScope(ctx: ExtensionContext, root: string, name: string): Pr
 	}
 	ctx.ui.notify("docs/SCOPE.md written", "info");
 	return true;
+}
+
+/**
+ * `Set the artifact locations`: one select with the defaults first (the
+ * keep-defaults option leads), then, for custom paths, one input per knob.
+ * An empty answer keeps that knob's default, and a path the config layer
+ * refuses (absolute, or a `..` component) is refused at the dialog before
+ * either knob is written, so a bad second answer leaves nothing behind. The
+ * answers persist as `tracker.issuesPath` and `initiatives.path` in the user
+ * config, merged over the sections already there. True when a knob was
+ * written.
+ */
+async function askLocations(ctx: ExtensionContext): Promise<boolean> {
+	const {
+		DEFAULT_ISSUES_PATH,
+		DEFAULT_INITIATIVES_PATH,
+		resolveStorePath,
+		resolveInitiativesPath,
+	} = await import("../tracker/config.ts");
+	const choice = await ctx.ui.select(LOCATIONS_TITLE, [
+		`Keep the defaults (store ${DEFAULT_ISSUES_PATH}, initiatives ${DEFAULT_INITIATIVES_PATH})`,
+		CUSTOM_LOCATIONS,
+	]);
+	if (choice === undefined || choice !== CUSTOM_LOCATIONS) return false;
+	const storeRaw = await ctx.ui.input(
+		`Tracker store path, repository-relative (default ${DEFAULT_ISSUES_PATH})`,
+	);
+	const initiativesRaw = await ctx.ui.input(
+		`Initiatives path, repository-relative (default ${DEFAULT_INITIATIVES_PATH})`,
+	);
+	let store: string | undefined;
+	let initiatives: string | undefined;
+	try {
+		store =
+			storeRaw === undefined || storeRaw.trim() === "" ? undefined : resolveStorePath(storeRaw);
+		initiatives =
+			initiativesRaw === undefined || initiativesRaw.trim() === ""
+				? undefined
+				: resolveInitiativesPath(initiativesRaw);
+	} catch (error) {
+		ctx.ui.notify(
+			`setup: ${error instanceof Error ? error.message : String(error)}; nothing written`,
+			"warning",
+		);
+		return false;
+	}
+	if (store === undefined && initiatives === undefined) {
+		ctx.ui.notify("nothing written", "info");
+		return false;
+	}
+	const named: string[] = [];
+	const failures: string[] = [];
+	let file: string | null = null;
+	if (store !== undefined) {
+		named.push(`store ${store} (tracker.issuesPath)`);
+		const result = setConfigKnob("tracker", "issuesPath", store);
+		if (result.ok) file = result.path;
+		else failures.push(`tracker.issuesPath: ${result.error}`);
+	}
+	if (initiatives !== undefined) {
+		named.push(`initiatives ${initiatives} (initiatives.path)`);
+		const result = setConfigKnob("initiatives", "path", initiatives);
+		if (result.ok) file = result.path;
+		else failures.push(`initiatives.path: ${result.error}`);
+	}
+	if (failures.length > 0) {
+		ctx.ui.notify(`setup: ${failures.join("; ")}`, "warning");
+	}
+	if (file === null) return false;
+	ctx.ui.notify(`${named.join("; ")} written to ${file}`, "info");
+	return true;
+}
+
+/**
+ * Merge one knob into the unified config file: the section's other keys
+ * survive (`tracker.labels` above all), a missing section is created, and a
+ * file that exists but cannot be parsed is refused by `writeSection` with
+ * nothing written. The write lands in the user config; a project file is
+ * never touched from here.
+ */
+function setConfigKnob(
+	section: string,
+	key: string,
+	value: string,
+): { ok: true; path: string } | { ok: false; error: string } {
+	const existing = loadConfigFile().config[section];
+	const holder =
+		typeof existing === "object" && existing !== null && !Array.isArray(existing)
+			? (existing as Record<string, unknown>)
+			: {};
+	return writeSection(section, { ...holder, [key]: value });
 }
 
 /**
