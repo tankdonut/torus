@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m [38;2;167;152;215m- updateDelegation(id, snapshot)[39m - Per-turn record update: text/turns/usage, status, beacon writes; feeds [38;2;167;152;215monDelegationUsageChange[39m
+   observers.
+ [38;2;167;152;215m- setDelegationModel(id, model)[39m - Update the run's model on the record (chain-walk model fallbacks).
+ [38;2;167;152;215m- finishDelegation(id, ok, finalText, sessionId?, opts?)[39m - Finalize a run: status, final text (bounded head kept), usage totals,
+   verdict fields, optional toast, final beacon write.
+ [38;2;167;152;215m- RECORD_TEXT_CAP[39m - Const bounded head of final text kept on finished/rehydrated records (4000 chars); full text lives in the log.
 
-[39m One more read for the truncated middle of fsutil.ts.
+ [1mRecovery / shutdown[0m
+ [38;2;167;152;215m- parseLastTurnText(raw)[39m - Parse the final turn's text out of a delegation log's raw turn block, stripping the trailing finish marker.
+ [38;2;167;152;215m- readFullRecordText(record)[39m - A record's complete final text read back from its delegation log; null when the log is unreadable or
+   turn-free.
+ [38;2;167;152;215m- rehydrateFromLogs(currentSessionId?)[39m - Rebuild registry records from the project state dir's log files after a resume (fresh engine,
+   empty registry) so alt+t and fleet views work.
+ [38;2;167;152;215m- recoverRun(id, sessionId?)[39m - Recover one run: live record first, then a stats-bearing own-uid store record, then the legacy log-scan
+   fallback for pre-store runs.
+ [38;2;167;152;215m- recoverSession(sessionId)[39m - Whole-session recovery scan: store-backed beacons for the parent session land first, then the log
+   fallback; no-op when the registry is already live.
+ [38;2;167;152;215m- registryShutdown(reason?)[39m - Session-end sweep: clear toasts/timers, finalize running delegations (with the incognito probe for
+   finish-time sweeps) on [38;2;167;152;215mquit|reload|new|resume|fork[39m.
 
-[48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/fsutil.ts[38;2;205;154;34m:190-519[39m
+ </answer>
 
+ <next_steps>
+ The only exports not given their own line are the type-only exports already summarized (all are included above). If you need the
+ DelegationRecord/RunRecord field-by-field detail rather than a one-liner, read extensions/registry.ts lines 46-100 and 401-450.
+ </next_steps>
+ </results>
 
-[49m [3m[38;2;150;160;164mI now have everything. A couple of registry exports I should double-check details on: startDelegation (line 897), attachSessionId
-[0m [3m[38;2;150;160;164m(1000), updateDelegation (1021), finishDelegation (1072), registryShutdown (1561), normalizeHandle (has no doc comment — its behavior
-[0m [3m[38;2;150;160;164mis evident), sessionPersona/setSessionPersona (self-evident), TeamMemberRecord/TeamRecord (interfaces). Also [0m[38;2;167;152;215mattachControl[3m[38;2;150;160;164m doc. Let me
-[0m [3m[38;2;150;160;164mquickly read lines 281-460 and 880-1080 and 1541-1601 for accuracy? I have decent context already from the awk output. Let me check
-[0m [3m[38;2;150;160;164mstartDelegation/finishDelegation/attachSessionId/updateDelegation/registryShutdown doc comments quickly.[0m
-
- Let me grab the remaining doc comments for a few registry functions I haven't seen fully.
-
-[48;2;37;65;49m
- [1m[38;2;222;224;225m$ awk 'NR>=885 && NR<=1080' extensions/registry.ts | grep -B8 "^export \(async \)\?function
-[0m[48;2;37;65;49m [1m[38;2;222;224;225m\(startDelegation\|attachSessionId\|updateDelegation\|finishDelegation\)" ; awk 'NR>=1541 && NR<=1601' extensions/registry.ts[0m[38;2;157;165;169m[48;2;37;65;49m (timeout
-[39m [38;2;157;165;169m15s)[39m
-
- [38;2;157;165;169m... (94 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
- [38;2;157;165;169m   for (const record of finished.slice(FINISHED_RECORDS_LIMIT)) {[39m
- [38;2;157;165;169m      registry.delete(record.id);[39m
- [38;2;157;165;169m      lastBeaconWrites.delete(record.id);[39m
- [38;2;157;165;169m   }[39m
- [38;2;157;165;169m}[39m
-
-
-[38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt5 · 30.2k→711 · $0.007 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m7t · 22.0k→4.4k · $0.008 · 45s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a943-c361-7134-84[39m…
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m │                                                │ replacement reasons also clear the in-memory registry.                            │
+ └────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────┘
 
-[39m ┌──────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────────┐
- │ [1mSymbol                              [0m │ [1mSummary                                                                              [0m │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mrepoRoot()[39m                           │ [38;2;167;152;215m$TORUS_ROOT[39m or the resolved repo root.                                                │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mparseLastTurnText(raw)[39m               │ Extracts the final assistant turn's text from a raw log.                              │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mreadFullRecordText(record)[39m           │ A record's complete final text read back from its delegation log; null if unreadable. │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mrehydrateFromLogs(currentSessionId?)[39m │ Rebuilds the registry from delegation logs when it's empty.                           │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mrecoverRun(id, sessionId?)[39m           │ Re-attaches a run by id, preferring a live record over the log.                       │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mrecoverSession(sessionId)[39m            │ Rehydrates all runs belonging to a resumed session.                                   │
- ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
- │ [38;2;167;152;215mregistryShutdown(reason?)[39m            │ Session-shutdown hook: flushes late toasts and cleans up.                             │
- └──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────────┘
+ [1m[38;2;205;154;34mCross-file relationship[0m
 
+ [38;2;167;152;215mregistry.ts[39m imports heavily from [38;2;167;152;215mfsutil.ts[39m ([38;2;167;152;215mformatCost[39m, [38;2;167;152;215mprojectKeyFor[39m, [38;2;167;152;215mprojectStateDir[39m, [38;2;167;152;215mreadHead[39m, [38;2;167;152;215mtorusHome[39m, [38;2;167;152;215mwriteJson[39m) — fsutil is
+ the filesystem/state-path foundation, registry is the delegation bookkeeping layered on it.
+
+ <results>
+ <files>
+ - /home/user/torus/extensions/fsutil.ts - Shared filesystem, formatting, and timing helpers (27
+ exports)
+ - /home/user/torus/extensions/registry.ts - Delegation registry: records, beacons, controls,
+ teams, recovery (50 exports)
+ </files>
+
+ <answer>
+ fsutil.ts exports 27 symbols (state-path resolution, path masking for display, JSON io, pruning, caching, and small utility helpers);
+ registry.ts exports 50 symbols (delegation records and lifecycle, run beacons, stop/steer controls, teams, and session recovery). Full
+ tables with line numbers and one-line summaries are above.
  </answer>
 
  <next_steps>
- Ready to proceed — no follow-up needed. If you plan to refactor either module, note that `registry.ts` is the largest extension
- surface in the repo; `tests/` and the fleet/leader extensions consume most of these symbols, so grep a symbol name before changing its
- signature.
+ Ready to proceed — no follow-up needed. If you need the same inventory for another file, the grep pattern used was `^export
+ (function|const|type|interface|class)|^export \{`.
  </next_steps>
  </results>
 
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m3t · 16.9k→3.0k · $0.005 · 40s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a711-b3ea-7190-89[39m…
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m7t · 43.0k→4.6k · $0.012 · 43s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a942-f115-7100-b8[39m…
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

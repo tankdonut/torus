@@ -1,5 +1,5 @@
 /**
- * torus tracker — the command line behind `skills/torus-tracker/bin/tracker.mjs`.
+ * torus tracker — the command line behind `skills/torus-publish/bin/publish.mjs`.
  *
  * `main` parses one invocation, resolves the backend for the repository
  * (`resolveTrackerConfig`: GitHub through `gh`, local markdown under
@@ -133,31 +133,31 @@ interface Values {
 }
 
 const USAGE = {
-	init: "tracker init [--cwd <dir>]",
-	"publish-spec": "tracker publish-spec --plan <file> [--cwd <dir>]",
-	"publish-tickets": "tracker publish-tickets --plan <file> [--cwd <dir>]",
-	"publish-decisions": "tracker publish-decisions --roadmap <file> [--cwd <dir>]",
-	frontier: "tracker frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
-	attention: "tracker attention [--age <days>] [--cwd <dir>]",
-	labels: "tracker labels [--cwd <dir>]",
-	edge: "tracker edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
+	init: "publish init [--cwd <dir>]",
+	"publish-spec": "publish publish-spec --plan <file> [--cwd <dir>]",
+	"publish-tickets": "publish publish-tickets --plan <file> [--cwd <dir>]",
+	"publish-decisions": "publish publish-decisions --roadmap <file> [--cwd <dir>]",
+	frontier: "publish frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
+	attention: "publish attention [--age <days>] [--cwd <dir>]",
+	labels: "publish labels [--cwd <dir>]",
+	edge: "publish edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
 	close:
-		"tracker close (--plan <file> | --stem <name>) --task <id> [--evidence-file <path>] [--cwd <dir>]",
+		"publish close (--plan <file> | --stem <name>) --task <id> [--evidence-file <path>] [--cwd <dir>]",
 	block:
-		"tracker block (--plan <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
-	claim: "tracker claim (--plan <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
+		"publish block (--plan <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
+	claim: "publish claim (--plan <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
 	state:
-		"tracker state (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--force] [--cwd <dir>]",
+		"publish state (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--force] [--cwd <dir>]",
 	brief:
-		"tracker brief (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --evidence-file <path> [--cwd <dir>]",
-	sync: "tracker sync --plan <file> [--cwd <dir>]",
+		"publish brief (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --evidence-file <path> [--cwd <dir>]",
+	sync: "publish sync --plan <file> [--cwd <dir>]",
 } as const;
 
 type Command = keyof typeof USAGE;
 type PlanCommand = "publish-spec" | "publish-tickets" | "sync";
 type TicketCommand = "edge" | "close" | "block" | "claim";
 
-const COMMANDS_USAGE = `usage: tracker <${Object.keys(USAGE).join(" | ")}> ...`;
+const COMMANDS_USAGE = `usage: publish <${Object.keys(USAGE).join(" | ")}> ...`;
 
 /** One validated invocation. `repo` is the resolved `--cwd`; `stem` is the plan every ticket names, null when the command reads every plan; the triage commands carry a `target` instead. */
 type Invocation =
@@ -683,14 +683,14 @@ function trackerPointer(config: TrackerConfig): string {
 		"This file lists no labels: a table here would go stale the moment `tracker.labels` renamed a role. The vocabulary in use is one command away:",
 		"",
 		"```sh",
-		`node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels`,
+		`node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> labels`,
 		"```",
 		"",
-		"The CLI is `skills/torus-tracker/bin/tracker.mjs` (`<skill dir of torus-tracker>` above is its directory, wherever the harness installed the skill). The command prints one `group role label` line per role, the mapping every query and every `state` call uses, resolved from the torus config exactly as the CLI resolves it.",
+		"The CLI is `skills/torus-publish/bin/publish.mjs` (`<skill dir of torus-publish>` above is its directory, wherever the harness installed the skill). The command prints one `group role label` line per role, the mapping every query and every `state` call uses, resolved from the torus config exactly as the CLI resolves it.",
 		github
 			? "`init` from the same CLI creates every label the repository lacks, so the repository's own labels are the vocabulary in use."
 			: "The local store keeps no labels: the `State:` and `Category:` lines of each ticket file carry these names.",
-		"- Read `skills/torus-tracker/SKILL.md` for what each role means.",
+		"- Read `skills/torus-publish/SKILL.md` for what each role means.",
 		"",
 		"`tracker.labels` in the torus config renames a role per repository, so resolve the vocabulary before you query by label.",
 		"",
@@ -713,7 +713,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"## Skills",
 		"",
 		"- `torus-triage` (`skills/torus-triage/SKILL.md`) is the entry point for triage.",
-		"- `torus-tracker` (`skills/torus-tracker/SKILL.md`) holds the command reference.",
+		"- `torus-publish` (`skills/torus-publish/SKILL.md`) holds the command reference.",
 		"",
 		"## Reference this file",
 		"",

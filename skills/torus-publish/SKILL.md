@@ -1,18 +1,18 @@
 ---
-name: torus-tracker
+name: torus-publish
 description: "Publish a torus plan to the host repository's issue tracker and read execution state back: the plan as a spec issue with one ticket per wave task, the label vocabulary torus issues carry, sync of checkbox state onto those tickets, the frontier of open unclaimed tickets, and claims. Use when the user says 'publish the plan', 'sync the tracker', 'what is on the frontier', or 'claim a ticket', or when a second session, another user, or a serve run picks up work from the tracker, or to look up a tracker CLI command: triage labels, briefs, and a roadmap's decision tickets run through the same CLI. Works on GitHub through gh, or on local markdown under .torus/issues/."
 ---
 
-# torus-tracker
+# torus-publish
 
-You project plans onto the host repository's issue tracker and read execution state back from it. The tracker is a projection of a plan plus a claim surface. A second session, another user, or a scheduled `serve` trigger reads what is ready and takes it without the lead's plan file. You do not plan (torus-plan's job), execute (torus-execute's job), triage raw issues (torus-triage's job), or sequence initiatives (torus-roadmap's job). Every write goes through one CLI, `bin/tracker.mjs` in this skill's directory.
+You project plans onto the host repository's issue tracker and read execution state back from it. The tracker is a projection of a plan plus a claim surface. A second session, another user, or a scheduled `serve` trigger reads what is ready and takes it without the lead's plan file. You do not plan (torus-plan's job), execute (torus-execute's job), triage raw issues (torus-triage's job), or sequence initiatives (torus-roadmap's job). Every write goes through one CLI, `bin/publish.mjs` in this skill's directory.
 
 ## Invocation
 
-pi tells you where this skill lives. Resolve `bin/tracker.mjs` against that directory, never against the working directory or a guessed checkout path, and run it under plain node from any directory:
+pi tells you where this skill lives. Resolve `bin/publish.mjs` against that directory, never against the working directory or a guessed checkout path, and run it under plain node from any directory:
 
 ```sh
-node <skill dir>/bin/tracker.mjs <command> [options]
+node <skill dir>/bin/publish.mjs <command> [options]
 ```
 
 The CLI exits 0 on success and when the tracker is off; every other status is a refusal or a failure, with the cause on stderr. [torus-triage](../torus-triage/SKILL.md) runs `state` and `brief` through this launcher, and [torus-roadmap](../torus-roadmap/SKILL.md)'s `project` verb runs `publish-decisions`; this page is the reference for those commands too.

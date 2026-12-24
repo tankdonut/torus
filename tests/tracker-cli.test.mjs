@@ -21,8 +21,8 @@ import { fileURLToPath } from "node:url";
 // Sandbox first, before any import that could reach extensions/fsutil.ts
 // (the tests/tracker.test.mjs convention): TORUS_HOME derives every state
 // path, and ambient TORUS_* exports from the running session must not leak
-// in. Every case spawns the real launcher, skills/torus-tracker/bin/
-// tracker.mjs, as its own process under plain node with a scrubbed
+// in. Every case spawns the real launcher, skills/torus-publish/bin/
+// publish.mjs, as its own process under plain node with a scrubbed
 // environment, so the CLI's whole import graph is exercised the way a skill
 // invokes it.
 const HOME = mkdtempSync(path.join(tmpdir(), "torus-tracker-cli-test-"));
@@ -35,7 +35,7 @@ const { parsePlan } = await import("../extensions/plangrammar.ts");
 const { specBody, ticketBody } = await import("../extensions/tracker/core.ts");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CLI = path.join(root, "skills", "torus-tracker", "bin", "tracker.mjs");
+const CLI = path.join(root, "skills", "torus-publish", "bin", "publish.mjs");
 const FIXTURE = path.join(root, "tests", "fixtures", "tracker-plan.md");
 const STEM = "tracker-plan";
 const FIXTURE_TEXT = readFileSync(FIXTURE, "utf8");
@@ -93,7 +93,7 @@ function cliEnv(extra) {
 		"TORUS_STATE_DIR",
 		"TORUS_SCRATCH_DIR",
 		"TORUS_TRACKER",
-		"TORUS_TRACKER_BOOTSTRAPPED",
+		"TORUS_PUBLISH_BOOTSTRAPPED",
 	]) {
 		delete env[name];
 	}
@@ -180,10 +180,10 @@ function tree(dir) {
 /** What every backend's pointer carries: the pointers, the scope arbiter, the conventions, the `AGENTS.md` recommendation, and no copy of the vocabulary. */
 function assertPointerShape(text) {
 	assert.match(text, /^# Tracker\n\nThe tracker /);
-	assert.ok(text.includes("skills/torus-tracker/bin/tracker.mjs"), "names the tracker CLI");
-	assert.ok(text.includes("skills/torus-tracker/SKILL.md"), "points at the command reference");
+	assert.ok(text.includes("skills/torus-publish/bin/publish.mjs"), "names the tracker CLI");
+	assert.ok(text.includes("skills/torus-publish/SKILL.md"), "points at the command reference");
 	assert.ok(
-		text.includes("node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels"),
+		text.includes("node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> labels"),
 		"points at the read-only labels verb instead of copying a table",
 	);
 	assert.ok(
@@ -1072,7 +1072,7 @@ test("local: attention splits the triage buckets oldest first, flags the two-sta
 	assert.equal(bad.status, 2);
 	assert.equal(
 		bad.stderr,
-		"usage: tracker attention [--age <days>] [--cwd <dir>] (--age <days> must be a whole number of days)\n",
+		"usage: publish attention [--age <days>] [--cwd <dir>] (--age <days> must be a whole number of days)\n",
 	);
 });
 
@@ -1252,7 +1252,7 @@ test("failure: close with neither --plan nor --stem exits 2 with a usage hint na
 	assert.equal(out.stdout, "");
 	assert.match(
 		out.stderr,
-		/^usage: tracker close .*\(--plan <file> or --stem <name> is missing\)\n$/,
+		/^usage: publish close .*\(--plan <file> or --stem <name> is missing\)\n$/,
 	);
 });
 
@@ -1345,7 +1345,7 @@ test("failure: publish-decisions without --roadmap exits 2 with the usage hint, 
 	assert.equal(usage.status, 2);
 	assert.equal(
 		usage.stderr,
-		"usage: tracker publish-decisions --roadmap <file> [--cwd <dir>] (--roadmap <file> is missing)\n",
+		"usage: publish publish-decisions --roadmap <file> [--cwd <dir>] (--roadmap <file> is missing)\n",
 	);
 	const missing = run(["publish-decisions", "--roadmap", "no-such-roadmap.md"], { cwd: repo });
 	assert.equal(missing.status, 1);
@@ -1513,7 +1513,7 @@ test("failure: state --state banana exits 2 naming the five resolved states, bef
 	assert.equal(out.stdout, "");
 	assert.match(out.stderr, /^tracker: unknown state "banana": the resolved states are /);
 	assert.match(out.stderr, /needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix\n/);
-	assert.match(out.stderr, /\nusage: tracker state /);
+	assert.match(out.stderr, /\nusage: publish state /);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "nothing is written");
 });
 

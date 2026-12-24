@@ -74,7 +74,7 @@ Use it when the session says "roadmap", starts a long-horizon initiative that ne
 
 Use it when implementing a task test-first, when a dispatch carries a `Seams:` line, or when the session says red-green, test-first, or TDD. It's working if the test fails at the seam first, then passes after the smallest change that satisfies it, one vertical slice at a time.
 
-## torus-tracker
+## torus-publish
 
 Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
 

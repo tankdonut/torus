@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * tracker — the CLI for extensions/tracker/cli.ts: publish a torus plan to
+ * publish — the CLI for extensions/tracker/cli.ts: publish a torus plan to
  * the issue tracker (GitHub through `gh`, or local markdown under
  * `.torus/issues/`), read the frontier back, and claim tickets.
  *
@@ -39,7 +39,7 @@
  *
  * Tested invocation, from any directory under plain node (no npm scripts,
  * no flags):
- *   node <skill dir>/bin/tracker.mjs <command> [options]
+ *   node <skill dir>/bin/publish.mjs <command> [options]
  *
  * The CLI module is TypeScript. Node with default stripping (>=23.6,
  * 22.18+) runs it as-is; an older Node is re-exec'd once with
@@ -55,11 +55,11 @@ import { pathToFileURL } from "node:url";
 // Pre-strip-types Node cannot load the .ts CLI module; re-exec this script
 // with the flag once (the env marker prevents any loop on nodes that lack
 // the flag entirely — they exit with a bad-option error instead).
-if (!process.features.typescript && !process.env["TORUS_TRACKER_BOOTSTRAPPED"]) {
+if (!process.features.typescript && !process.env["TORUS_PUBLISH_BOOTSTRAPPED"]) {
 	const reexec = spawnSync(
 		process.execPath,
 		["--experimental-strip-types", "--no-warnings", process.argv[1], ...process.argv.slice(2)],
-		{ stdio: "inherit", env: { ...process.env, TORUS_TRACKER_BOOTSTRAPPED: "1" } },
+		{ stdio: "inherit", env: { ...process.env, TORUS_PUBLISH_BOOTSTRAPPED: "1" } },
 	);
 	process.exit(reexec.status ?? 1);
 }

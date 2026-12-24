@@ -45,10 +45,10 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
 4. **review**: periodic drift check. Delegate to the `reviewer` agent with the roadmap path and the recent ledgers.
    Findings become decision-log entries, new items, or deferrals; never silent reordering.
    Run it every few synced plans, or whenever the user asks whether the roadmap still holds.
-5. **project**: publish the roadmap to the host repository's issue tracker through the torus-tracker CLI:
+5. **project**: publish the roadmap to the host repository's issue tracker through the torus-publish CLI:
 
    ```sh
-   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <host repo> publish-decisions --roadmap <absolute ROADMAP.md path>
+   node <skill dir of torus-publish>/bin/publish.mjs --cwd <host repo> publish-decisions --roadmap <absolute ROADMAP.md path>
    ```
 
    Run it after `create` and after every `sync`, where statuses change. The command closes the ticket of an item that left the planned or in-flight set. On GitHub, run `init` once per host repository first; it creates the labels.
@@ -58,8 +58,8 @@ One file per initiative, machine-checked. `assets/ROADMAP.example.md` in this sk
    The stem is the roadmap file's basename without `.md`: `ROADMAP` for the file Location names, whatever the `<slug>` directory is called. The stem is the claim surface. Another session names it to see what is ready and to take a ticket:
 
    ```sh
-   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <host repo> frontier --stem <stem>
-   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <host repo> claim --stem <stem> --task R<n>
+   node <skill dir of torus-publish>/bin/publish.mjs --cwd <host repo> frontier --stem <stem>
+   node <skill dir of torus-publish>/bin/publish.mjs --cwd <host repo> claim --stem <stem> --task R<n>
    ```
 
    `frontier` lists the open, unclaimed, unblocked decision tickets; `claim` takes one.

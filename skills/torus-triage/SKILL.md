@@ -5,7 +5,7 @@ description: "Triage raw issues and external pull requests on the host repositor
 
 # torus-triage
 
-You triage raw issues and external pull requests (PRs) on the host repository's issue tracker. Each item moves through a small state machine of triage roles. You show what needs attention, recommend a category and a state, verify the claim behind the item, and apply the outcome through the tracker CLI. A PR is an issue with attached code. It uses the same roles, the same states, and the same machine, with the differences marked "for a PR" below. You do not publish plans or tickets (torus-tracker's job), plan the work (torus-plan's job), or execute it (torus-execute's job).
+You triage raw issues and external pull requests (PRs) on the host repository's issue tracker. Each item moves through a small state machine of triage roles. You show what needs attention, recommend a category and a state, verify the claim behind the item, and apply the outcome through the tracker CLI. A PR is an issue with attached code. It uses the same roles, the same states, and the same machine, with the differences marked "for a PR" below. You do not publish plans or tickets (torus-publish's job), plan the work (torus-plan's job), or execute it (torus-execute's job).
 
 ## Files in this skill
 
@@ -56,7 +56,7 @@ Role names are what you pass to the CLI. Label strings are what the tracker carr
 1. Run `init` for the repository once. It reads the resolved vocabulary and creates any label the tracker lacks. It prints the backend, the repository, and the count:
 
    ```sh
-   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> init
+   node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> init
    ```
 
    `tracker: off` means the repository has no tracker: stop and tell the maintainer. `kind local` means the tracker keeps no labels; the `State:` and `Category:` lines of each ticket file are the vocabulary in use.
@@ -64,7 +64,7 @@ Role names are what you pass to the CLI. Label strings are what the tracker carr
 2. Run `labels`. It prints the resolved vocabulary, one `group role label` line per role, read from the same resolution the CLI itself uses:
 
    ```sh
-   node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels
+   node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> labels
    ```
 
    The third column of each line is the string to query by; the second is the role you pass to `state`. Never read the config files for this: `tracker.labels` renames a role per repository (a group present in the user file wins whole over the project file, a state or category override may name a subset of its roles, an invalid or duplicated name falls back to the defaults with a warning on stderr), and `labels` has already applied all of it.
@@ -101,7 +101,7 @@ PRs sit in the same buckets, and each line carries an `[issue]` or `[PR]` tag. D
 The read side is one command, because the tracker CLI lists the buckets itself. Run `attention` and present what it prints:
 
 ```sh
-node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> attention
+node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> attention
 ```
 
 Each line names the item's number, an `[issue]` or `[PR]` tag, its age in days, its title, and the state roles the resolved vocabulary maps its labels to; the roles are what you pass to `state`, never the label strings. Each bucket carries a count and lists oldest first. `--age <days>` keeps only the items older than that many days, which turns the list into the week-old backlog with `--age 7`.
@@ -139,8 +139,8 @@ The needs-info bucket compares the reporter's latest comment with the moment the
 The tracker CLI takes role names, never label strings:
 
 ```sh
-node <skill dir of torus-tracker>/bin/tracker.mjs state --issue <n> --state <role> [--category <role>]
-node <skill dir of torus-tracker>/bin/tracker.mjs brief --issue <n> --evidence-file <file>
+node <skill dir of torus-publish>/bin/publish.mjs state --issue <n> --state <role> [--category <role>]
+node <skill dir of torus-publish>/bin/publish.mjs brief --issue <n> --evidence-file <file>
 ```
 
 `--issue <n>` takes a PR's number too. For a published ticket, replace `--issue <n>` with `--stem <name> --task <id>`; the local backend accepts only that form and refuses `--issue`. `state` applies one state label and, with `--category`, one category label, and every other label of the same group comes off. `brief` posts the disclaimer line, a blank line, and the file verbatim, so the file holds the brief alone.

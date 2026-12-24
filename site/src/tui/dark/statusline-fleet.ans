@@ -1,5 +1,3 @@
-
-[38;2;111;179;168m▄▄▀▀▄▄[39m 0.26.0 [38;2;126;136;142m(pi@1.10.0)[39m
 [38;2;111;179;168m▀▀▄▄▀[38;2;230;182;93m[48;2;111;179;168m▀[39m[49m [38;2;126;136;142mescape[38;2;157;165;169m interrupt · [38;2;126;136;142mctrl+c/ctrl+d[38;2;157;165;169m clear/exit · [38;2;126;136;142m/[38;2;157;165;169m commands · [38;2;126;136;142m![38;2;157;165;169m bash · [38;2;126;136;142mctrl+o[38;2;157;165;169m more[39m
 [38;2;126;136;142mPress ctrl+o to show full startup help and loaded resources.[39m
 
@@ -11,22 +9,24 @@
 
 [38;2;205;154;34m[Skills][39m
 [38;2;126;136;142m  agents-md, automode-setup, git-ops, lens-review, librarian-research, site-design, systematic-debugging, technical-writing,
-torus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-prototype, torus-research, torus-retro,
-torus-roadmap, torus-tdd, torus-tracker, torus-triage[39m
+torus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-prototype, torus-publish, torus-research,
+torus-retro, torus-roadmap, torus-tdd, torus-triage[39m
 
 [38;2;205;154;34m[Extensions][39m
 [38;2;126;136;142m  ask, astgrep, automode, browser, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards, handles, handoff,
 hashline, incognito, interactive, mcp, memory, model-fallback, monitor, notify, pathmask, prompts, providers, roster, sandbox,
-session-title, sessions, setup, team, todo, ui, vision, work, worktrees[39m
+session-title, sessions, setup, team, todo, toolchain, ui, vision, work, worktrees[39m
 
+
+ [38;2;205;154;34mWarning: pi exited on 12/24/2026, 6:15:18 PM because its terminal went away (write EIO). Use /resume to continue that session.[39m
 
 [38;2;205;154;34m▶[39m [38;2;205;154;34mexplorer[38;2;157;165;169m delegated[38;2;126;136;142m · use grep to list every exported symbol in extensions/fsutil.ts with a…[39m
 
-[1m[38;2;167;152;215m◉ torus[0m   [38;2;126;136;142m · [38;2;86;182;194mleader[38;2;126;136;142m · [38;2;86;182;194mglm-5.3-flash[38;2;126;136;142m · [38;2;86;182;194mhigh[38;2;126;136;142m · zai|opencode-go|[1m[38;2;167;152;215mradius[0m[38;2;126;136;142m · perm:default · [38;2;104;183;141mmcp:2[38;2;126;136;142m · [39mcost:[38;2;205;154;34m+$0.005[38;2;126;136;142m · [39msbx:off
-[1m[38;2;167;152;215m◆ fleet 1[0m [38;2;126;136;142m · 1 [38;2;205;154;34m⠋[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142m13s · [38;2;167;152;215malt+t all[39m
+[1m[38;2;167;152;215m◉ torus[0m   [38;2;126;136;142m · [38;2;86;182;194mleader[38;2;126;136;142m · [38;2;86;182;194mglm-5.3-flash[38;2;126;136;142m · [38;2;86;182;194mhigh[38;2;126;136;142m · zai|[1m[38;2;167;152;215mopencode-go[0m[38;2;126;136;142m|radius · perm:default · [38;2;104;183;141mmcp:2[38;2;126;136;142m · [39mcost:[38;2;205;154;34m+$0.004[38;2;126;136;142m · [39msbx:off
+[1m[38;2;167;152;215m◆ fleet 1[0m [38;2;126;136;142m · 1 [38;2;205;154;34m⠇[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142m13s · [38;2;167;152;215malt+t all[39m
 
 [38;2;86;182;194m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[7m[39m [0m
+[38;2;86;182;194m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [38;2;126;136;142m~/torus (main)[39m
-[38;2;126;136;142m0.0%/1.0M (auto)                                                                                           (radius) glm-5.3-flash • high
+[38;2;126;136;142m0.0%/1.0M (auto)                                                                                      (opencode-go) glm-5.3-flash • high

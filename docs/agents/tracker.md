@@ -13,13 +13,13 @@ Kind `github`: `tankdonut/torus` on GitHub, through `gh`.
 This file lists no labels: a table here would go stale the moment `tracker.labels` renamed a role. The vocabulary in use is one command away:
 
 ```sh
-node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> labels
+node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> labels
 ```
 
-The CLI is `skills/torus-tracker/bin/tracker.mjs` (`<skill dir of torus-tracker>` above is its directory, wherever the harness installed the skill). The command prints one `group role label` line per role, the mapping every query and every `state` call uses, resolved from the torus config exactly as the CLI resolves it.
+The CLI is `skills/torus-publish/bin/publish.mjs` (`<skill dir of torus-publish>` above is its directory, wherever the harness installed the skill). The command prints one `group role label` line per role, the mapping every query and every `state` call uses, resolved from the torus config exactly as the CLI resolves it.
 `init` from the same CLI creates every label the repository lacks, so the repository's own labels are the vocabulary in use.
 
-- Read `skills/torus-tracker/SKILL.md` for what each role means.
+- Read `skills/torus-publish/SKILL.md` for what each role means.
 
 `tracker.labels` in the torus config renames a role per repository, so resolve the vocabulary before you query by label.
 
@@ -48,7 +48,7 @@ The disclaimer:
 ## Skills
 
 - `torus-triage` (`skills/torus-triage/SKILL.md`) is the entry point for triage.
-- `torus-tracker` (`skills/torus-tracker/SKILL.md`) holds the command reference.
+- `torus-publish` (`skills/torus-publish/SKILL.md`) holds the command reference.
 
 ## Reference this file
 

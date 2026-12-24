@@ -860,7 +860,7 @@ test("container: tracker CLI passes the gh floor check (docker-gated)", (t) => {
 	// step (exit 3): the image's gh cleared the floor, it is neither missing
 	// nor too old.
 	const script =
-		"git init -q /workspace/t && git -C /workspace/t remote add origin https://github.com/octocat/Hello-World.git && node /opt/torus/skills/torus-tracker/bin/tracker.mjs --cwd /workspace/t frontier";
+		"git init -q /workspace/t && git -C /workspace/t remote add origin https://github.com/octocat/Hello-World.git && node /opt/torus/skills/torus-publish/bin/publish.mjs --cwd /workspace/t frontier";
 	const run = dockerRun(["run", "--rm", "--entrypoint", "sh", IMAGE, "-c", script], 60_000);
 	const out = `${stdoutOf(run)}\n${(run.stderr ?? "").trim()}`;
 	assert.equal(
