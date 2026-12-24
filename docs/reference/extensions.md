@@ -308,6 +308,18 @@ Masked paths in built-in tool headers: every built-in tool (`read`, `edit`, `wri
 
 `maskText` (in `extensions/fsutil.ts`) replaces each display root wherever it appears as a path prefix, in its absolute form or in the `~`-shortened form the engine's headers print: this project's worktree root becomes `$TORUS_WORKTREE/<branch>`, then `displayPath`'s rules apply (`$TORUS_SCRATCH_DIR/…`, `$TORUS_STATE_DIR/…`, `$TORUS_HOME/…`, all exported and copy-pasteable), and any other path under the OS home shortens to `~/…` (`cd <state>/work && …` reads `cd $TORUS_STATE_DIR/work && …`). Names that merely share a prefix stay intact, and paths outside those roots pass through unchanged. Masking touches only the printable text between terminal sequences, so the engine's own styling passes through byte for byte: title colors, read's `:line-range` and its compact skill and docs forms, OSC 8 hyperlinks (their href keeps the real file), the write streaming preview (the file's own content keeps real paths), and the shell row timer. Model-facing tool results keep real paths, and `$TORUS_WORKTREE` is a display pseudo-var (not exported), so masked output is never fed back to the model. `hashline_edit` renders its single target through `maskPath`, the whole-path form of the same rules.
 
+### `toolchain`
+
+Puts the toolchains a repository's `.tool-versions` declares on the `bash` tool's `PATH` for the session, points the package-manager caches at the torus home, and reports missing toolchains once per session. Off by default; registering it with the knob off adds nothing.
+
+| Tool | Purpose |
+|---|---|
+| `bash` | Re-registered through the shared `bash-spawn` module (never a second registration): the spawn hook leads `PATH` with the resolved toolchain directories at every spawn; with `pathmask` on (the pinned manifest order), the tool also carries pathmask's masked `renderCall` |
+
+- **Hooks:** `session_start` starts the resolution as a memoized promise; `tool_call` awaits it before the session's first bash call; a resolution with missing toolchains produces one `ui.notify` warning naming each asdf plugin and version, once per session (none produces no warning)
+- **Env:** `TORUS_TOOLCHAIN=0` disables; any other set value (including `1`) enables (config: `toolchain.enabled`). When on, the cache variables `ASDF_DATA_DIR` (`<torus home>/asdf` unless already set), `GOPATH`, `GOMODCACHE`, `GOCACHE`, and `npm_config_cache` are added to `process.env` only where unset, so delegated children inherit them through the engine-child env spread and the sandbox's install-cache widening reads them unchanged; the spawn hook's `PATH` change reaches only bash commands, never a child's own `process.env.PATH`
+- **Interactions:** the resolution reads the nearest `.tool-versions` (then the torus home's), the data dir from `ASDF_DATA_DIR` or `<torus home>/asdf`, and the seed dir `~/.asdf`; each plugin's `list-bin-paths` hook runs when present. The `bash` registration goes through `extensions/bash-spawn.ts`, shared with `pathmask`: the first registration wins and the hook consults the contributors live at every spawn, so the composition holds in both orders (a custom composition loading `toolchain` first registers a `bash` tool without pathmask's `renderCall`; that configuration is not shipped)
+
 ### `interactive`
 
 PTY-backed interactive command execution via `script -qec`.
@@ -821,7 +833,7 @@ The shared-modules consumer map lives in [docs/contrib/internals.md](../contrib/
 
 ## Child set
 
-Delegated children load: `mcp`, `comment-checker`, `hashline`, `pathmask`, `vision`, `guards`, `astgrep`, `sessions`, `work`, `model-fallback` and `cc-safety-net`; `work` registers only `work_note` in children. The other two bundled packages, `pi-web-access` and `pi-lsp-client`, are opt-in per spawn (`childExtensionArgs` in `extensions/engine-child.ts`): a child loads a pack only when its persona's `tools:` whitelist can reach it, so `builder` and `librarian` get `pi-web-access` while no bundled persona gets `pi-lsp-client`; ACP sessions have no whitelist and load both. Children get **no** roster/team/fleet/handles/browser (they cannot recurse delegations), and worktree tools are additionally gated by `TORUS_ENGINE_CHILD`.
+Delegated children load: `mcp`, `comment-checker`, `hashline`, `pathmask`, `toolchain`, `vision`, `guards`, `astgrep`, `sessions`, `work`, `model-fallback` and `cc-safety-net`; `work` registers only `work_note` in children. The other two bundled packages, `pi-web-access` and `pi-lsp-client`, are opt-in per spawn (`childExtensionArgs` in `extensions/engine-child.ts`): a child loads a pack only when its persona's `tools:` whitelist can reach it, so `builder` and `librarian` get `pi-web-access` while no bundled persona gets `pi-lsp-client`; ACP sessions have no whitelist and load both. Children get **no** roster/team/fleet/handles/browser (they cannot recurse delegations), and worktree tools are additionally gated by `TORUS_ENGINE_CHILD`.
 
 ## Bundled packages
 

@@ -29,7 +29,7 @@ A section that is not a JSON object warns, names the section, and reads as unset
 
 ## Knob sections and environment variables
 
-Single-value knobs live in their own sections (`ui`, `sessionTitle`, `guards`, `hashline`, `interactive`, `monitor`, `notify`, `commentChecker`, `team`, `reflection`, `approval`, `roster`, `wake`, `tracker`), one key each; the environment-variables table below maps each env var to its config key. Knob precedence is env over config over default, and a config value of the wrong type is ignored, so the default applies.
+Single-value knobs live in their own sections (`ui`, `sessionTitle`, `guards`, `hashline`, `interactive`, `monitor`, `notify`, `commentChecker`, `team`, `reflection`, `approval`, `roster`, `wake`, `tracker`, `toolchain`), one key each; the environment-variables table below maps each env var to its config key. Knob precedence is env over config over default, and a config value of the wrong type is ignored, so the default applies.
 
 `permissionMode` is a top-level scalar rather than a section: `"auto"` or `"default"` sets the default permission mode under `TORUS_PERMISSION_MODE` (the `--permission-mode` launcher flag sets the env var for one session). A defined env value decides its tier outright, even when unrecognized; the config key counts only when exactly `"auto"` or `"default"`, and `"bypass"` is refused with a warning (bypass is startup-only: sessions must be launched with the flag or env var, so it can never be a sticky default); anything else warns and is treated as unset.
 
@@ -57,6 +57,7 @@ Rows carrying a config key also read that key from the [unified config](#the-uni
 | `TORUS_GUARDS=0` / `TORUS_MAX_TOOL_OUTPUT` | guards | Disable guards / output truncation cap (default 16000) (config: `guards.enabled` / `guards.maxToolOutput`) |
 | `TORUS_HASHLINE=0` / `TORUS_FMT_CMD` | hashline | Disable anchoring / post-edit formatter command (config: `hashline.enabled` / `hashline.fmtCmd`) |
 | `TORUS_PATHMASK=0` | pathmask | Disable masked tool-header paths (config: `pathmask.enabled`) |
+| `TORUS_TOOLCHAIN=0` | toolchain | Disable the `.tool-versions` toolchain support (off by default: unset keeps everything off; `0` disables; any other set value, including `1`, enables; config: `toolchain.enabled`). When on, the resolved toolchain directories lead the `bash` tool's `PATH` for the session, the cache variables `ASDF_DATA_DIR` (`<torus home>/asdf` unless already set), `GOPATH`, `GOMODCACHE`, `GOCACHE`, and `npm_config_cache` are added to `process.env` only where unset (delegated children inherit them), and missing toolchains are reported once per session |
 | `TORUS_INTERACTIVE=0` | interactive | Disable `interactive_bash` overlay (config: `interactive.enabled`) |
 | `TORUS_INTERACTIVE_DEBUG=<path>` | interactive | Append raw PTY chunks, emulator query responses, and child exit to a file (`interactive_bash` diagnostics for stalled flows) |
 | `TORUS_MONITOR=0` | monitor | Disable monitors (config: `monitor.enabled`) |

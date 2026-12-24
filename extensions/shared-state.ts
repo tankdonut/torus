@@ -33,6 +33,11 @@ export const OBSERVERS_KEY = Symbol.for("torus.delegation-observers");
 export const CONTROLS_KEY = Symbol.for("torus.delegation-controls");
 export const PERSONA_KEY = Symbol.for("torus.session-persona");
 
+// --- bash-spawn.ts (bash tool registration + spawn env) ---
+
+/** The bash spawn contributors plus the first-registration flag, consulted live at every spawn. */
+export const BASH_SPAWN_KEY = Symbol.for("torus.bash-spawn.v1");
+
 /** Shared slot for the current session id, written on session_start. */
 export const CURRENT_SESSION = Symbol.for("torus.current-session");
 

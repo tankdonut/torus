@@ -273,6 +273,8 @@ export function childExtensionArgs(root: string, options: ChildExtensionOptions 
 		"--extension",
 		path.join(root, "extensions", "pathmask", "index.ts"),
 		"--extension",
+		path.join(root, "extensions", "toolchain", "index.ts"),
+		"--extension",
 		path.join(root, "extensions", "vision", "index.ts"),
 		"--extension",
 		path.join(root, "extensions", "guards", "index.ts"),

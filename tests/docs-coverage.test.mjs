@@ -239,6 +239,7 @@ test("configuration.md covers every registered config section and knob", () => {
 		"TORUS_TEAM_NOTIFY/team.teamNotify",
 		"TORUS_TRACKER/tracker.kind",
 		"TORUS_TITLE_MODEL/sessionTitle.titleModel",
+		"TORUS_TOOLCHAIN/toolchain.enabled",
 		"TORUS_TRUST_DIALOG_TIMEOUT_MS/ui.trustDialogTimeoutMs",
 		"TORUS_WAKE/wake.spool",
 		"TORUS_WAKE_COALESCE_MS/wake.coalesceMs",

@@ -25,6 +25,7 @@
 			"./extensions/comment-checker",
 			"./extensions/hashline",
 			"./extensions/pathmask",
+			"./extensions/toolchain",
 			"./extensions/interactive",
 			"./extensions/vision",
 			"./extensions/guards",

@@ -28,6 +28,7 @@ import {
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Box, type Component, Text } from "@earendil-works/pi-tui";
+import { registerBashTool } from "../bash-spawn.ts";
 import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { maskText } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
@@ -109,7 +110,11 @@ export function registerPathmask(pi: ExtensionAPI): void {
 
 	pi.registerTool(maskedCall(createReadToolDefinition(cwd), cwd));
 	pi.registerTool(maskedCall(createWriteToolDefinition(cwd), cwd, { firstLineOnly: true }));
-	pi.registerTool(maskedCall(createBashToolDefinition(cwd), cwd));
+	// The bash tool registers through the shared bash-spawn module: the
+	// masked renderCall rides the first registration, and the toolchain
+	// extension's spawn-env contributor joins the same slot later.
+	const bash = maskedCall(createBashToolDefinition(cwd), cwd);
+	registerBashTool(pi, cwd, { renderCall: bash.renderCall });
 	// pi activates powershell only on win32.
 	if (process.platform === "win32") {
 		pi.registerTool(maskedCall(createPowerShellToolDefinition(cwd), cwd));
