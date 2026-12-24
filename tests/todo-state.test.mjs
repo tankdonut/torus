@@ -355,11 +355,12 @@ test("context block spells out open statuses and collapses completed items to th
 			{ content: "polish docs", status: "in_progress" },
 		]);
 		const block = todoState.todoContextBlock("sess-block");
-		assert.ok(block.startsWith("[torus todos — snapshot of the session's task list"));
+		assert.ok(block.startsWith("<torus-todos>"));
+		assert.ok(block.includes("Snapshot of the session's task list"));
 		assert.ok(block.includes("re-sent every turn: a status report, not a"));
 		assert.ok(block.includes("send only the pending and"));
 		assert.ok(block.includes("\n- in_progress t2 (medium) polish docs"));
-		assert.ok(block.endsWith("\ncompleted: t1"));
+		assert.ok(block.endsWith("completed: t1\n</torus-todos>"));
 		assert.equal(block.includes("shipped feature"), false, "completed content collapses to the id");
 		assert.equal(/[●◐○]/.test(block), false, "no unlabeled status glyph reaches the model");
 	} finally {
@@ -374,8 +375,9 @@ test("context block collapses to one closed line when every item is completed", 
 			{ content: "second done", status: "completed" },
 		]);
 		const block = todoState.todoContextBlock("sess-block-closed");
-		assert.ok(block.startsWith("[torus todos"));
-		assert.ok(block.includes("every item completed (2 of 2)"));
+		assert.ok(block.startsWith("<torus-todos>"));
+		assert.ok(block.includes("Every item completed (2 of 2)"));
+		assert.ok(block.endsWith("</torus-todos>"));
 		assert.equal(/[●◐○]/.test(block), false, "no unlabeled status glyph reaches the model");
 		assert.ok(!block.includes("first done"));
 		assert.ok(!block.includes("second done"));

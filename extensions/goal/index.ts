@@ -132,7 +132,7 @@ export function registerGoal(pi: ExtensionAPI): void {
 			name: "goal_complete",
 			label: "Goal Complete",
 			description:
-				"Mark this session's standing objective (the [torus goal] context block) as COMPLETE. Call this once the goal is fully achieved and verified — the objective stops being injected into future turns.",
+				"Mark this session's standing objective (the <torus-goal> context block) as COMPLETE. Call this once the goal is fully achieved and verified — the objective stops being injected into future turns.",
 			parameters: Type.Object({
 				summary: Type.String({
 					description: "Evidence of completion: what was accomplished and how it was verified",

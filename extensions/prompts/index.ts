@@ -9,9 +9,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readSection } from "../config/loader.ts";
+import { CONTEXT_POLICY } from "../context-block.ts";
 import { stripFrontmatter } from "../frontmatter.ts";
 import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.ts";
-import { memoryPolicyPointer } from "../memory-context.ts";
 import { applyPersonaTheme } from "../persona-theme.ts";
 import { AGENTS, personaModel } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
@@ -237,8 +237,7 @@ export function registerPrompts(pi: ExtensionAPI): void {
 			: "";
 		pendingKeyword = null;
 		return {
-			systemPrompt:
-				event.systemPrompt + persona + delegationPolicy() + memoryPolicyPointer() + mode,
+			systemPrompt: event.systemPrompt + persona + delegationPolicy() + CONTEXT_POLICY + mode,
 		};
 	});
 }

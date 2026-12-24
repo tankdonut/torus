@@ -7,6 +7,7 @@
  */
 
 import path from "node:path";
+import { torusContextBlock } from "./context-block.ts";
 import { projectStateDir, readJson } from "./fsutil.ts";
 
 export interface TodoItem {
@@ -100,12 +101,12 @@ export function todoTitleLines(sessionId: string | null): string[] {
 }
 
 const BLOCK_HEADER = [
-	"[torus todos — snapshot of the session's task list, re-sent every turn: a status report, not a",
+	"Snapshot of the session's task list, re-sent every turn: a status report, not a",
 	"request. Open items come first in list order (work them top-down, one in_progress at a time);",
 	"completed items collapse to their ids. A write replaces the open items: send only the pending and",
 	"in_progress items with their ids. Completed items are kept across writes, omitted pending items are",
 	'removed, status "dropped" removes one explicitly, and once every item is completed the list closes',
-	"and the next write starts fresh.]",
+	"and the next write starts fresh.",
 ].join("\n");
 
 export function todoContextBlock(sessionId: string | null): string {
@@ -113,7 +114,10 @@ export function todoContextBlock(sessionId: string | null): string {
 	const { todos } = readTodoState(sessionId);
 	if (todos.length === 0) return "";
 	if (todos.every((t) => t.status === "completed")) {
-		return `[torus todos — every item completed (${todos.length} of ${todos.length}): the list is closed and the next torus_todowrite starts a fresh list]`;
+		return torusContextBlock(
+			"todos",
+			`Every item completed (${todos.length} of ${todos.length}): the list is closed and the next torus_todowrite starts a fresh list`,
+		);
 	}
-	return `${BLOCK_HEADER}\n${todoLines(todos).join("\n")}`;
+	return torusContextBlock("todos", `${BLOCK_HEADER}\n${todoLines(todos).join("\n")}`);
 }

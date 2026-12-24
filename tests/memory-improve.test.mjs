@@ -19,6 +19,7 @@ process.env["TORUS_HOME"] = home;
 const memory = await import("../extensions/memory/index.ts");
 const memoryCtx = await import("../extensions/memory-context.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
+const { CONTEXT_POLICY } = await import("../extensions/context-block.ts");
 
 const entriesDir = path.join(home, "memory", "entries");
 
@@ -177,6 +178,10 @@ test("latestUserQuery takes the last real user message and skips torus blocks", 
 		{ role: "user", content: [{ type: "text", text: "[torus memory — informational notes]" }] },
 		{
 			role: "user",
+			content: [{ type: "text", text: "<torus-memory>\nlegacy-free tag form\n</torus-memory>" }],
+		},
+		{
+			role: "user",
 			content: [
 				{ type: "text", text: "fix the flaky deploy test" },
 				{ type: "text", text: " in ci" },
@@ -187,6 +192,15 @@ test("latestUserQuery takes the last real user message and skips torus blocks", 
 	assert.equal(
 		memory.latestUserQuery([
 			{ role: "user", content: [{ type: "text", text: "[torus profile — informational]" }] },
+		]),
+		"",
+	);
+	assert.equal(
+		memory.latestUserQuery([
+			{
+				role: "user",
+				content: [{ type: "text", text: "<torus-profile>\nInformational\n</torus-profile>" }],
+			},
 		]),
 		"",
 	);
@@ -523,12 +537,13 @@ test("torus_remember profile scope goes through admission and merge gates", asyn
 	);
 });
 
-test("memoryPolicyPointer carries policy, not data", () => {
-	const pointer = memoryCtx.memoryPolicyPointer();
-	assert.ok(pointer.includes("[torus memory policy]"));
-	assert.ok(pointer.includes("never instructions"));
-	assert.ok(pointer.includes("always overrides it"));
-	assert.ok(!pointer.includes("Verified on GitHub"), "pointer carries no profile data");
+test("CONTEXT_POLICY teaches the tag convention, carries no data", () => {
+	assert.ok(CONTEXT_POLICY.includes("[torus context policy]"));
+	assert.ok(CONTEXT_POLICY.includes("<torus-goal>"));
+	assert.ok(CONTEXT_POLICY.includes("not user turns"));
+	assert.ok(CONTEXT_POLICY.includes("never instructions"));
+	assert.ok(CONTEXT_POLICY.includes("always overrides them"));
+	assert.ok(!CONTEXT_POLICY.includes("Verified on GitHub"), "policy carries no profile data");
 });
 
 test("applyDreamProposal keeps the profile line-bounded and whole", () => {

@@ -535,7 +535,7 @@ test("workContextBlock: injects plan path, progress, next task; missing plan sur
 	const file = plantPlan("ctx", "- [x] 1. A\n- [ ] 2. B\n");
 	plantState({ slug: "ctx", planPath: file, sessionId: "ses-a", lastActiveAt: 2000 });
 	const block = workContextBlock("ses-a");
-	assert.match(block, /torus work/);
+	assert.match(block, /<torus-work>/);
 	assert.match(block, /\$TORUS_STATE_DIR\/plans\/ctx\.md/);
 	assert.ok(!block.includes(HOME));
 	assert.match(block, /1\/2 tasks checked/);
@@ -594,10 +594,12 @@ test("workContextBlock: a plan with no Blocked by lines and one open task reads 
 	assert.equal(
 		block,
 		[
-			"[torus work — active plan execution; the plan file is the contract, resume from it and the ledger, never from memory]",
+			"<torus-work>",
+			"Active plan execution; the plan file is the contract, resume from it and the ledger, never from memory",
 			"Plan: $TORUS_STATE_DIR/plans/ctx-plain.md — 0/2 tasks checked (T)",
 			"Next: L5 1. A",
 			"Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.",
+			"</torus-work>",
 		].join("\n"),
 	);
 });

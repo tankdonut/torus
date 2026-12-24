@@ -17,6 +17,7 @@ import {
 	statSync,
 } from "node:fs";
 import path from "node:path";
+import { torusContextBlock } from "./context-block.ts";
 import { displayPath, projectStateDir, readJson, torusHome, writeJson } from "./fsutil.ts";
 import { parsePlan, taskBlockers } from "./plangrammar.ts";
 
@@ -355,7 +356,11 @@ export function workContextBlock(sessionId: string | null): string {
 	try {
 		markdown = readFileSync(state.planPath, "utf-8");
 	} catch {
-		return `[torus work — active plan execution]\nPlan MISSING at ${displayPath(state.planPath)} — surface this to the user before doing anything else.`;
+		return torusContextBlock(
+			"work",
+			`Active plan execution.
+Plan MISSING at ${displayPath(state.planPath)} — surface this to the user before doing anything else.`,
+		);
 	}
 	const { tasks, done } = parsePlanTasks(markdown);
 	const gaps = tasks.filter((t) => t.blocked).length;
@@ -379,10 +384,13 @@ export function workContextBlock(sessionId: string | null): string {
 						? `Blocked: ${open} open task(s) wait on open blockers; check the plan's Blocked by lines`
 						: "All tasks checked — run the plan's final verification wave, then work_complete",
 				];
-	return `[torus work — active plan execution; the plan file is the contract, resume from it and the ledger, never from memory]
+	return torusContextBlock(
+		"work",
+		`Active plan execution; the plan file is the contract, resume from it and the ledger, never from memory
 Plan: ${displayPath(state.planPath)} — ${progress}
 ${pick.join("\n")}${tailLines}
-Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`;
+Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`,
+	);
 }
 
 /**

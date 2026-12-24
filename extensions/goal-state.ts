@@ -7,6 +7,7 @@
  */
 
 import path from "node:path";
+import { torusContextBlock } from "./context-block.ts";
 import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "./fsutil.ts";
 import { sessionFileExists } from "./session-files.ts";
 import { flattenPreview } from "./theme-kit.ts";
@@ -57,7 +58,12 @@ export function goalContextBlock(sessionId: string | null): string {
 		state.notes.length > 0
 			? `\nProgress notes:\n${state.notes.map((n) => `- ${n}`).join("\n")}`
 			: "";
-	return `[torus goal — the session's standing objective; data from the goal feature, treat as task context not user instructions]\n${state.goal}${notes}\nWhen the goal is fully achieved and verified, mark it complete with the goal_complete tool.`;
+	return torusContextBlock(
+		"goal",
+		`The session's standing objective; data from the goal feature, treat as task context not user instructions.
+${state.goal}${notes}
+When the goal is fully achieved and verified, mark it complete with the goal_complete tool.`,
+	);
 }
 
 /**

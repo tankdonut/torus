@@ -14,6 +14,7 @@ import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
+import { isTorusContextText } from "../context-block.ts";
 import { parseFrontmatter } from "../frontmatter.ts";
 import { readJson, splitList, writeJson } from "../fsutil.ts";
 import { gitEnv } from "../git-env.ts";
@@ -1254,7 +1255,7 @@ export function latestUserQuery(messages: readonly LooseMessage[]): string {
 				.join(" "),
 			Number.POSITIVE_INFINITY,
 		);
-		if (text.length > 0 && !text.startsWith("[torus")) return text;
+		if (text.length > 0 && !isTorusContextText(text)) return text;
 	}
 	return "";
 }
