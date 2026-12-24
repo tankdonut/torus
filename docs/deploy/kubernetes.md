@@ -145,7 +145,7 @@ The dialog bridge has two limitations:
 
 Env vars on the kagent Harness are literals (`name` and `value`). kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
 
-The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. This chart does not deliver a GitHub token to the sandbox. GitHub access from a sandbox follows the egress and credential rules below. Commit identity is not a secret: set `gitIdentity.name` and `gitIdentity.email`, which render the four `GIT_AUTHOR_*` and `GIT_COMMITTER_*` entries on both the Harness and the serve Deployment; `kagent.harness.env` stays available for any other literal env entry.
+The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. The chart delivers the token through kagent's egress gateway: set `github.token.secretName` to a Secret whose `tokenKey` (default `token`) holds a fine-grained personal access token, and the gateway replaces the `Authorization` header `gh` and `git` already send, so no token value enters the chart or the sandbox. GitHub access from a sandbox follows the egress and credential rules below. Commit identity is not a secret: set `gitIdentity.name` and `gitIdentity.email`, which render the four `GIT_AUTHOR_*` and `GIT_COMMITTER_*` entries on both the Harness and the serve Deployment; `kagent.harness.env` stays available for any other literal env entry.
 
 ### Worker pool placement
 
@@ -156,6 +156,44 @@ kagent places an actor on a pool by two labels, `kagent.dev/worker-pool-name` an
 A sandbox starts with no outbound access. kagent infers the origins of the Agent's `ModelConfig` and tool hosts, and everything else comes from the `EgressPolicy` the Agent selects. The gateway injects credentials per origin: the runtime sends a placeholder in the named header (`kagent-credential-injected` in the example), and Substrate's egress gateway replaces it with the Secret's value. The key itself does not enter the sandbox.
 
 A Harness outside the kagent namespace needs one more grant: extend the Substrate release's `credentialProvider.namespacePolicies` with an entry whose `atespace` and `allowedNamespaces` both name your namespace. Without it no Secret-backed credential resolves there.
+
+### A development walkthrough
+
+One values file wires the sandbox for development work: it clones its workspace from GitHub, installs from the npm registry, and reaches the Go and toolchain downloads, all through the egress gateway with the token routed by Secret reference:
+
+```yaml
+kagent:
+  enabled: true
+  harness:
+    image: "" # ./make.sh harness-image prints the digest-pinned reference
+    command: ["tini", "--", "/usr/local/bin/kagent-torus"]
+    resources:
+      cpu: "2"
+      memory: 8Gi
+    workspace:
+      url: https://github.com/you/your-repo.git
+      ref: main
+      install: npm
+  egress:
+    presets: [npm, golang, toolchains]
+github:
+  token:
+    secretName: my-github-token
+gitIdentity:
+  name: Your Name
+  email: you@example.test
+```
+
+The Secret lives in the release namespace and carries two keys: `token`, a fine-grained personal access token the gateway sends to `https://api.github.com` with the header prefix `"token "` (the header `gh` sends), and `git`, the Basic value git sends, the base64 of `x-access-token:` followed by the token. GitHub's git endpoints answer only to the Basic shape, so encode it as documented:
+
+```sh
+PAT=$(gh auth token)
+kubectl --namespace <release namespace> create secret generic my-github-token \
+  --from-literal=token="$PAT" \
+  --from-literal=git="$(printf 'x-access-token:%s' "$PAT" | base64 -w0)"
+```
+
+The `github` preset is absent on purpose: with `github.token` set, the token's two rule destinations (`https://api.github.com` with the prefix `"token "`, `https://github.com` with the prefix `"Basic "`) already cover GitHub, and the preset contributes nothing beside them. `npm`, `golang`, and `toolchains` render their origins as access-only destinations with no rules, so the registries and download hosts the toolchains reach are granted without credentials.
 
 ## Render without a cluster
 

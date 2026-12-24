@@ -194,7 +194,10 @@ lives under it. A question waits for a person through kagent, so approval
 and automode dialogs wait a day rather than torus's two-minute default. The
 `config` values reach the sandbox as a merge patch over the config the harness
 binary renders, minus `serve`, which only the serve Deployment reads. The git
-identity and the workspace bootstrap join the defaults beside them. Entries
+identity and the workspace bootstrap join the defaults beside them, and with
+github.token set GH_TOKEN carries the placeholder `gateway`: the gateway
+replaces the Authorization header whenever the request carries one, so the
+value is inert, and it is what makes `gh` send the header at all. Entries
 from values override a default of the same name.
 */}}
 {{- define "torus.kagent.harnessEnv" -}}
@@ -215,10 +218,57 @@ from values override a default of the same name.
 {{- range .Values.kagent.harness.env }}
 {{- $_ := set $env .name .value }}
 {{- end }}
+{{- if .Values.github.token.secretName }}
+{{- $_ := set $env "GH_TOKEN" "gateway" }}
+{{- end }}
 {{- range $name, $value := $env -}}
 - name: {{ $name }}
   value: {{ $value | quote }}
 {{ end -}}
+{{- end }}
+
+{{/*
+The GitHub token as two EgressPolicy destinations with rules, one per origin
+github reaches: api.github.com after `token ` (the header `gh` sends for
+GH_TOKEN) and github.com after `Basic ` (the header git sends, whose value
+the operator encodes into the Secret). The gateway replaces the header the
+request already carries, so the clients' own placeholder values are inert and
+no token value enters the chart.
+*/}}
+{{- define "torus.kagent.githubRules" -}}
+{{- $token := .Values.github.token }}
+- origin: https://api.github.com
+  rules:
+    - header: Authorization
+      prefix: "token "
+      secretKeyRef:
+        name: {{ $token.secretName }}
+        key: {{ $token.tokenKey }}
+- origin: https://github.com
+  rules:
+    - header: Authorization
+      prefix: "Basic "
+      secretKeyRef:
+        name: {{ $token.secretName }}
+        key: {{ $token.gitKey }}
+{{- end }}
+
+{{/*
+Preset origins as access-only EgressPolicy destinations: https:// prefixed
+hosts, no rules. Given the preset names, in values order; the origins are the
+tool and registry defaults the presets name (values.yaml comments them).
+*/}}
+{{- define "torus.kagent.egressDestinations" -}}
+{{- $hosts := dict
+	"github" (list "github.com" "api.github.com")
+	"npm" (list "registry.npmjs.org")
+	"golang" (list "dl.google.com" "proxy.golang.org" "sum.golang.org")
+	"toolchains" (list "nodejs.org" "objects.githubusercontent.com" "get.helm.sh") }}
+{{- range . }}
+{{- range index $hosts . }}
+- origin: https://{{ . }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{/*

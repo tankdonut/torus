@@ -591,3 +591,166 @@ test("helm chart: env names kagent injects itself are refused", { skip: skipHelm
 		);
 	}
 });
+
+const TOKEN = { github: { token: { secretName: "github-token" } } };
+
+const GITHUB_RULE_DESTINATIONS = [
+	{
+		origin: "https://api.github.com",
+		rules: [
+			{
+				header: "Authorization",
+				prefix: "token ",
+				secretKeyRef: { name: "github-token", key: "token" },
+			},
+		],
+	},
+	{
+		origin: "https://github.com",
+		rules: [
+			{
+				header: "Authorization",
+				prefix: "Basic ",
+				secretKeyRef: { name: "github-token", key: "git" },
+			},
+		],
+	},
+];
+
+const PRESET_ORIGINS = {
+	github: ["https://github.com", "https://api.github.com"],
+	npm: ["https://registry.npmjs.org"],
+	golang: ["https://dl.google.com", "https://proxy.golang.org", "https://sum.golang.org"],
+	toolchains: [
+		"https://nodejs.org",
+		"https://objects.githubusercontent.com",
+		"https://get.helm.sh",
+	],
+};
+
+test("helm chart: github.token renders the Harness placeholder and the serve Deployment's Secret reference", {
+	skip: skipHelm,
+}, () => {
+	const documents = renderWith({ ...kagentValues(), serve: { enabled: true }, ...TOKEN });
+	const { harness } = harnessAndAgent(documents);
+	assert.equal(
+		envValue(harness.spec, "GH_TOKEN"),
+		"gateway",
+		"the placeholder the gateway replaces",
+	);
+	const entry = container(only(documents, "Deployment")).env.find((env) => env.name === "GH_TOKEN");
+	assert.deepEqual(entry, {
+		name: "GH_TOKEN",
+		valueFrom: { secretKeyRef: { name: "github-token", key: "token" } },
+	});
+});
+
+test("helm chart: github.token renders both GitHub origins with their gateway rules", {
+	skip: skipHelm,
+}, () => {
+	const policy = only(renderWith({ ...kagentValues(), ...TOKEN }), "EgressPolicy");
+	assert.deepEqual(policy.spec.destinations, GITHUB_RULE_DESTINATIONS);
+});
+
+test("helm chart: the Agent selects the policy the token renders", { skip: skipHelm }, () => {
+	const documents = renderWith({ ...kagentValues(), ...TOKEN });
+	const { agent } = harnessAndAgent(documents);
+	assert.deepEqual(agent.spec.egressPolicyRefs, [
+		{ name: only(documents, "EgressPolicy").metadata.name },
+	]);
+});
+
+test("helm chart: a literal GH_TOKEN beside github.token fails naming the entry", {
+	skip: skipHelm,
+}, () => {
+	renderFails(
+		{
+			...kagentValues({
+				harness: {
+					image: HARNESS_IMAGE,
+					command: ["torus-harness"],
+					env: [{ name: "GH_TOKEN", value: "x" }],
+				},
+			}),
+			...TOKEN,
+		},
+		/kagent\.harness\.env must not carry GH_TOKEN when github\.token is set/,
+	);
+});
+
+test("helm chart: each preset renders its origins access-only and two presets render both sets", {
+	skip: skipHelm,
+}, () => {
+	for (const [name, origins] of Object.entries(PRESET_ORIGINS)) {
+		const policy = only(renderWith(kagentValues({ egress: { presets: [name] } })), "EgressPolicy");
+		assert.deepEqual(
+			policy.spec.destinations,
+			origins.map((origin) => ({ origin })),
+		);
+	}
+	const both = only(
+		renderWith(kagentValues({ egress: { presets: ["npm", "golang"] } })),
+		"EgressPolicy",
+	);
+	assert.deepEqual(
+		both.spec.destinations,
+		[...PRESET_ORIGINS.npm, ...PRESET_ORIGINS.golang].map((origin) => ({ origin })),
+	);
+});
+
+test("helm chart: an unknown preset name fails at render naming the value", {
+	skip: skipHelm,
+}, () => {
+	renderFails(kagentValues({ egress: { presets: ["pypi"] } }), /kagent\/egress\/presets/);
+});
+
+test("helm chart: a preset beside the token carries the rules on GitHub and nothing on the rest", {
+	skip: skipHelm,
+}, () => {
+	const policy = only(
+		renderWith({ ...kagentValues({ egress: { presets: ["github", "npm"] } }), ...TOKEN }),
+		"EgressPolicy",
+	);
+	assert.deepEqual(policy.spec.destinations, [
+		...GITHUB_RULE_DESTINATIONS,
+		{ origin: "https://registry.npmjs.org" },
+	]);
+});
+
+test("helm chart: a preset alone renders the policy and the Agent selects it", {
+	skip: skipHelm,
+}, () => {
+	const documents = renderWith(kagentValues({ egress: { presets: ["toolchains"] } }));
+	const { agent } = harnessAndAgent(documents);
+	const policy = only(documents, "EgressPolicy");
+	assert.deepEqual(
+		policy.spec.destinations,
+		PRESET_ORIGINS.toolchains.map((origin) => ({ origin })),
+	);
+	assert.deepEqual(agent.spec.egressPolicyRefs, [{ name: policy.metadata.name }]);
+});
+
+test("helm chart: a destination whose origin a preset also names fails naming the origin", {
+	skip: skipHelm,
+}, () => {
+	renderFails(
+		kagentValues({
+			egress: { presets: ["npm"], destinations: [{ origin: "https://registry.npmjs.org" }] },
+		}),
+		/https:\/\/registry\.npmjs\.org/,
+	);
+});
+
+test("helm chart: the token beside the github preset carries the rule destinations only", {
+	skip: skipHelm,
+}, () => {
+	const policy = only(
+		renderWith({ ...kagentValues(), egress: { presets: ["github"] }, ...TOKEN }),
+		"EgressPolicy",
+	);
+	assert.deepEqual(
+		policy.spec.destinations,
+		GITHUB_RULE_DESTINATIONS,
+		"no plain github-preset origins: the token's two rule destinations cover them",
+	);
+});

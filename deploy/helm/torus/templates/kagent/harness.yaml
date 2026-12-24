@@ -11,6 +11,9 @@
 {{- if has .name $reserved }}
 {{- fail (printf "kagent.harness.env must not set %s: kagent injects it into every harness" .name) }}
 {{- end }}
+{{- if and (eq .name "GH_TOKEN") $.Values.github.token.secretName }}
+{{- fail "kagent.harness.env must not carry GH_TOKEN when github.token is set: the chart renders the gateway placeholder itself" }}
+{{- end }}
 {{- end }}
 apiVersion: api.kagent.dev/v1alpha3
 kind: Harness

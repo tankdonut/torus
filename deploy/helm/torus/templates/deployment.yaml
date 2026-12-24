@@ -56,6 +56,13 @@ spec:
           env:
             {{- include "torus.headlessEnv" . | nindent 12 }}
             {{- include "torus.gitIdentityEnv" . | nindent 12 }}
+            {{- if .Values.github.token.secretName }}
+            - name: GH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.github.token.secretName }}
+                  key: {{ .Values.github.token.tokenKey }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

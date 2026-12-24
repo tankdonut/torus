@@ -1,4 +1,16 @@
-{{- if and .Values.kagent.enabled .Values.kagent.egress.destinations }}
+{{- if and .Values.kagent.enabled (or .Values.kagent.egress.destinations .Values.kagent.egress.presets .Values.github.token.secretName) }}
+{{- $token := .Values.github.token.secretName }}
+{{- $presets := .Values.kagent.egress.presets | default list }}
+{{- if $token }}
+{{- /* The token's two rule destinations cover the github preset's origins, so
+the preset contributes nothing when the token is set. */}}
+{{- $presets = without $presets "github" }}
+{{- end }}
+{{- $presetDestinations := include "torus.kagent.egressDestinations" $presets | fromYamlArray }}
+{{- $presetOrigins := list }}
+{{- range $presetDestinations }}
+{{- $presetOrigins = append $presetOrigins .origin }}
+{{- end }}
 apiVersion: api.kagent.dev/v1alpha3
 kind: EgressPolicy
 metadata:
@@ -8,5 +20,21 @@ metadata:
     {{- include "torus.labels" . | nindent 4 }}
 spec:
   destinations:
-    {{- toYaml .Values.kagent.egress.destinations | nindent 4 }}
+    {{- if $token }}
+    {{- include "torus.kagent.githubRules" . | nindent 4 }}
+    {{- end }}
+    {{- include "torus.kagent.egressDestinations" $presets | nindent 4 }}
+    {{- range .Values.kagent.egress.destinations }}
+    {{- $destination := . }}
+    {{- if has $destination.origin $presetOrigins }}
+    {{- fail (printf "kagent.egress.destinations: the origin %s is also named by an egress preset; drop the entry or the preset" $destination.origin) }}
+    {{- end }}
+    {{- /* A user destination one of the token's rule origins already covers
+    dedupes into the rule destination: keeping both would render the same
+    origin twice in a listType=map field. */}}
+    {{- if and $token (has $destination.origin (list "https://api.github.com" "https://github.com")) }}
+    {{- else }}
+    {{- toYaml (list $destination) | nindent 4 }}
+    {{- end }}
+    {{- end }}
 {{- end }}

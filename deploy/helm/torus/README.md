@@ -40,6 +40,8 @@ The second command prints the bearer token the server minted on first start; eve
 | `gitIdentity` | `{}` | Optional `name` and `email` rendered as the four `GIT_AUTHOR_*`/`GIT_COMMITTER_*` env entries on the serve Deployment and the Harness; both keys or neither: one without the other fails at render |
 | `kagent.harness.resources` | unset | Optional CPU and memory for the sandboxed Harness container (`resources.cpu`, `resources.memory`); unset leaves kagent's defaults |
 | `kagent.harness.workspace` | unset | Optional workspace bootstrap rendered as `KAGENT_TORUS_WORKSPACE_JSON`: `{url, ref?, install?}`; `ref`/`install` require `url` and `install` is `npm` only; other shapes fail at render |
+| `github.token` | `""` | Optional Secret reference (`secretName`, key defaults `token`/`git`) rendering the sandbox's gateway rules and the serve Deployment's `GH_TOKEN`; no token value ever enters the chart |
+| `kagent.egress.presets` | `[]` | Optional preset names rendered as access-only destinations: `github`, `npm`, `golang`, `toolchains`; unknown names fail at render |
 | `kagent.workerPool.create` | `false` | Create a dedicated `ate.dev` WorkerPool instead of referencing `kagent-default` |
 
 `values.yaml` documents every key. After editing templates, run `helm lint --strict --quiet deploy/helm/torus` and the chart's tests.

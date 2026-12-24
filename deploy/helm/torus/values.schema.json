@@ -64,6 +64,20 @@
 			},
 			"description": "Commit identity rendered as the four GIT_AUTHOR_*/GIT_COMMITTER_* env entries; both keys or neither."
 		},
+		"github": {
+			"type": "object",
+			"properties": {
+				"token": {
+					"type": "object",
+					"properties": {
+						"secretName": { "type": "string" },
+						"tokenKey": { "type": "string" },
+						"gitKey": { "type": "string" }
+					},
+					"description": "Secret reference for the GitHub token routed through the egress gateway; tokenKey holds the fine-grained PAT, gitKey the Basic value git sends."
+				}
+			}
+		},
 		"persistence": {
 			"type": "object",
 			"required": ["home", "workspace"],
@@ -170,6 +184,15 @@
 									"authentication": { "type": "object" }
 								}
 							}
+						},
+						"presets": {
+							"type": "array",
+							"uniqueItems": true,
+							"items": {
+								"type": "string",
+								"enum": ["github", "npm", "golang", "toolchains"]
+							},
+							"description": "Preset origin sets rendered as access-only destinations; an unknown name fails at render."
 						}
 					}
 				},

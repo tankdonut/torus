@@ -1,7 +1,7 @@
 {{- if and .Values.kagent.enabled .Values.kagent.agent.create }}
 {{- $agent := .Values.kagent.agent }}
 {{- $policies := $agent.egressPolicyRefs | default list }}
-{{- if .Values.kagent.egress.destinations }}
+{{- if or .Values.kagent.egress.destinations .Values.kagent.egress.presets .Values.github.token.secretName }}
 {{- $policies = append $policies (include "torus.fullname" .) }}
 {{- end }}
 apiVersion: api.kagent.dev/v1alpha3

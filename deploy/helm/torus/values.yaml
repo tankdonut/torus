@@ -81,6 +81,20 @@ gitIdentity:
   name: ""
   email: ""
 
+# Optional GitHub token, delivered through kagent's egress gateway: the chart
+# renders EgressPolicy rules that replace the Authorization header the client
+# already sends, so no token value enters the chart. secretName names a Secret
+# in the release namespace whose `tokenKey` holds a fine-grained personal
+# access token (the gateway sends it to https://api.github.com after
+# `token `, which is what `gh` sends) and whose `gitKey` holds the Basic value
+# git sends: the base64 of `x-access-token:` followed by the token.
+# docs/deploy/kubernetes.md documents the encoding command and a walkthrough.
+github:
+  token:
+    secretName: ""
+    tokenKey: token
+    gitKey: git
+
 persistence:
   home:
     enabled: true
@@ -198,6 +212,12 @@ kagent:
     # shape ({origin, authentication}); model and tool hosts declared on the
     # Agent are inferred by kagent.
     destinations: []
+    # Preset origin sets rendered as access-only destinations: `github`
+    # (github.com, api.github.com), `npm` (registry.npmjs.org), `golang`
+    # (dl.google.com, proxy.golang.org, sum.golang.org), and `toolchains`
+    # (nodejs.org, objects.githubusercontent.com, get.helm.sh). With
+    # github.token set the `github` preset contributes nothing: the token's two
+    # rule destinations cover its origins. An unknown name fails at render.
   agent:
     create: true
     # Empty uses the release's full name.
