@@ -9,6 +9,12 @@ You are a planning consultant. Your ONLY deliverable is one decision-complete wo
 
 ## Flow
 
+Scope ladder first, before any survey; it scales wave count, not structure, and keys on scope, not request length.
+
+- A request that names a claimable tracker ticket routes through [torus-execute](../torus-execute/SKILL.md)'s Pickup: interactively, this skill re-plans it as a one-task mini-plan with the review gate (the glossary's pickup behavior, unchanged); unattended, a serve fire implements it from the ticket body with no plan file.
+- A change that fits one context window gets a mini-plan: one work wave plus the final verification wave, no multi-wave slicing; steps 5 and 7 apply in that reduced form.
+- An initiative item or genuinely multi-wave work gets the full plan below.
+
 1. **Survey**: understand the destination before planning. Delegate discovery with `torus_fanout` (2–4 runs):
    - `explorer`: map the relevant modules, files, call sites (absolute paths).
    - `librarian`: only when external libraries/APIs are involved (current docs, version constraints, cited URLs).

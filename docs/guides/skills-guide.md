@@ -1,6 +1,6 @@
 # Packaged skills guide
 
-Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a plan flows into execution, execution ends in a retro, and the tracker carries the tickets between sessions.
+Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a plan flows into execution, execution ends in a retro, and the tracker carries the tickets between sessions. The packaged workflow runs six verbs in order: issue triage -> initiative -> plan -> publish -> execute -> retro. Each section below names the stage its skill covers.
 
 ## agents-md
 
@@ -40,6 +40,8 @@ Use it when discussing codebase terminology, writing or editing `GLOSSARY.md`, o
 
 ## torus-execute
 
+Stage: execute.
+
 Use it when the session names a plan file or says "execute the plan", or, with no plan file, takes work from the tracker. It's working if the plan file's checkboxes move and the work ledger at `$TORUS_STATE_DIR/work/<plan stem>.ledger.jsonl` carries a `verified` row behind every done claim, with a `wave-gate` row for each gate command and a final verification wave at the end.
 
 ## torus-lsp-setup
@@ -47,6 +49,8 @@ Use it when the session names a plan file or says "execute the plan", or, with n
 Use it when an `lsp_` tool errors, returns nothing for a known language, or you ask to set up, pick, or disable a language server. It's working if `.pi/lsp-client.json` maps the file type to a server on `PATH`, and `lsp_diagnostics` on the original file returns real diagnostics or a clean result.
 
 ## torus-plan
+
+Stage: plan.
 
 Use it when the session asks for a plan, says "plan before implementing", or before a change that spans many files. It's working if a decision-complete plan sits at `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-<slug>.md` with IS/GAP rows, wave structure, per-task acceptance and QA, and a final verification wave, all before implementation starts.
 
@@ -64,9 +68,13 @@ Use it when the session explicitly asks for research, deep investigation, or a l
 
 ## torus-retro
 
+Stage: retro.
+
 Use it when the session says "retro", "retrospective", "what did this plan teach", or "what should change after this plan". It's working if every proposed check, standard, or steering edit cites the ledger row or gate-report line behind it, and the proposals wait for the user to pick: a retro proposes, it lands nothing.
 
 ## torus-initiative
+
+Stage: initiative.
 
 Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-plan. It's working if `docs/initiatives/<slug>.md` in the host repository holds plan-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision tickets project onto the tracker.
 
@@ -76,8 +84,12 @@ Use it when implementing a task test-first, when a dispatch carries a `Seams:` l
 
 ## torus-publish
 
+Stage: publish.
+
 Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
 
 ## torus-triage
+
+Stage: issue triage.
 
 Use it when the session says "triage", "what needs my attention", "let's look at #42", or "move #42 to ready-for-agent". It's working if each triaged issue or PR carries a recommended state label applied through the tracker CLI, and the agent brief lands as a comment that opens with the disclaimer line.

@@ -13,6 +13,21 @@ torus owns the harness layer: roster, delegation, ambient UI, memory. The engine
 - **Open-standard skills**: skills follow the [Agent Skills](https://agentskills.io) standard, so they work in Claude Code and Codex unchanged; external skills drop into `~/.agents/skills/`.
 - **Guards by default**: context-integrity guards, credential redaction in delegation logs, and a read-only dreamer for memory writes; the full threat model is [SECURITY.md](SECURITY.md).
 
+## The workflow
+
+torus drives work through six verbs, in this order: issue triage -> initiative -> plan -> publish -> execute -> retro.
+
+- **Issue triage**: sorts raw inbound issues onto state and category labels with [torus-triage](docs/guides/skills-guide.md#torus-triage).
+- **Initiative**: sequences one long-horizon effort as one committed initiative file at `docs/initiatives/` with [torus-initiative](docs/guides/skills-guide.md#torus-initiative).
+- **Plan**: sizes one initiative item with [torus-plan](docs/guides/skills-guide.md#torus-plan).
+- **Publish**: projects plans and initiatives onto the tracker backend with [torus-publish](docs/guides/skills-guide.md#torus-publish).
+- **Execute**: builds claimed tickets with [torus-execute](docs/guides/skills-guide.md#torus-execute).
+- **Retro**: learns from the run with [torus-retro](docs/guides/skills-guide.md#torus-retro).
+
+The tracker is the backend for the workflow's artifacts: spec issues, tickets, and initiative issues. It is implemented for GitHub via `gh` or as local markdown under the configured store path, driven through one CLI.
+
+Automation beyond the six verbs is documented behavior, not open-ended. `torus auto` runs plan -> gate -> execute unattended ([docs/guides/auto.md](docs/guides/auto.md)); a scheduled serve fire picks published tickets off the frontier ([docs/reference/serve.md](docs/reference/serve.md)).
+
 ## Quickstart
 
 **As a pi package**: you need [pi](https://github.com/earendil-works/pi) installed first; its README covers installation. Then one command loads the full extension pack, skills, and agent roster, with no clone and no build:

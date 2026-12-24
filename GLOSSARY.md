@@ -135,8 +135,8 @@ _Avoid_: callback, notification
 ### Plans and work
 
 **plan**:
-The decision-complete work plan file an **executor** runs unaided: the source of truth for its **tasks** and their state.
-_Avoid_: blueprint, proposal, spec
+The decision-complete work plan file an **executor** runs unaided: the source of truth for its **tasks** and their state, also called the **spec**.
+_Avoid_: blueprint, proposal
 
 **plan stem**:
 A **plan** file's name without its extension: the key the **tracker**, the **work ledger**, and the **gate report** share.
@@ -252,36 +252,36 @@ _Avoid_: interrogation, Q&A
 The review a **session** runs after a **plan** completes: it reads the **work ledger** and the **gate report** and proposes checks, standards, or steering edits, or the removal of a rule or check the incident proved harmful, each citing its rows, and lands none of them; a proposal it cannot land goes to the **tracker** at the user's word.
 _Avoid_: retrospective, post-mortem, reflection (the dreamer's work)
 
-### Roadmap
+### Initiatives
 
-**roadmap**:
-The file holding one initiative's **items**, **lanes**, and **decision log**. It lives in the **state directory**, never in a repository.
-_Avoid_: plan of record, project plan
+**initiative**:
+The committed file holding one initiative's **items**, **lanes**, and **decision log**, at the configured path (default `docs/initiatives/<slug>.md`) in the **host repository**.
+_Avoid_: roadmap (retired), plan of record, project plan
 
 **item**:
-One row of a **roadmap**: an outcome sized as one **plan** run, or a **decision item**.
+One row of an **initiative**: an outcome sized as one **plan** run, or a **decision item**.
 _Avoid_: task, epic, feature
 
 **decision item**:
-A **roadmap** **item** marked as a decision by its Kind line: a question a **session** resolves by the procedure its Type line names into a **decision log** row, never by a **plan** run.
+An **initiative** **item** marked as a decision by its Kind line: a question a **session** resolves by the procedure its Type line names into a **decision log** row, never by a **plan** run.
 _Avoid_: spike, decision task, research item
 
 **lane**:
-One of a **roadmap**'s sequencing rows, Now, Next, or Later; every open **item** sits in exactly one.
+One of an **initiative**'s sequencing rows, Now, Next, or Later; every open **item** sits in exactly one.
 _Avoid_: stage, column, phase
 
 **decision log**:
-A **roadmap**'s append-only list of initiative decisions with dates; a superseded decision gets a new row, never an edit.
+An **initiative**'s append-only list of decisions with dates; a superseded decision gets a new row, never an edit.
 _Avoid_: changelog, the ADRs
 
 **stamp**:
-A line in a **plan**'s Destination tying it to its **tracker** surface: a **Roadmap** **stamp** names the **roadmap** and its **items**, a **Ticket** **stamp** the **plan stem** and **task** id.
+A line in a **plan**'s Destination tying it to its **tracker** surface: an **Initiative** **stamp** names the **initiative** file and its **items**, a **Ticket** **stamp** the **plan stem** and **task** id.
 _Avoid_: reference, link, tag
 
 ### Tracker
 
 **tracker**:
-The **host repository**'s issue tracker as torus uses it, on GitHub or local markdown. It holds a projection of **plans** and **roadmaps** plus a **claim** surface.
+The **host repository**'s issue tracker as torus uses it, on GitHub or local markdown, the backend for the workflow's artifacts and a **claim** surface. It holds a projection of **plans** and **initiatives**.
 _Avoid_: the board, the backlog
 
 **host repository**:
@@ -289,15 +289,15 @@ The repository whose **tracker** torus **publishes** to and whose conventions it
 _Avoid_: the project (when it means the repository), the target
 
 **spec**:
-The one **tracker** issue that carries a whole **plan**. It holds the **plan**'s title, its **plan stem**, its sections, and the open checklist of its **tasks**.
+The one **tracker** issue that carries a whole **plan**; the **plan** and the spec are the same artifact, the issue is its publication. An **initiative issue** is its sibling: the **tracker** issue carrying an **initiative**'s **decision projection**. It holds the **plan**'s title, its **plan stem**, its sections, and the open checklist of its **tasks**.
 _Avoid_: the plan (the file), protocol spec
 
 **ticket**:
-A **tracker** issue torus creates for one **task** of a **plan**, or a **decision ticket** for one **item** of a **roadmap**. Its body carries the **task**'s contract lines and never its file lists.
+A **tracker** issue torus creates for one **task** of a **plan**, or a **decision ticket** for one **item** of an **initiative**. Its body carries the **task**'s contract lines and never its file lists.
 _Avoid_: issue, card, story, task
 
 **decision ticket**:
-A **ticket** projected from one **item** of a **roadmap**, whose resolution is a new row of the **roadmap**'s **decision log**. It is never **pickup** work.
+A **ticket** projected from one **item** of an **initiative** under the **initiative issue**, whose resolution is a new row of the **initiative**'s **decision log**. It is never **pickup** work.
 _Avoid_: spike, decision task
 
 **label**:
@@ -313,7 +313,7 @@ The **label** saying where an issue sits in **issue triage**, in the **host repo
 _Avoid_: status
 
 **frontier**:
-The open, unclaimed, unblocked **tickets** of published **plans** and **roadmap** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**. The same word for a **plan** bound to a **session**: its open **tasks**, in the earliest **wave** with open work, whose **blocking edges** name only closed **tasks**. The **work block** names them `Next`, then `Frontier`.
+The open, unclaimed, unblocked **tickets** of published **plans** and **initiative** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**. The same word for a **plan** bound to a **session**: its open **tasks**, in the earliest **wave** with open work, whose **blocking edges** name only closed **tasks**. The **work block** names them `Next`, then `Frontier`.
 _Avoid_: queue, ready list
 
 **claim**:
@@ -333,12 +333,12 @@ Pushing a **plan**'s checkbox state onto its **tickets**. It closes done **tasks
 _Avoid_: update, publish, close
 
 **publish**:
-Creating or updating a **plan**'s or **roadmap**'s projection on the **tracker**; opted into after approval, never automatic.
+Creating or updating a **plan**'s or **initiative**'s projection on the **tracker**; opted into after approval, never automatic.
 _Avoid_: release, ship, sync, post
 
 **agent brief**:
 The structured comment posted on an issue or pull request when it becomes ready-for-agent. It says what to do, with the evidence behind it.
-_Avoid_: brief alone (a handoff, research, or roadmap brief is something else)
+_Avoid_: brief alone (a handoff, research, or initiative brief is something else)
 
 **scope bar**:
 The **host repository**'s statement of what it accepts and rejects; every scope rejection in **issue triage** cites it.
