@@ -99,14 +99,16 @@ export function unboldedMentions(text) {
 }
 
 // The mentions the glossary's own sense rules exempt: "task list" is not the
-// plan row, "extension" is a file name's tail, "lands" is the verb, "coding
-// agent" is the engine's generic name, and "Agent Skills" is the standard.
+// plan row, "extension" is a file name's tail, "land" and "lands" in the retro
+// entry are the generic verb (a proposal is not a task branch), "coding agent"
+// is the engine's generic name, and "Agent Skills" is the standard.
 const EXEMPT_MENTIONS = [
 	'18 engine mentions agent as "agent"',
 	'50 skill mentions agent as "Agent"',
 	'124 team mentions task as "task"',
 	'132 wake marker mentions task as "task"',
 	'142 plan stem mentions extension as "extension"',
+	'252 retro mentions land as "land"',
 	'252 retro mentions land as "lands"',
 ];
 
