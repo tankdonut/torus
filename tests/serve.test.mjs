@@ -873,6 +873,9 @@ test("webhook endpoint: 401/404/405/413/400 rejections and a valid templated fir
 			2,
 			"no skip-while-active gate for webhooks — both delegations exist",
 		);
+		// The second engine child writes into the shared ARGS_DIR; settle it or
+		// its file lands in the next test's freshly wiped directory.
+		await waitForRunDone(body2.delegationId);
 	} finally {
 		clearServeConfig();
 	}
