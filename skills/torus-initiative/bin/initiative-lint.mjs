@@ -54,11 +54,11 @@ import { pathToFileURL } from "node:url";
 // Pre-strip-types Node cannot load the .ts parser module; re-exec this script
 // with the flag once (the env marker prevents any loop on nodes that lack
 // the flag entirely — they exit with a bad-option error instead).
-if (!process.features.typescript && !process.env["TORUS_ROADMAP_LINT_BOOTSTRAPPED"]) {
+if (!process.features.typescript && !process.env["TORUS_INITIATIVE_LINT_BOOTSTRAPPED"]) {
 	const reexec = spawnSync(
 		process.execPath,
 		["--experimental-strip-types", "--no-warnings", process.argv[1], ...process.argv.slice(2)],
-		{ stdio: "inherit", env: { ...process.env, TORUS_ROADMAP_LINT_BOOTSTRAPPED: "1" } },
+		{ stdio: "inherit", env: { ...process.env, TORUS_INITIATIVE_LINT_BOOTSTRAPPED: "1" } },
 	);
 	process.exit(reexec.status ?? 1);
 }
@@ -71,7 +71,7 @@ const { parseRoadmap } = await import(
 
 const USAGE = "usage: node initiative-lint.mjs <file>...";
 
-function lintRoadmap(path) {
+function lintInitiative(path) {
 	let source;
 	try {
 		source = readFileSync(path, "utf8");
@@ -88,7 +88,7 @@ function cli(argv) {
 	}
 	let failed = false;
 	for (const path of argv) {
-		const violations = lintRoadmap(path);
+		const violations = lintInitiative(path);
 		if (violations.length === 0) {
 			console.log(`ok ${path}`);
 			continue;

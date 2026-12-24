@@ -254,8 +254,6 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 	checkDependsRefs(items, report);
 	checkResearchBlocksGrilling(items, report);
 	// The log is read before the references to it are checked, so a malformed
-	// row is reported along with each reference that no longer resolves.
-	// The log is read before the references to it are checked, so a malformed
 	// row is reported along with each reference that no longer resolves, and
 	// the same one pass hands the parsed rows to the result.
 	const decisions = collectDecisions(logSections, report);

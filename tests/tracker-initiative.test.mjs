@@ -68,7 +68,7 @@ function item(result, id) {
 
 function lint(args, { env = {}, node = [] } = {}) {
 	const childEnv = { ...process.env };
-	delete childEnv.TORUS_ROADMAP_LINT_BOOTSTRAPPED;
+	delete childEnv.TORUS_INITIATIVE_LINT_BOOTSTRAPPED;
 	const run = spawnSync(process.execPath, [...node, linter, ...args], {
 		cwd: root,
 		encoding: "utf8",
@@ -676,7 +676,7 @@ test("the launcher imports extensions/tracker/roadmap.ts and keeps no grammar of
 	);
 	assert.deepEqual(
 		[...launcher.matchAll(/^(?:async )?function (\w+)/gm)].map((match) => match[1]),
-		["lintRoadmap", "cli"],
+		["lintInitiative", "cli"],
 	);
 	assert.equal(/\.exec\(|new RegExp\(|\.test\(/.test(launcher), false);
 });

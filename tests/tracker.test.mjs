@@ -1731,7 +1731,7 @@ test("local: updateBody with an unchanged body, even one differing only in line 
 	assert.equal(readFileSync(file, "utf8"), rewritten);
 });
 
-test("local: a issue.md carrying another plan's Plan line is refused rather than overwritten", async () => {
+test("local: an issue.md carrying another plan's Plan line is refused rather than overwritten", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Plan: tracker-plan\n" });
@@ -2105,7 +2105,7 @@ test("local: every write on a symlinked docs, issues directory, or plan director
 	}
 });
 
-test("local: a issue.md replaced by a dangling symlink refuses publishSpec with exit code 2 and creates nothing at the target", async () => {
+test("local: an issue.md replaced by a dangling symlink refuses publishSpec with exit code 2 and creates nothing at the target", async () => {
 	const cwd = tmpDir("torus-tracker-symlink-");
 	const backend = localBackend(cwd, STEM);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
