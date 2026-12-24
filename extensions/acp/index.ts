@@ -606,7 +606,7 @@ function emitAcpUpdates(state: AcpSessionState, event: Record<string, unknown>):
 		notifySessionUpdate(state, {
 			sessionUpdate: "agent_message_chunk",
 			messageId: state.currentMessageId,
-			content: { type: "text", text: `[torus] context compacted (${reason})` },
+			content: { type: "text", text: `[torus: acp] context compacted (${reason})` },
 		});
 		return;
 	}
@@ -615,7 +615,7 @@ function emitAcpUpdates(state: AcpSessionState, event: Record<string, unknown>):
 		notifySessionUpdate(state, {
 			sessionUpdate: "agent_message_chunk",
 			messageId: state.currentMessageId,
-			content: { type: "text", text: `[torus] compaction failed (${reason})` },
+			content: { type: "text", text: `[torus: acp] compaction failed (${reason})` },
 		});
 	}
 }

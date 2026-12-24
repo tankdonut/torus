@@ -284,13 +284,15 @@ export class PtyOverlay implements Component {
 		this.onExit = (code) => {
 			this.finished = true;
 			debugAppend("exit", String(code));
-			this.term.write(`\r\n[torus] child exited (${code})\r\n`);
+			this.term.write(`\r\n[torus: interactive] child exited (${code})\r\n`);
 			this.tui.requestRender();
 			// Hold the final frame so the user can read it; any keypress closes early.
 			this.dwellTimer = setTimeout(() => this.complete(), exitDwellMs);
 		};
 		this.killTimer = setTimeout(() => {
-			this.term.write(`\r\n[torus] timed out after ${Math.round(timeoutMs / 1000)}s\r\n`);
+			this.term.write(
+				`\r\n[torus: interactive] timed out after ${Math.round(timeoutMs / 1000)}s\r\n`,
+			);
 			this.tui.requestRender();
 			if (!this.child.killed) this.child.kill("SIGTERM");
 		}, timeoutMs);

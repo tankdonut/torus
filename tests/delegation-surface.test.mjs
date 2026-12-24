@@ -915,7 +915,7 @@ test("fan-out start stays one combined marker; a blocking batch's completions em
 		assert.equal(marker.details.ok, true);
 		assert.equal(typeof marker.details.delegationId, "string", "markers stay clickable");
 		assert.equal(typeof marker.details.durationMs, "number");
-		assert.match(marker.content[0].text, /delegation "@\w+" finished/);
+		assert.match(marker.content[0].text, /torus delegation\] "@\w+" finished/);
 	}
 	assert.equal(
 		customs.filter((m) => m.customType === "torus.wake-batch").length,
@@ -971,7 +971,7 @@ test("fan-out completions land one wake entry per run, staggered or simultaneous
 		assert.equal(marker.details.ok, true);
 		assert.equal(typeof marker.details.delegationId, "string", "the marker stays clickable");
 		assert.equal(typeof marker.details.durationMs, "number");
-		assert.match(marker.content[0].text, /delegation "@\w+" finished/);
+		assert.match(marker.content[0].text, /torus delegation\] "@\w+" finished/);
 	}
 	registry.setCustomSender(() => {});
 });

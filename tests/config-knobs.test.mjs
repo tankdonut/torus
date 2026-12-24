@@ -328,7 +328,7 @@ test("guards: config guards.maxToolOutput caps tool results with no env", () => 
 	handlers = guardToolResultHandlers();
 	const capped = guardTruncation(handlers);
 	assert.ok(Array.isArray(capped?.content), "config cap must truncate the oversized result");
-	assert.match(capped.content[0].text, /truncated \d+ bytes/);
+	assert.match(capped.content[0].text, /truncation\] \d+ bytes omitted/);
 	assert.ok(capped.content[0].text.length < BIG_TEXT.length);
 
 	setConfig({ guards: { maxToolOutput: "1000" } });
@@ -350,7 +350,7 @@ test("guards: TORUS_GUARDS=0 and TORUS_MAX_TOOL_OUTPUT both beat config (env win
 	const envCapped = withEnv("TORUS_MAX_TOOL_OUTPUT", "1000", () => guardToolResultHandlers());
 	assert.match(
 		guardTruncation(envCapped)?.content?.[0]?.text ?? "",
-		/truncated \d+ bytes/,
+		/truncation\] \d+ bytes omitted/,
 		"env cap must beat the 40000 config cap",
 	);
 

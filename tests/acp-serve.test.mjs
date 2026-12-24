@@ -488,9 +488,9 @@ test("compaction events surface as agent_message_chunk notices carrying the reas
 	assert.equal(delta.content.text, "working ");
 	const compacted = await agent.update("agent_message_chunk", sessionId);
 	assert.equal(compacted.content.type, "text");
-	assert.equal(compacted.content.text, "[torus] context compacted (threshold)");
+	assert.equal(compacted.content.text, "[torus: acp] context compacted (threshold)");
 	const failed = await agent.update("agent_message_chunk", sessionId);
-	assert.equal(failed.content.text, "[torus] compaction failed (overflow)");
+	assert.equal(failed.content.text, "[torus: acp] compaction failed (overflow)");
 	assert.equal(
 		new Set([delta.messageId, compacted.messageId, failed.messageId]).size,
 		1,

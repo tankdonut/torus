@@ -110,7 +110,7 @@ test("truncateText: under cap untouched; over cap keeps head+tail and reports om
 	assert.equal(truncateText(short, 1000), short);
 	const long = `${"H".repeat(6000)}MIDDLE${"T".repeat(6000)}`;
 	const out = truncateText(long, 1000);
-	assert.match(out, /truncated \d+ bytes/);
+	assert.match(out, /truncation\] \d+ bytes omitted/);
 	assert.ok(out.startsWith("H".repeat(600)));
 	assert.ok(out.endsWith("T".repeat(250)));
 	assert.ok(!out.includes("MIDDLE"));

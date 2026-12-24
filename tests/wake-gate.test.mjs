@@ -36,7 +36,7 @@ after(() => {
 
 const teamEntry = (team, members) => ({
 	customType: "team-wake",
-	text: `[torus] team ${team}: ${members.length} members finished`,
+	text: `[torus team] ${team}: ${members.length} members finished`,
 	details: { team, members },
 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,8 +91,8 @@ test("busy session: entries are held; settle flushes ALL as one torus.wake-batch
 	);
 	assert.match(entries[2].text, /monitor "ci-probe"/, "the entry text is the wake line");
 	const text = message.content[0].text;
-	assert.match(text, /team alpha/);
-	assert.match(text, /team beta/);
+	assert.match(text, /\[torus team\] alpha/);
+	assert.match(text, /\[torus team\] beta/);
 	assert.match(text, /ci-probe/);
 });
 
@@ -173,14 +173,14 @@ test("deliverWake stamps severity and toast onto the entry it queues", () => {
 		customType: "monitor-fired",
 		origin: { label: "ci" },
 		severity: "warning",
-		summary: '[torus] monitor "ci" output changed',
+		summary: '[torus monitor] "ci" output changed',
 		detail: { name: "ci" },
 	});
 	gate.deliverWake({
 		customType: "delegation-result",
 		origin: { label: "scout" },
 		toast: false,
-		summary: '[torus] delegation "scout" finished',
+		summary: '[torus delegation] "scout" finished',
 		detail: { agent: "scout" },
 	});
 	gate.wakeGateAgentSettled();

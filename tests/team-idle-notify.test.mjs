@@ -111,7 +111,7 @@ test("per-member wake-up fires on a member's finished episode, independent of si
 	team.flushTeamWakesForTesting();
 	assert.equal(wakes.length, 1, "episode fires on flush even though one is still working");
 	const wake = wakes[0];
-	assert.match(wakeText(wake), /\[torus\] team "alpha" @two \(builder\) is idle/);
+	assert.match(wakeText(wake), /\[torus team\] "alpha" @two \(builder\) is idle/);
 	assert.match(wakeText(wake), /report: .*found 3 issues/);
 	assert.match(wakeText(wake), /team_status/);
 	assert.equal(wake.options?.deliverAs, "followUp");
@@ -205,7 +205,7 @@ test("episodes landing within one coalescing window flush as one combined gate b
 	assert.equal(wakes[0].message.customType, "torus.wake-batch", "the gate batches the entries");
 	const text = wakeText(wakes[0]);
 	assert.equal(
-		(text.match(/\[torus\] team "golf"/g) ?? []).length,
+		(text.match(/\[torus team\] "golf"/g) ?? []).length,
 		2,
 		"multi-episode wake renders one torusWake line per member",
 	);

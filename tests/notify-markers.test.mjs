@@ -114,7 +114,7 @@ test("wake-batch lines route each click to its own run or member", () => {
 			entries: [
 				{
 					customType: "team-wake",
-					text: '[torus] team "build": @scout idle',
+					text: '[torus team] "build": @scout idle',
 					details: {
 						team: "build",
 						members: [{ member: "scout", status: "idle", reason: "bootstrap ready" }],
@@ -122,12 +122,12 @@ test("wake-batch lines route each click to its own run or member", () => {
 				},
 				{
 					customType: "monitor-fired",
-					text: '[torus] monitor "ci" output changed (exit 0): two',
+					text: '[torus monitor] "ci" output changed (exit 0): two',
 					details: { name: "ci", reason: "change" },
 				},
 				{
 					customType: "delegation-result",
-					text: '[torus] delegation "scout" finished',
+					text: '[torus delegation] "scout" finished',
 					details: { agent: "explorer", handle: "scout", ok: true, delegationId: "d-9" },
 				},
 				{
@@ -137,7 +137,7 @@ test("wake-batch lines route each click to its own run or member", () => {
 				},
 				{
 					customType: "bg-exit",
-					text: '[torus] bg "build" exited (exit 0) in 1m 01s',
+					text: '[torus bg] "build" exited (exit 0) in 1m 01s',
 					details: { name: "build", code: 0, durationMs: 61000, reason: "exited" },
 				},
 			],
@@ -173,7 +173,7 @@ test("a wake-batch entry without details renders its own wake text", () => {
 	const component = renderers.get("torus.wake-batch")(
 		message({
 			entries: [
-				{ customType: "bg-exit", text: '[torus] bg "build" exited (exit 0) in 1m 01s: done' },
+				{ customType: "bg-exit", text: '[torus bg] "build" exited (exit 0) in 1m 01s: done' },
 			],
 		}),
 		{},
@@ -181,7 +181,7 @@ test("a wake-batch entry without details renders its own wake text", () => {
 	);
 	const rows = component.render(400);
 	assert.equal(rows.length, 1);
-	assert.match(rows[0], /bg "build" exited \(exit 0\) in 1m 01s: done/);
+	assert.match(rows[0], /\[torus bg\] "build" exited \(exit 0\) in 1m 01s: done/);
 });
 
 test("bg-exit renders like a monitor line with exit, duration, and tail", () => {

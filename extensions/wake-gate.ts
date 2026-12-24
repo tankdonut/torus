@@ -39,7 +39,7 @@ function formatWakeDuration(ms: number): string {
 
 /**
  * The one wake-text grammar every producer shares:
- * `[torus] <surface> "<name>" <event> (<code>) in <dur>: <tail> — <hint>`.
+ * `[torus <surface>] "<name>" <event> (<code>) in <dur>: <tail> — <hint>`.
  * Event casing is lowercase throughout (`finished`/`failed`); code, duration,
  * tail, and hint are optional and drop out cleanly when absent.
  */
@@ -49,7 +49,7 @@ export function torusWake(
 	event: string,
 	opts: TorusWakeOpts = {},
 ): string {
-	let text = `[torus] ${surface} "${name}" ${event}`;
+	let text = `[torus ${surface}] "${name}" ${event}`;
 	if (typeof opts.code === "number") text += ` (exit ${opts.code})`;
 	else if (opts.code) text += ` (${opts.code})`;
 	if (typeof opts.durationMs === "number") text += ` in ${formatWakeDuration(opts.durationMs)}`;

@@ -323,14 +323,18 @@ test("fan-out with one model-error run marks it not-ok with its error text on it
 	assert.equal(sick.details.ok, false, "the model-error run is marked not-ok");
 	assert.equal(sick.details.agent, "builder");
 	assert.equal(typeof sick.details.delegationId, "string", "the failed marker stays clickable");
-	assert.match(sick.content[0].text, /delegation "@sick" failed/, "the failed run renders failed");
+	assert.match(
+		sick.content[0].text,
+		/torus delegation\] "@sick" failed/,
+		"the failed run renders failed",
+	);
 	assert.match(
 		sick.content[0].text,
 		/socket hang up/,
 		"the engine error text reaches its own line",
 	);
 	assert.equal(well.details.ok, true);
-	assert.match(well.content[0].text, /delegation "@well" finished/);
+	assert.match(well.content[0].text, /torus delegation\] "@well" finished/);
 	registry.setCustomSender(() => {});
 });
 
@@ -455,7 +459,7 @@ test("mixed fan-out batch: the failed run's entry carries no id, the success's r
 	);
 	assert.match(
 		doomed.content[0].text,
-		/delegation "@doomed" failed/,
+		/torus delegation\] "@doomed" failed/,
 		"the failed run renders failed",
 	);
 	assert.equal(scout.details.ok, true);

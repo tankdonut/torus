@@ -40,7 +40,7 @@ export function truncateText(text: string, max: number): string {
 	const head = Math.floor(max * 0.6);
 	const tail = Math.floor(max * 0.25);
 	const omitted = text.length - head - tail;
-	return `${text.slice(0, head)}\n…[torus: truncated ${omitted} bytes — rerun the command with narrower scope if you need the middle]…\n${text.slice(text.length - tail)}`;
+	return `${text.slice(0, head)}\n…[torus truncation] ${omitted} bytes omitted; rerun the command with narrower scope if you need the middle…\n${text.slice(text.length - tail)}`;
 }
 
 /** First meaningful line of a result, flattened and trimmed for the toast body. */

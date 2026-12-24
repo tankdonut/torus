@@ -53,7 +53,7 @@ test("a clean exit fires one torus.bg-exit with code, duration, and log", async 
 	assert.equal(fired.customType, "torus.bg-exit");
 	assert.match(
 		fired.content[0].text,
-		/bg "ok-build" exited \(exit 0\) in .+: built done — log: .+/,
+		/torus bg\] "ok-build" exited \(exit 0\) in .+: built done — log: .+/,
 	);
 	assert.equal(fired.details.code, 0);
 	assert.equal(fired.details.reason, "exited");
@@ -74,7 +74,7 @@ test("a failing command reports its exit code and stderr tail", async () => {
 	assert.equal(customs.length, 1);
 	const { message: fired } = customs[0];
 	assert.equal(fired.customType, "torus.bg-exit");
-	assert.match(fired.content[0].text, /bg "bad-build" exited \(exit 3\)/);
+	assert.match(fired.content[0].text, /torus bg\] "bad-build" exited \(exit 3\)/);
 	assert.equal(fired.details.code, 3);
 	assert.match(fired.details.tail, /boom/);
 });

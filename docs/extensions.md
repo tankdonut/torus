@@ -33,6 +33,10 @@ Keep the directory a non-entry module when the code is library-shaped (pure func
 
 Entries also draw the child boundary: delegated children load a fixed entry subset by path (`childExtensionArgs` in `extensions/engine-child.ts`).
 
+## Message prefixes
+
+Text torus injects carries one bracket prefix, chosen by audience. Text the model reads uses `[torus <area>]` with no colon: wake markers (`[torus monitor] "ci" output changed`), recovery guidance, handoff notes, and the mode label. Per-turn context blocks are the exception in shape, not audience: they use the `<torus-…>` tag convention (`extensions/context-block.ts`). Text only the operator reads (stderr, the interactive terminal, editor surfaces) uses `[torus: <area>]`: sandbox diagnostics, platform, chains, deferred-packs, interactive, and the ACP compaction notices. The sandbox block-reason notices keep `[torus: sandbox]` on the model-facing side too, because `classifyDenial` parses that exact shape.
+
 ## Torus-native extensions
 
 ### `mcp`

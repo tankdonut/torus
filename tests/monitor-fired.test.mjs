@@ -232,7 +232,7 @@ test("stopOn change: first check records the hash, changed output fires torus.mo
 		tail: "two",
 		output: "two\n",
 	});
-	assert.match(fired.content[0].text, /monitor "ci-probe" output changed \(exit 0\)/);
+	assert.match(fired.content[0].text, /torus monitor\] "ci-probe" output changed \(exit 0\)/);
 	assert.match(fired.content[0].text, /two/, "output tail must ride along");
 	assert.deepEqual(
 		options,
@@ -257,7 +257,7 @@ test("stopOn fail: non-zero exit fires torus.monitor-fired on the first check", 
 		tail: "oops",
 		output: "oops\n",
 	});
-	assert.match(fired.content[0].text, /monitor "fail-probe" failed \(exit 3\)/);
+	assert.match(fired.content[0].text, /torus monitor\] "fail-probe" failed \(exit 3\)/);
 	assert.match(fired.content[0].text, /oops/);
 });
 

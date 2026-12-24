@@ -233,7 +233,7 @@ export function registerPrompts(pi: ExtensionAPI): void {
 	pi.on("before_agent_start", async (event) => {
 		const persona = await personaPrompt();
 		const mode = pendingKeyword
-			? `\n\n[torus mode: ${pendingKeyword.word}]\n${pendingKeyword.text}\n`
+			? `\n\n[torus mode ${pendingKeyword.word}]\n${pendingKeyword.text}\n`
 			: "";
 		pendingKeyword = null;
 		return {

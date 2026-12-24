@@ -499,7 +499,7 @@ const resultsTool = defineTool({
 				? record.text
 				: (readFullRecordText(record) ??
 					(record.textTruncated
-						? `${record.text}\n\n[torus] stored text truncated at ${RECORD_TEXT_CAP} chars; the rest lives only in the log above`
+						? `${record.text}\n\n[torus roster] stored text truncated at ${RECORD_TEXT_CAP} chars; the rest lives only in the log above`
 						: record.text));
 		const durationMs = (record.finishedAt ?? Date.now()) - record.startedAt;
 		const cost = formatCost(record.cost, record.tokensIn + record.tokensOut > 0);
@@ -938,7 +938,7 @@ export function registerRoster(pi: ExtensionAPI): void {
 					const summary =
 						outcome.text.length > 4000 ? `${outcome.text.slice(0, 4000)}…` : outcome.text;
 					pi.sendUserMessage(
-						`[torus] ${agent.name} delegation ${outcome.ok ? "finished" : "failed"}. Full result:\n\n${summary}\n\nRead the result above and continue the session work if this outcome affects it.`,
+						`[torus delegation] ${agent.name} ${outcome.ok ? "finished" : "failed"}. Full result:\n\n${summary}\n\nRead the result above and continue the session work if this outcome affects it.`,
 						{ deliverAs: "followUp" },
 					);
 				},
