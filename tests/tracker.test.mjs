@@ -192,7 +192,7 @@ test("labels: the vocabulary holds the fifteen labels across the five groups", (
 			role: "decision",
 			label: "torus:decision",
 			color: "5319E7",
-			description: "A decision ticket projected from the roadmap",
+			description: "A decision ticket projected from an initiative",
 		},
 		{
 			group: "decision",

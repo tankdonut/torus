@@ -20,7 +20,7 @@ All refusals exit 2. Parse errors, namely an unknown flag, a flag missing its va
 
 The chain is sequential and stops at the first failing stage. Four stages, each with one machine signal:
 
-1. **Plan**: a `builder` delegation authors the plan from a directive task: read `skills/torus-plan/SKILL.md` and follow its format (stamped for the roadmap when `--roadmap` is set). The task names the absolute plans path under the driver's state root, so the child writes the exact file the driver polls; the signal is a new `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-*.md` file created after the stage started, and the plan path is the stage's output.
+1. **Plan**: a `builder` delegation authors the plan from a directive task: read `skills/torus-plan/SKILL.md` and follow its format (stamped for the initiative file when `--roadmap` is set). The task names the absolute plans path under the driver's state root, so the child writes the exact file the driver polls; the signal is a new `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-*.md` file created after the stage started, and the plan path is the stage's output.
 2. **Gate**: the driver reads `$TORUS_STATE_DIR/plans/gates/<stem>.gate.md`. A report whose mtime is at or before the snapshot taken before the one-shot spawned is ignored as a previous run's verdict; only a report written after the spawn can pass or block. `GATE BLOCKED` (checked first) fails the stage named `gate-blocked`; `GATE PASS` passes.
 3. **Execute**: the driver first runs `git rev-parse --abbrev-ref HEAD` in the driven clone and spawns nothing unless it answers `main`. Then a root one-shot running the torus-execute skill binds the plan with `work_start(<planPath>, assumeApproved: true)` and works each wave's ready tasks in parallel. The signal is `$TORUS_STATE_DIR/work/<slug>.json` flipping to `"status": "complete"`.
 4. **Lens**: the driver accepts only typed `verified` rows appended to `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl` after the stage started. Four or more rows with `"verdict": "OKAY"` and zero with `"verdict": "REJECT"` pass; any REJECT fails the stage named `lens-reject`.
@@ -42,7 +42,7 @@ The approver seat: execute binds with `assumeApproved: true`, so the unattended 
 | --- | --- |
 | `<objective>` | positional; words joined into one task. Required unless `--plan` is set |
 | `--cwd <dir>` | required; the driven checkout (a clone whose primary checkout is on `main`) |
-| `--roadmap <path>` | stamps the plan against this roadmap's items |
+| `--roadmap <path>` | stamps the plan against this initiative file's items |
 | `--plan <path>` | starts from an existing plan and skips the plan stage; the chain becomes gate → execute → lens |
 | `--stage-timeout-ms <n>` | per-stage timeout in milliseconds; default 600000 (10 minutes) |
 | `--skills <a,b>` | comma-separated skill names or paths, passed to every stage |

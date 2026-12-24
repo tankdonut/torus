@@ -14,7 +14,7 @@ export interface LabelEntry {
 	 * Group an override belongs to: `kind` labels say what an issue is,
 	 * `execution` labels say what became of it, `state` labels where it sits
 	 * in triage, `category` labels what sort of work it is, and `decision`
-	 * labels a roadmap projection and its type.
+	 * labels an initiative projection and its type.
 	 */
 	group: "kind" | "execution" | "state" | "category" | "decision";
 	/** Role inside the group. Roles are unique across groups, so they double as flat keys. */
@@ -119,7 +119,7 @@ export const LABEL_VOCABULARY: readonly LabelEntry[] = [
 		role: "decision",
 		label: "torus:decision",
 		color: "5319E7",
-		description: "A decision ticket projected from the roadmap",
+		description: "A decision ticket projected from an initiative",
 	},
 	{
 		group: "decision",

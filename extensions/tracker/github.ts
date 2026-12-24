@@ -10,7 +10,7 @@
  * | Fact | Command | Limit |
  * |---|---|---|
  * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Plan:` line, so a resumed publish creates nothing |
- * | Spec issue of a roadmap, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec; one titled after another roadmap is refused (exit 2), since every ROADMAP.md yields the stem ROADMAP |
+ * | Spec issue of an initiative, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec; one titled after another initiative is refused (exit 2), since two alike-named initiative files would share a stem |
  * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label, and a ticket with a state (`TicketInput.state`) carries its resolved name as one more `--label`, after the ticket label |
  * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
@@ -35,8 +35,8 @@
  * `spacingMs` wait before every write but the first (1,000 ms up to 50 wave
  * tasks, 2,000 above), a rate-limit stderr ends the run with the command to
  * rerun, and `assertPublishLimits` keeps a plan inside the 100 sub-issues and
- * the 50 blockers a ticket can carry; `assertDecisionLimits` keeps a roadmap
- * projection inside the same two limits.
+ * the 50 blockers a ticket can carry; `assertDecisionLimits` keeps an
+ * initiative projection inside the same two limits.
  *
  * Bodies travel through files in a per-instance temporary directory, removed
  * by `dispose()`. Nothing here exits the process or touches the stdio
@@ -85,9 +85,9 @@ export interface GithubBackendInput {
 /** The oldest `gh` whose `--parent`, `--blocked-by`, `--add-blocked-by`, and `blockedBy` this backend relies on. */
 export const GH_FLOOR = "2.104.0";
 
-/** Sub-issues per parent issue: every wave task of a plan, and every ticket of a roadmap projection, hangs off its spec issue. */
+/** Sub-issues per parent issue: every wave task of a plan, and every ticket of an initiative projection, hangs off its spec issue. */
 const MAX_WAVE_TASKS = 100;
-/** Issues per relationship type: a ticket is created blocked by the tickets of the wave before it, and a roadmap item's ticket by one ticket per item it depends on, at most this many. */
+/** Issues per relationship type: a ticket is created blocked by the tickets of the wave before it, and an initiative item's ticket by one ticket per item it depends on, at most this many. */
 const MAX_TASKS_PER_WAVE = 50;
 
 const RATE_LIMIT_RE = /rate limit|secondary rate limit|abuse detection/i;
@@ -143,18 +143,18 @@ export function assertPublishLimits(waves: readonly PlanWave[]): void {
 }
 
 /**
- * The same two GitHub limits for a roadmap projection, so a roadmap the
- * tracker cannot hold is refused before any write exactly as a plan is:
- * every planned or in-flight item becomes a sub-issue of the roadmap's spec
- * issue (`items`, at most 100), and each item's ticket is blocked by one
- * ticket per item it depends on (at most 50 per ticket). A roadmap has no
- * waves, so only the count of items and the size of each `Depends` list are
- * checked.
+ * The same two GitHub limits for an initiative projection, so an initiative
+ * the tracker cannot hold is refused before any write exactly as a plan is:
+ * every planned or in-flight item becomes a sub-issue of the initiative's
+ * spec issue (`items`, at most 100), and each item's ticket is blocked by one
+ * ticket per item it depends on (at most 50 per ticket). An initiative has
+ * no waves, so only the count of items and the size of each `Depends` list
+ * are checked.
  */
 export function assertDecisionLimits(items: readonly RoadmapItem[]): void {
 	if (items.length > MAX_WAVE_TASKS) {
 		throw new TrackerError(
-			`refusing to publish: ${items.length} roadmap items, the limit is ${MAX_WAVE_TASKS}`,
+			`refusing to publish: ${items.length} initiative items, the limit is ${MAX_WAVE_TASKS}`,
 			1,
 		);
 	}
@@ -233,7 +233,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		const name = isRecord(group) ? group[entry.role] : undefined;
 		if (typeof name === "string") entryByName.set(name, entry);
 	}
-	/** Every label that marks an issue as a ticket, so `listTickets` lists by each: the kind's ticket label, then the decision label a roadmap projection's tickets wear in its place. */
+	/** Every label that marks an issue as a ticket, so `listTickets` lists by each: the kind's ticket label, then the decision label an initiative projection's tickets wear in its place. */
 	const ticketLabels = [...new Set([labels.kind.ticket, labels.decision.decision])];
 	let ready = false;
 	let writes = 0;
@@ -334,13 +334,13 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			];
 			const found = specIssue(run(list), list, spec.plan);
 			if (found !== null) {
-				// A spec found by a label of its own must be this roadmap's: every
-				// ROADMAP.md yields the stem ROADMAP, so a second roadmap's projection
-				// would otherwise reuse the first roadmap's spec and tickets. The issue
-				// title is the roadmap's H1, as the create wrote it.
+				// A spec found by a label of its own must be this initiative's: a
+				// second alike-named initiative's projection would otherwise reuse the
+				// first initiative's spec and tickets. The issue title is the
+				// initiative's H1, as the create wrote it.
 				if (spec.label !== undefined && found.title !== spec.title) {
 					throw new TrackerError(
-						`${spec.plan} spec is titled ${JSON.stringify(found.title)} but this roadmap is ${JSON.stringify(spec.title)}; the stem ${spec.plan} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,
+						`${spec.plan} spec is titled ${JSON.stringify(found.title)} but this initiative is ${JSON.stringify(spec.title)}; the stem ${spec.plan} belongs to a different initiative (publish from a differently named initiative file or use a distinct stem)`,
 						2,
 					);
 				}

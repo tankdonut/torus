@@ -404,8 +404,8 @@ export function ticketLint(plan: ParsedPlan): PlanLintViolation[] {
 
 /**
  * A roadmap's spec body: `Plan: <stem>`, the line a rerun finds the spec by
- * and every ticket of the projection names, then `Roadmap: <stem>`, then the
- * roadmap's gist as the parser read it, one `## Now` / `## Next` / `## Later`
+ * and every ticket of the projection names, then `Initiative: <stem>`, then
+ * the roadmap's gist as the parser read it, one `## Now` / `## Next` / `## Later`
  * section per lane listing `- R<n>. <title> — <status>` in lane order (a
  * lane with nothing lists `- none`), one `## Decisions so far` section
  * listing `- D<n> (<date>): <text>` in file order (`- none` when the log is
@@ -416,7 +416,7 @@ export function ticketLint(plan: ParsedPlan): PlanLintViolation[] {
  * with a single newline.
  */
 export function decisionSpecBody(roadmap: Roadmap, stem: string): string {
-	const blocks = [`Plan: ${stem}\nRoadmap: ${stem}`];
+	const blocks = [`Plan: ${stem}\nInitiative: ${stem}`];
 	if (roadmap.gist !== "") blocks.push(roadmap.gist);
 	const byId = new Map(roadmap.items.map((item) => [item.id, item] as const));
 	for (const lane of ["Now", "Next", "Later"] as const) {

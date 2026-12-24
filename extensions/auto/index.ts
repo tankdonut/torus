@@ -127,7 +127,7 @@ export interface StageContext {
 	 * root their coordination artifacts live in (the driven cwd is ctx.cwd).
 	 */
 	invocationDir: string;
-	/** Roadmap path for the plan stage's stamp brief (undefined = unstamped). */
+	/** Initiative file path for the plan stage's stamp brief (undefined = unstamped). */
 	roadmapPath?: string;
 	/** Absolute plan path (set after the plan stage; required from gate on). */
 	planPath?: string;
@@ -266,7 +266,7 @@ export function composeExecuteOneShotTask(planPath: string, drivenCwd: string): 
 		`/skill:torus-execute ${planPath}\n\n` +
 		`${composeExecuteTask(planPath)}\n\n` +
 		`This is an UNATTENDED one-shot run: there is no user to answer questions and no tracker. ` +
-		`Do not ask and do not confirm; skip every sync, publish and Pickup step and the roadmap-sync offer; ` +
+		`Do not ask and do not confirm; skip every sync, publish and Pickup step and the initiative-sync offer; ` +
 		`decide each fork yourself and record it with work_note. ` +
 		`The driven checkout is ${drivenCwd}, an absolute path: pass it as \`repoPath\` to every ` +
 		`worktree tool call and run the wave gate there. ` +
@@ -302,7 +302,7 @@ export function composeGateTask(planPath: string, stateDir: string, drivenCwd: s
 		`The report must end with GATE PASS or GATE BLOCKED.\n\n` +
 		`Context to review honestly: the plan was authored by an unattended driver for a ` +
 		`small objective; it has NO work ledger (execution has not started — ledger ` +
-		`references in the plan are inapplicable at gate time) and carries no roadmap ` +
+		`references in the plan are inapplicable at gate time) and carries no initiative ` +
 		`stamp unless one is named. Review the plan text itself against the skill's four lenses.\n\n` +
 		`The plan file and report paths are absolute; the driven repository (if referenced) ` +
 		`lives at ${drivenCwd} and is reachable via absolute paths only.\n\n` +
@@ -512,7 +512,7 @@ export function defaultStageRunner(stateDir: string) {
 			const before = new Set(await listDir(plansDir));
 			const roadmapBrief =
 				ctx.roadmapPath !== undefined
-					? `\n\nRoadmap brief: the plan's Destination must carry a "Roadmap: ${ctx.roadmapPath} (items R…)" stamp line naming this roadmap; roadmap sync reads that stamp.`
+					? `\n\nInitiative brief: the plan's Destination must carry an "Initiative: ${ctx.roadmapPath} (items R…)" stamp line naming this initiative file; initiative sync reads that stamp.`
 					: "";
 			const task = composePlanTask(ctx.objective.trim(), stateDir, roadmapBrief);
 			const settled = await raceStage(
@@ -1001,7 +1001,7 @@ const AUTO_USAGE = [
 	"Usage: torus auto <objective> --cwd <dir> [flags]",
 	"",
 	"Flags:",
-	"  --roadmap <path>        stamp the plan for this roadmap (items R…)",
+	"  --roadmap <path>        stamp the plan for this initiative file (items R…)",
 	"  --plan <path>           start from an existing plan (skips the plan stage)",
 	"  --cwd <dir>             REQUIRED: the driven checkout (a clone on main)",
 	"  --stage-timeout-ms <n>  per-stage timeout (default 600000)",

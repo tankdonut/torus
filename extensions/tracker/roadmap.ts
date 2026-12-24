@@ -1,12 +1,13 @@
 /**
- * torus tracker — the ROADMAP.md grammar, parsed.
+ * torus tracker — the initiative-file grammar, parsed.
  *
- * One implementation of the grammar `skills/torus-roadmap/SKILL.md` documents:
- * an H1 `# Roadmap — <title>`, `Created:` and `Status:` header lines, free
- * prose, an `## Items` section of `- R<n>. <title> — <status>` rows with
- * two-space detail lines under each, a `## Now / Next / Later` section with
- * one row per lane, and an append-only `## Decision log`. The roadmap lint
- * (`skills/torus-roadmap/bin/roadmap-lint.mjs`) prints the violations;
+ * One implementation of the grammar `skills/torus-initiative/SKILL.md`
+ * documents: an H1 `# Initiative — <title>`, `Created:` and `Status:` header
+ * lines, free prose, an `## Items` section of `- R<n>. <title> — <status>`
+ * rows with two-space detail lines under each, a `## Now / Next / Later`
+ * section with one row per lane, and an append-only `## Decision log`. The
+ * initiative lint (`skills/torus-initiative/bin/initiative-lint.mjs`) prints
+ * the violations;
  * the tracker reads the result and refuses on any violation.
  *
  * The parts cross-check each other: item ids are unique; an in-flight item
@@ -86,7 +87,7 @@ export interface RoadmapLanes {
 }
 
 export interface Roadmap {
-	/** The H1's text after `# Roadmap — `, trimmed; empty when the first line is not that H1 (a violation). */
+	/** The H1's text after `# Initiative — `, trimmed; empty when the first line is not that H1 (a violation). */
 	title: string;
 	/**
 	 * The header block's free prose: the lines after the H1 and before the
@@ -114,11 +115,11 @@ export interface RoadmapDecision {
 
 export interface ParsedRoadmap {
 	result: Roadmap;
-	/** Every rule the text breaks, in line order; empty for a file the roadmap lint prints `ok` for. */
+	/** Every rule the text breaks, in line order; empty for a file the initiative lint prints `ok` for. */
 	violations: RoadmapViolation[];
 }
 
-const TITLE_PREFIX = "# Roadmap — ";
+const TITLE_PREFIX = "# Initiative — ";
 const ROADMAP_STATUSES = ["active", "completed", "parked"];
 const ITEM_STATUSES: readonly RoadmapItemStatus[] = [
 	"planned",
@@ -196,7 +197,7 @@ function group(match: RegExpExecArray, index: number): string {
 }
 
 /**
- * Parse one ROADMAP.md. The result is the best-effort read of whatever
+ * Parse one initiative file. The result is the best-effort read of whatever
  * parsed; `violations` lists every rule the text breaks, so a caller that
  * needs a well-formed roadmap refuses when the list is not empty and never
  * has to inspect the result for damage.

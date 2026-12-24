@@ -6,15 +6,15 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-// Contract tests for skills/torus-roadmap/bin/roadmap-lint.mjs. The linter runs
+// Contract tests for skills/torus-initiative/bin/initiative-lint.mjs. The linter runs
 // as a child process against fixtures derived from one canonical roadmap: each
 // corrupt case mutates exactly one part of the grammar and asserts the output
 // names that rule. Some violations cascade on purpose (a malformed item row is
 // flagged and never registered, so references to it report "unknown item"), so
 // assertions match substrings of the output, never the whole output.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const linter = path.join(root, "skills", "torus-roadmap", "bin", "roadmap-lint.mjs");
-const dir = mkdtempSync(path.join(tmpdir(), "roadmap-lint-"));
+const linter = path.join(root, "skills", "torus-initiative", "bin", "initiative-lint.mjs");
+const dir = mkdtempSync(path.join(tmpdir(), "initiative-lint-"));
 
 after(() => {
 	rmSync(dir, { recursive: true, force: true });
@@ -35,8 +35,8 @@ const ITEMS = `
   Depends: R3
   Decision: D1
 
-- R3. Draft the roadmap grammar — done
-  Evidence: skills/torus-roadmap/SKILL.md merged
+- R3. Draft the initiative grammar — done
+  Evidence: skills/torus-initiative/SKILL.md merged
 
 - R4. Diagram every extension — deferred
   Note: needs the archify skill first
@@ -45,7 +45,7 @@ const ITEMS = `
   Decision: D2
 `;
 
-const ROADMAP = `# Roadmap — canonical fixture
+const ROADMAP = `# Initiative — canonical fixture
 Created: 2026-10-30
 Status: active
 
@@ -100,8 +100,8 @@ test("canonical roadmap passes: exit 0 with an ok line", () => {
 	assert.equal(run.stdout.trim(), `ok ${file}`, "a clean file must print exactly one ok line");
 });
 
-test("the shipped example roadmap lints clean", () => {
-	const file = path.join(root, "skills", "torus-roadmap", "assets", "ROADMAP.example.md");
+test("the shipped example initiative lints clean", () => {
+	const file = path.join(root, "skills", "torus-initiative", "assets", "INITIATIVE.example.md");
 	const run = runLint([file]);
 	assert.equal(
 		run.status,
@@ -166,7 +166,7 @@ test("in-flight item without a Plan detail is rejected", () => {
 test("done item without an Evidence detail is rejected", () => {
 	expectViolation(
 		"done-missing-evidence",
-		[["  Evidence: skills/torus-roadmap/SKILL.md merged\n", ""]],
+		[["  Evidence: skills/torus-initiative/SKILL.md merged\n", ""]],
 		["done item R3 missing Evidence detail"],
 	);
 });
@@ -306,8 +306,8 @@ test("header without a Created line is rejected", () => {
 test("title without the em-dash suffix is rejected", () => {
 	expectViolation(
 		"missing-title-suffix",
-		[["# Roadmap — canonical fixture", "# Roadmap"]],
-		['first line must be an H1 starting with "# Roadmap —"'],
+		[["# Initiative — canonical fixture", "# Initiative"]],
+		['first line must be an H1 starting with "# Initiative —"'],
 	);
 });
 
@@ -385,7 +385,7 @@ test("no arguments: exit 2 with usage on stderr", () => {
 	assert.equal(run.status, 2, `expected exit 2, got ${run.status}`);
 	assert.equal(
 		run.stderr.trim(),
-		"usage: node roadmap-lint.mjs <file>...",
+		"usage: node initiative-lint.mjs <file>...",
 		"a missing argv must print the usage line on stderr",
 	);
 	assert.equal(run.stdout, "", "nothing is reported on stdout when usage fails");
@@ -527,11 +527,11 @@ test("items without Type: research are unaffected by the research rule", () => {
 	);
 });
 
-test("a roadmap shaped like the real onboarding one lints clean", () => {
+test("an initiative shaped like the real onboarding one lints clean", () => {
 	const file = path.join(dir, "real-shape.md");
 	writeFileSync(
 		file,
-		`# Roadmap — onboarding flow
+		`# Initiative — onboarding flow
 Created: 2026-12-01
 Status: active
 

@@ -87,9 +87,9 @@ const ticketList = (label) => [
 	"number,title,state,body,assignees,labels,parent,blockedBy",
 ];
 const TICKET_LIST = ticketList("torus:ticket");
-/** `listTickets` lists once per label that marks a ticket: the kind's, then the decision label a roadmap projection's tickets wear. */
+/** `listTickets` lists once per label that marks a ticket: the kind's, then the decision label an initiative projection's tickets wear. */
 const TICKET_LISTS = [TICKET_LIST, ticketList("torus:decision")];
-/** The `issue list` that looks for a roadmap's spec by the decision label. */
+/** The `issue list` that looks for an initiative's spec by the decision label. */
 const DECISION_SPEC_LIST = SPEC_LIST.map((arg, index, argv) =>
 	argv[index - 1] === "--label" ? "torus:decision" : arg,
 );
@@ -443,7 +443,7 @@ test("github: init's label list is the fifteen resolved names, each created with
 		labelCreate("wontfix", "D876E3", "Will not be actioned"),
 		labelCreate("bug", "FBCA04", "Something is broken or behaves wrongly"),
 		labelCreate("enhancement", "FBCA04", "A new feature or an improvement"),
-		labelCreate("torus:decision", "5319E7", "A decision ticket projected from the roadmap"),
+		labelCreate("torus:decision", "5319E7", "A decision ticket projected from an initiative"),
 		labelCreate("torus:decision/research", "CCCCCC", "Decision type: a research spike"),
 		labelCreate("torus:decision/prototype", "CCCCCC", "Decision type: a throwaway prototype"),
 		labelCreate(
@@ -899,15 +899,15 @@ test("github: a spec published for one stem does not parent the tickets of anoth
 	assert.equal(rec.calls.length, 4);
 });
 
-// ---- publish: a roadmap projection ----
+// ---- publish: an initiative projection ----
 
-const ROADMAP_STEM = "roadmap-sample";
+const ROADMAP_STEM = "initiative-sample";
 const ROADMAP = parseRoadmap(
-	readFileSync(new URL("fixtures/roadmap-sample.md", import.meta.url), "utf8"),
+	readFileSync(new URL("fixtures/initiative-sample.md", import.meta.url), "utf8"),
 ).result;
 const roadmapItem = (id) => {
 	const item = ROADMAP.items.find((candidate) => candidate.id === id);
-	assert.ok(item !== undefined, `the roadmap fixture has no item ${id}`);
+	assert.ok(item !== undefined, `the initiative fixture has no item ${id}`);
 	return item;
 };
 const decisionSpec = (label = DEFAULT_LABELS.decision.decision) => ({
@@ -935,7 +935,7 @@ test("github: a spec with a label of its own is listed by it, and an issue of th
 			{
 				number: 4,
 				title: "Harbor release pipeline",
-				body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+				body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 				labels: [],
 			},
 		],
@@ -948,13 +948,13 @@ test("github: a spec with a label of its own is listed by it, and an issue of th
 	assert.deepEqual(shapes(rec)[0], SPEC_LIST);
 });
 
-test("github: a spec with a label of its own that is titled after another roadmap is refused (exit 2) naming both titles, before any write; a plan's spec is reused whatever its title", async () => {
+test("github: a spec with a label of its own that is titled after another initiative is refused (exit 2) naming both titles, before any write; a plan's spec is reused whatever its title", async () => {
 	const { tracker, rec } = backend({
 		issueList: [
 			{
 				number: 4,
 				title: "Harbor telemetry pipeline",
-				body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+				body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 				labels: [],
 			},
 		],
@@ -964,17 +964,17 @@ test("github: a spec with a label of its own that is titled after another roadma
 		(error) =>
 			isTrackerError(error, 2) &&
 			error.message ===
-				`${ROADMAP_STEM} spec is titled "Harbor telemetry pipeline" but this roadmap is "Harbor release pipeline"; the stem ${ROADMAP_STEM} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,
+				`${ROADMAP_STEM} spec is titled "Harbor telemetry pipeline" but this initiative is "Harbor release pipeline"; the stem ${ROADMAP_STEM} belongs to a different initiative (publish from a differently named initiative file or use a distinct stem)`,
 	);
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], DECISION_SPEC_LIST]);
 
-	// A roadmap's spec whose title matches is reused, as before.
+	// An initiative's spec whose title matches is reused, as before.
 	const { tracker: same } = backend({
 		issueList: [
 			{
 				number: 5,
 				title: "Harbor release pipeline",
-				body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+				body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 				labels: [],
 			},
 		],
@@ -1007,18 +1007,21 @@ test("github: a spec with a label of its own is created wearing it, the resolved
 	]);
 	assert.equal(shape(rec.calls[2].args)[5], "call");
 	assert.equal(create.body, decisionSpecBody(ROADMAP, ROADMAP_STEM));
-	assert.match(create.body, /^Plan: roadmap-sample\nRoadmap: roadmap-sample\n\nDestination: /);
+	assert.match(
+		create.body,
+		/^Plan: initiative-sample\nInitiative: initiative-sample\n\nDestination: /,
+	);
 	assert.match(
 		create.body,
 		/## Now\n- R1\. Pick the crash-report transport — planned\n- R4\. Generate the release feed from the manifest — in-flight\n\n## Next\n/,
 	);
 	assert.match(
 		create.body,
-		/## Decisions so far\n- D1 \(2026-11-04\): Adopted this roadmap: Harbor ships as a self-contained, signed binary first/,
+		/## Decisions so far\n- D1 \(2026-11-04\): Adopted this initiative: Harbor ships as a self-contained, signed binary first/,
 	);
 	assert.ok(
 		create.body.endsWith(
-			"Lanes, item statuses, and the decision log live in roadmap-sample.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.\n",
+			"Lanes, item statuses, and the decision log live in initiative-sample.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.\n",
 		),
 	);
 });
@@ -1054,7 +1057,7 @@ test("github: a ticket with labels of its own carries one --label per name, in p
 	assert.equal(
 		typed.body,
 		[
-			"Plan: roadmap-sample",
+			"Plan: initiative-sample",
 			"Task: R1",
 			"",
 			"Delivers: Pick the crash-report transport",
@@ -1111,10 +1114,10 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 			body: `Plan: ${ROADMAP_STEM}\nTask: R1\nDelivers: Pick the crash-report transport\n`,
 			labels: [{ name: "torus:decision" }],
 		}),
-		// The roadmap's spec wears the decision label too, and carries no Task line.
+		// The initiative's spec wears the decision label too, and carries no Task line.
 		ticket(3, {
 			title: "Harbor release pipeline",
-			body: `Plan: ${ROADMAP_STEM}\nRoadmap: ${ROADMAP_STEM}\n`,
+			body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 			labels: [{ name: "torus:decision" }],
 			parent: null,
 		}),
@@ -1134,8 +1137,9 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 	assert.deepEqual(
 		(await tracker.listTickets()).map((t) => [t.ref, t.plan, t.task, t.title]),
 		[
-			[8, "plan-8", "8", "Task 8"],
+			// listTickets sorts by plan stem, and the renamed fixture's stem sorts first.
 			[9, ROADMAP_STEM, "R1", "Pick the crash-report transport"],
+			[8, "plan-8", "8", "Task 8"],
 		],
 	);
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
@@ -1782,7 +1786,7 @@ test("github: the wave-task total is checked before any single wave, so a plan o
 	assert.equal(rec.calls.length, 0);
 });
 
-test("github: assertDecisionLimits holds a roadmap projection to the plan's two limits: 100 items, 50 Depends per item", () => {
+test("github: assertDecisionLimits holds an initiative projection to the plan's two limits: 100 items, 50 Depends per item", () => {
 	const item = (id, depends = []) => ({
 		id,
 		title: `Item ${id}`,
@@ -1795,7 +1799,7 @@ test("github: assertDecisionLimits holds a roadmap projection to the plan's two 
 		() => assertDecisionLimits([...hundred, item("R101")]),
 		(error) =>
 			isTrackerError(error, 1) &&
-			error.message === "refusing to publish: 101 roadmap items, the limit is 100",
+			error.message === "refusing to publish: 101 initiative items, the limit is 100",
 	);
 	const fifty = Array.from({ length: 50 }, (_, index) => `R${index + 2}`);
 	assert.throws(

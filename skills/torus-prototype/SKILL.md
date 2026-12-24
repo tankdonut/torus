@@ -1,17 +1,17 @@
 ---
 name: torus-prototype
-description: "Answer a design question with throwaway working code, record the answer, and discard the code: build in a scratch worktree or $TORUS_SCRATCH_DIR, judge the behavior, write the decision row, then delete the branch. Use when you claim a Type: prototype decision item from the roadmap, or a design fork needs working behavior for the user to choose between two implementations."
+description: "Answer a design question with throwaway working code, record the answer, and discard the code: build in a scratch worktree or $TORUS_SCRATCH_DIR, judge the behavior, write the decision row, then delete the branch. Use when you claim a Type: prototype decision item from the initiative, or a design fork needs working behavior for the user to choose between two implementations."
 ---
 
 # torus-prototype
 
-You answer one design question with working code and throw the code away. The deliverable is the answer, recorded where decisions live; the prototype that produced it is evidence, not a product. This is the procedure the roadmap's decision vocabulary assumes: `Type: prototype` names the type of a decision item, and this skill is how one runs.
+You answer one design question with working code and throw the code away. The deliverable is the answer, recorded where decisions live; the prototype that produced it is evidence, not a product. This is the procedure the initiative's decision vocabulary assumes: `Type: prototype` names the type of a decision item, and this skill is how one runs.
 
 ## The trigger
 
 Two triggers, one procedure:
 
-- A `Type: prototype` decision item claimed from the roadmap: the ticket wears `torus:decision/prototype`, and [torus-roadmap](../torus-roadmap/SKILL.md)'s `resolve` verb is the frame around this skill. The claim is a lock against a sibling session, not a permission to implement the item.
+- A `Type: prototype` decision item claimed from the initiative: the ticket wears `torus:decision/prototype`, and [torus-initiative](../torus-initiative/SKILL.md)'s `resolve` verb is the frame around this skill. The claim is a lock against a sibling session, not a permission to implement the item.
 - A design fork: a choice between two implementations the user must judge from working behavior, where reading the code or the docs cannot settle it. Build both sides cheaply, then put the behavior in front of the user.
 
 ## Throwaway mechanics
@@ -27,7 +27,7 @@ Prototype code owes nothing to repository standards: no tests, no lint, no docs,
 
 ## The answer
 
-Record the outcome as a row in the roadmap's `## Decision log`: `- D<n> (<yyyy-mm-dd>): <text>`, with the item set `done` and its `Decision:` line naming the row. When the prototype runs inside a plan instead of a roadmap, record the answer in the plan's Decisions section. The row states the choice and the behavior that decided it, in a sentence someone can act on without rerunning the prototype: which of the two implementations to keep, and why. "It works" is not an answer.
+Record the outcome as a row in the initiative's `## Decision log`: `- D<n> (<yyyy-mm-dd>): <text>`, with the item set `done` and its `Decision:` line naming the row. When the prototype runs inside a plan instead of an initiative, record the answer in the plan's Decisions section. The row states the choice and the behavior that decided it, in a sentence someone can act on without rerunning the prototype: which of the two implementations to keep, and why. "It works" is not an answer.
 
 When the fork is the user's, the user decides: demonstrate the working behavior, present the choice, and wait. Do not record a decision the user did not make.
 

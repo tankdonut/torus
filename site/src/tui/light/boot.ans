@@ -11,8 +11,8 @@
 
 [38;2;143;104;2m[Skills][39m
 [38;2;135;144;149m  agents-md, automode-setup, git-ops, lens-review, librarian-research, site-design, systematic-debugging, technical-writing,
-torus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-prototype, torus-publish, torus-research,
-torus-retro, torus-roadmap, torus-tdd, torus-triage[39m
+torus-domain-modeling, torus-execute, torus-initiative, torus-lsp-setup, torus-plan, torus-plan-review, torus-prototype, torus-publish,
+torus-research, torus-retro, torus-tdd, torus-triage[39m
 
 [38;2;143;104;2m[Extensions][39m
 [38;2;135;144;149m  ask, astgrep, automode, browser, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards, handles, handoff,

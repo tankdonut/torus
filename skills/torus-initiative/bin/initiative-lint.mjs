@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-// roadmap-lint — the CLI for extensions/tracker/roadmap.ts: lints a roadmap
-// initiative file against the roadmap grammar, which that module implements
+// initiative-lint — the CLI for extensions/tracker/roadmap.ts: lints an
+// initiative file against the initiative grammar, which that module implements
 // once for this lint and for the tracker. A valid file looks like this:
 //
-//   # Roadmap — <title>
+//   # Initiative — <title>
 //   Created: 2026-10-30
 //   Status: active
 //
@@ -69,7 +69,7 @@ const { parseRoadmap } = await import(
 	).href
 );
 
-const USAGE = "usage: node roadmap-lint.mjs <file>...";
+const USAGE = "usage: node initiative-lint.mjs <file>...";
 
 function lintRoadmap(path) {
 	let source;

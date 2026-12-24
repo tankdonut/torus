@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 // Sandbox first, before any import under extensions/ (the tests/tracker.test.mjs
 // convention): TORUS_HOME derives every state path, and ambient TORUS_* exports
 // from the running session must not leak in.
-const HOME = mkdtempSync(path.join(tmpdir(), "torus-tracker-roadmap-test-"));
+const HOME = mkdtempSync(path.join(tmpdir(), "torus-tracker-initiative-test-"));
 delete process.env.TORUS_STATE_DIR;
 delete process.env.TORUS_SCRATCH_DIR;
 delete process.env.TORUS_TRACKER;
@@ -18,13 +18,19 @@ process.env.TORUS_HOME = HOME;
 const { parseRoadmap } = await import("../extensions/tracker/roadmap.ts");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const linter = path.join(root, "skills", "torus-roadmap", "bin", "roadmap-lint.mjs");
-const samplePath = path.join(root, "tests", "fixtures", "roadmap-sample.md");
-const examplePath = path.join(root, "skills", "torus-roadmap", "assets", "ROADMAP.example.md");
+const linter = path.join(root, "skills", "torus-initiative", "bin", "initiative-lint.mjs");
+const samplePath = path.join(root, "tests", "fixtures", "initiative-sample.md");
+const examplePath = path.join(
+	root,
+	"skills",
+	"torus-initiative",
+	"assets",
+	"INITIATIVE.example.md",
+);
 const SAMPLE = readFileSync(samplePath, "utf8");
 const R1_PROSE =
 	"The transport decides how much crash context a report can carry, and every channel after it inherits that limit.";
-const dir = mkdtempSync(path.join(tmpdir(), "torus-tracker-roadmap-cli-"));
+const dir = mkdtempSync(path.join(tmpdir(), "torus-tracker-initiative-cli-"));
 
 after(() => {
 	rmSync(dir, { recursive: true, force: true });
@@ -147,7 +153,7 @@ test("the fixture parses clean into its title, gist, items, and lanes", () => {
 			{
 				id: "D1",
 				date: "2026-11-04",
-				text: "Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
+				text: "Adopted this initiative: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
 			},
 			{
 				id: "D2",
@@ -164,7 +170,7 @@ test("the decision log parses into the result's decisions in file order, id, dat
 	assert.deepEqual(
 		result.decisions,
 		[
-			"- D1 (2026-11-04): Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
+			"- D1 (2026-11-04): Adopted this initiative: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
 			"- D2 (2026-11-15): Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin",
 		].map((row) => {
 			const match = /^- (D\d+) \((\d{4}-\d{2}-\d{2})\): (.*)$/.exec(row);
@@ -226,10 +232,10 @@ test("the shipped example parses clean with its Depends chain, its lanes, and it
 	);
 });
 
-test("a roadmap without header prose has an empty gist, and a parked Status is still valid", () => {
+test("an initiative without header prose has an empty gist, and a parked Status is still valid", () => {
 	const { result, violations } = parseRoadmap(
 		[
-			"# Roadmap — Bare",
+			"# Initiative — Bare",
 			"Created: 2026-11-04",
 			"Status: parked",
 			"",
@@ -255,7 +261,7 @@ test("a roadmap without header prose has an empty gist, and a parked Status is s
 	assert.deepEqual(result.lanes, { Now: ["R1"], Next: [], Later: [] });
 });
 
-test("the roadmap-level Status is validated against its three values and never exported", () => {
+test("the initiative-level Status is validated against its three values and never exported", () => {
 	const clean = parseRoadmap(SAMPLE);
 	assert.equal(Object.hasOwn(clean.result, "status"), false);
 	assert.deepEqual(parseRoadmap(variant(["Status: active", "Status: wip"])).violations, [
@@ -272,12 +278,13 @@ test("a UTF-8 BOM and CRLF line endings normalize away", () => {
 	assert.deepEqual(result, parseRoadmap(SAMPLE).result);
 });
 
-test("an H1 that is not a roadmap title leaves the title empty and is reported on line 1", () => {
+test("an H1 that is not an initiative title leaves the title empty and is reported on line 1", () => {
+	// The retired Roadmap prefix (spelled with an em dash, as the \u2014 below) is now a violation, like any other H1.
 	const { result, violations } = parseRoadmap(
-		variant(["# Roadmap — Harbor release pipeline", "# Harbor"]),
+		variant(["# Initiative — Harbor release pipeline", `# Roadmap \u2014 Harbor release pipeline`]),
 	);
 	assert.deepEqual(violations, [
-		{ line: 1, message: 'first line must be an H1 starting with "# Roadmap —"' },
+		{ line: 1, message: 'first line must be an H1 starting with "# Initiative —"' },
 	]);
 	assert.equal(result.title, "");
 	assert.equal(result.items.length, 8);
@@ -399,7 +406,7 @@ test("a Not yet specified section takes prose, refuses item rows, and a second o
 	assert.deepEqual(parsed.result.lanes, { Now: ["R1", "R4"], Next: ["R2", "R3"], Later: [] });
 	const withItem = variant([
 		"## Decision log\n",
-		"## Not yet specified\n\n- R9. A question the roadmap cannot size — planned\n\n## Decision log\n",
+		"## Not yet specified\n\n- R9. A question the initiative cannot size — planned\n\n## Decision log\n",
 	]);
 	assert.deepEqual(
 		parseRoadmap(withItem).violations.map(({ line, message }) => [line, message]),
@@ -460,7 +467,7 @@ test("in flight a decision item needs only its Type, deferred it needs a Note, d
 
 	const statusless = variant([
 		"## Decision log\n",
-		"## Not yet specified\n\n- R9. A question the roadmap cannot size\n\n## Decision log\n",
+		"## Not yet specified\n\n- R9. A question the initiative cannot size\n\n## Decision log\n",
 	]);
 	assert.deepEqual(
 		parseRoadmap(statusless).violations.map(({ line, message }) => [line, message]),
@@ -508,7 +515,7 @@ test("free prose under a row the grammar rejects belongs to no item", () => {
 
 // ---- violations accumulate in line order; nothing throws ----
 
-test("a lane row naming an item the roadmap lacks is reported on that row's line", () => {
+test("a lane row naming an item the initiative lacks is reported on that row's line", () => {
 	const { result, violations } = parseRoadmap(variant(["- Next: R2, R3", "- Next: R2, R9"]));
 	assert.deepEqual(violations, [
 		{
@@ -521,7 +528,7 @@ test("a lane row naming an item the roadmap lacks is reported on that row's line
 	assert.equal(result.items.length, 8);
 });
 
-test("a Depends ref to an item the roadmap lacks is reported on the Depends line", () => {
+test("a Depends ref to an item the initiative lacks is reported on the Depends line", () => {
 	const { result, violations } = parseRoadmap(variant(["  Depends: R6, R7", "  Depends: R6, R99"]));
 	assert.deepEqual(violations, [
 		{ line: lineOf("  Depends: R6, R7"), message: "Depends references unknown item R99" },
@@ -580,7 +587,7 @@ test("an item row the grammar rejects stays out of the items, and what pointed a
 
 test("every rule a file breaks accumulates in line order, and nothing throws", () => {
 	const text = variant(
-		["# Roadmap — Harbor release pipeline", "# Harbor"],
+		["# Initiative — Harbor release pipeline", `# Roadmap \u2014 Harbor release pipeline`],
 		["Status: active", "Status: live"],
 		["- R8. Plugin registry — dropped\n  Decision: D2\n", ""],
 		["- Later: none", "- Later: R1"],
@@ -591,7 +598,7 @@ test("every rule a file breaks accumulates in line order, and nothing throws", (
 		parsed = parseRoadmap(text);
 	});
 	assert.deepEqual(parsed.violations, [
-		{ line: 1, message: 'first line must be an H1 starting with "# Roadmap —"' },
+		{ line: 1, message: 'first line must be an H1 starting with "# Initiative —"' },
 		{
 			line: lineOf("Status: active"),
 			message: 'Status must be one of active|completed|parked, got "live"',

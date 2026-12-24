@@ -23,7 +23,7 @@ after(() => {
 const THROUGH_LINK = [
 	["torus-retro/bin/retro.mjs", /usage/],
 	["torus-plan/bin/plan-lint.mjs", /usage/],
-	["torus-roadmap/bin/roadmap-lint.mjs", /usage/],
+	["torus-initiative/bin/initiative-lint.mjs", /usage/],
 ];
 
 for (const [script, usage] of THROUGH_LINK) {

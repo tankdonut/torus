@@ -207,7 +207,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 				const plan = headerValue(existing.header, "Plan");
 				if (plan === spec.plan) {
 					// A spec found by its label must be that kind of spec: a plan and a
-					// roadmap under one stem would otherwise share a directory.
+					// initiative under one stem would otherwise share a directory.
 					const carried = headerValue(existing.header, "Labels") ?? "";
 					if (spec.label !== undefined && !splitLabels(carried).includes(spec.label)) {
 						throw new TrackerError(

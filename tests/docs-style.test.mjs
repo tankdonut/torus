@@ -19,16 +19,16 @@ const GENERATED = new Set(["CHANGELOG.md"]);
 const EMDASH_ALLOWLIST = [
 	{ file: path.join("agents", "dreamer.md"), pattern: /^DELETE: </ },
 	{
-		file: path.join("skills", "torus-roadmap", "assets", "ROADMAP.example.md"),
-		pattern: /^(# Roadmap |- R\d+\. )/,
+		file: path.join("skills", "torus-initiative", "assets", "INITIATIVE.example.md"),
+		pattern: /^(# Initiative |- R\d+\. )/,
 	},
 	{
 		file: path.join("tests", "fixtures", "tracker-plan.md"),
 		pattern: /^(# Plan — |### Wave \d+ — )/,
 	},
 	{
-		file: path.join("tests", "fixtures", "roadmap-sample.md"),
-		pattern: /^(# Roadmap |- R\d+\. )/,
+		file: path.join("tests", "fixtures", "initiative-sample.md"),
+		pattern: /^(# Initiative |- R\d+\. )/,
 	},
 ];
 

@@ -333,13 +333,13 @@ function rowBlockersPlan(waves) {
 	return file;
 }
 
-// ---- a roadmap projection ----
+// ---- an initiative projection ----
 
-const ROADMAP = path.join(root, "tests", "fixtures", "roadmap-sample.md");
-const ROADMAP_STEM = "roadmap-sample";
+const ROADMAP = path.join(root, "tests", "fixtures", "initiative-sample.md");
+const ROADMAP_STEM = "initiative-sample";
 const SAMPLE_TEXT = readFileSync(ROADMAP, "utf8");
 
-/** A roadmap file under the stem `roadmap-sample`: the fixture, or `text` in its place. */
+/** an initiative file under the stem `initiative-sample`: the fixture, or `text` in its place. */
 function roadmapFile(text) {
 	const file = path.join(tmpDir("torus-tracker-cli-roadmap-"), `${ROADMAP_STEM}.md`);
 	writeFileSync(file, text ?? SAMPLE_TEXT);
@@ -352,7 +352,7 @@ function roadmapVariant(...pairs) {
 	for (const [from, to] of pairs) {
 		assert.ok(
 			content.includes(from),
-			`the roadmap fixture no longer carries ${JSON.stringify(from)}`,
+			`the initiative fixture no longer carries ${JSON.stringify(from)}`,
 		);
 		content = content.replace(from, to);
 	}
@@ -366,7 +366,7 @@ function lineOf(needle, text) {
 	return at + 1;
 }
 
-/** The fixture with R2 done, its Evidence line added and its lane place given up: a roadmap whose item left the open statuses. */
+/** The fixture with R2 done, its Evidence line added and its lane place given up: an initiative whose item left the open statuses. */
 const R2_DONE = roadmapVariant(
 	[
 		"- R2. Grill the maintainers on update-prompt behavior — planned",
@@ -375,10 +375,10 @@ const R2_DONE = roadmapVariant(
 	["- Next: R2, R3", "- Next: R3"],
 );
 
-/** The stem every initiative's `ROADMAP.md` yields. */
+/** The stem two alike-named initiative files share. */
 const CONVENTIONAL_STEM = "ROADMAP";
 
-/** A roadmap file named ROADMAP.md in a directory of its own: the name every initiative gives its roadmap, so its stem is ROADMAP whoever wrote it. */
+/** An initiative file named `${CONVENTIONAL_STEM}.md` in a directory of its own: two alike-named files share the stem, so a projection over one'''s tickets must be refused over the other'''s. */
 function conventionalRoadmap(text) {
 	const file = path.join(tmpDir("torus-tracker-cli-roadmap-dir-"), `${CONVENTIONAL_STEM}.md`);
 	writeFileSync(file, text);
@@ -386,12 +386,12 @@ function conventionalRoadmap(text) {
 }
 
 /**
- * Another initiative's roadmap: other titles for R2 to R4 and its own H1,
- * with R2 done, so a projection over the first roadmap's tickets would
+ * Another initiative: other titles for R2 to R4 and its own H1,
+ * with R2 done, so a projection over the first initiative's tickets would
  * close its open R2 as retired. R1 keeps its title.
  */
 const OTHER_ROADMAP = roadmapVariant(
-	["# Roadmap — Harbor release pipeline", "# Roadmap — Harbor telemetry pipeline"],
+	["# Initiative — Harbor release pipeline", "# Initiative — Harbor telemetry pipeline"],
 	[
 		"- R2. Grill the maintainers on update-prompt behavior — planned",
 		"- R2. Grill the maintainers on telemetry retention — done\n  Evidence: the maintainers chose a thirty-day retention",
@@ -407,20 +407,20 @@ const OTHER_ROADMAP = roadmapVariant(
 	["- Next: R2, R3", "- Next: R3"],
 );
 
-/** Another roadmap that differs from the fixture in its H1 alone: every held ticket matches, so only the spec's title gives it away. */
+/** Another initiative that differs from the fixture in its H1 alone: every held ticket matches, so only the spec's title gives it away. */
 const OTHER_TITLE_ONLY = roadmapVariant([
-	"# Roadmap — Harbor release pipeline",
-	"# Roadmap — Harbor telemetry pipeline",
+	"# Initiative — Harbor release pipeline",
+	"# Initiative — Harbor telemetry pipeline",
 ]);
 
 /** How a stem-collision refusal ends, on both backends. */
-const FOREIGN_STEM_ADVICE = `; the stem ${CONVENTIONAL_STEM} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`;
+const FOREIGN_STEM_ADVICE = `; the stem ${CONVENTIONAL_STEM} belongs to a different initiative (publish from a differently named initiative file or use a distinct stem)`;
 
-/** A lint-clean roadmap of `count` planned, unblocked items, all in the Now lane: one built to cross the publish limit. */
+/** A lint-clean initiative of `count` planned, unblocked items, all in the Now lane: one built to cross the publish limit. */
 function generatedRoadmap(count) {
 	const ids = Array.from({ length: count }, (_, index) => `R${index + 1}`);
 	return [
-		"# Roadmap — Generated",
+		"# Initiative — Generated",
 		"",
 		"Created: 2026-11-04",
 		"Status: active",
@@ -438,7 +438,7 @@ function generatedRoadmap(count) {
 		"",
 		"## Decision log",
 		"",
-		"- D1 (2026-11-04): Adopted this roadmap: generated to cross the publish limit",
+		"- D1 (2026-11-04): Adopted this initiative: generated to cross the publish limit",
 		"",
 	].join("\n");
 }
@@ -454,10 +454,10 @@ const decisionHeader = (task, labels) =>
 		"Assignee:",
 	].join("\n");
 
-/** The roadmap's spec body, as `publish-decisions` renders it from the fixture: the stem-key lines, the gist, the lane and decision map, the pointer sentence. */
+/** The initiative's spec body, as `publish-decisions` renders it from the fixture: the stem-key lines, the gist, the lane and decision map, the pointer sentence. */
 const ROADMAP_SPEC_BODY = [
 	`Plan: ${ROADMAP_STEM}`,
-	`Roadmap: ${ROADMAP_STEM}`,
+	`Initiative: ${ROADMAP_STEM}`,
 	"",
 	"Destination: Harbor ships signed, self-contained releases from one CI run, with an update feed for every minor release.",
 	"",
@@ -477,14 +477,14 @@ const ROADMAP_SPEC_BODY = [
 	"- none",
 	"",
 	"## Decisions so far",
-	"- D1 (2026-11-04): Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
+	"- D1 (2026-11-04): Adopted this initiative: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
 	"- D2 (2026-11-15): Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin",
 	"",
 	`Lanes, item statuses, and the decision log live in ${ROADMAP_STEM}.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.`,
 	"",
 ].join("\n");
 
-/** The map of a roadmap whose Next lane lists R3 before R2: the lanes moved, so the map moves with them. */
+/** The map of an initiative whose Next lane lists R3 before R2: the lanes moved, so the map moves with them. */
 const NEXT_SWAPPED = roadmapVariant(["- Next: R2, R3", "- Next: R3, R2"]);
 /** The spec body of `NEXT_SWAPPED`: the two Next rows in their new order, everything else as the fixture renders it. */
 const NEXT_SWAPPED_SPEC_BODY = ROADMAP_SPEC_BODY.replace(
@@ -507,7 +507,7 @@ const ROADMAP_SPEC_FILE = [
 ].join("\n");
 
 /**
- * The spec file of a roadmap variant after the map refreshed: the local store
+ * The spec file of an initiative variant after the map refreshed: the local store
  * rewrites through its parse/render round-trip, which renders the header block
  * it was published with, the variant's body, and the empty Comments log every
  * rendered file carries behind it.
@@ -529,7 +529,7 @@ const FIRST_PUBLISH = [
 
 /** A decision ticket file's body block and its empty `## Comments` log, as the local store renders them: no header lines, which the file header carries. */
 const decisionBody = (lines) => `${[...lines, "", "## Comments", ""].join("\n")}\n`;
-/** The first roadmap item's ticket body below the header lines, `Part of #<n>` inserted where the GitHub backend writes it and the local store leaves it out. */
+/** The first initiative item's ticket body below the header lines, `Part of #<n>` inserted where the GitHub backend writes it and the local store leaves it out. */
 const R1_TICKET_LINES = (partOf) => [
 	"Delivers: Pick the crash-report transport",
 	"",
@@ -1139,7 +1139,7 @@ test("local: brief posts the disclaimer, a blank line, and the file verbatim as 
 	);
 });
 
-// ---- a roadmap projection (local) ----
+// ---- an initiative projection (local) ----
 
 test("local: publish-decisions publishes the spec under the decision label and one labelled ticket per planned or in-flight item, wired by Depends", () => {
 	const fresh = gitRepo();
@@ -1194,7 +1194,7 @@ test("local: publish-decisions publishes the spec under the decision label and o
 
 	assert.equal(
 		run(["frontier", "--stem", ROADMAP_STEM], { cwd: fresh }).stdout,
-		"roadmap-sample:\n#1\tR1\tPick the crash-report transport\n#4\tR4\tGenerate the release feed from the manifest\n",
+		"initiative-sample:\n#1\tR1\tPick the crash-report transport\n#4\tR4\tGenerate the release feed from the manifest\n",
 	);
 	const before = snapshot(dir);
 	const second = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
@@ -1215,7 +1215,7 @@ test("local: publish-decisions publishes the spec under the decision label and o
 	assert.match(file(1), /^Assignee: \S+$/m);
 	assert.equal(
 		run(["frontier", "--stem", ROADMAP_STEM], { cwd: fresh }).stdout,
-		"roadmap-sample:\n#4\tR4\tGenerate the release feed from the manifest\n",
+		"initiative-sample:\n#4\tR4\tGenerate the release feed from the manifest\n",
 	);
 	assert.equal(
 		run(["close", "--stem", ROADMAP_STEM, "--task", "R1"], { cwd: fresh }).stdout,
@@ -1223,7 +1223,7 @@ test("local: publish-decisions publishes the spec under the decision label and o
 	);
 	assert.equal(
 		run(["frontier", "--stem", ROADMAP_STEM], { cwd: fresh }).stdout,
-		"roadmap-sample:\n#2\tR2\tGrill the maintainers on update-prompt behavior\n#4\tR4\tGenerate the release feed from the manifest\n",
+		"initiative-sample:\n#2\tR2\tGrill the maintainers on update-prompt behavior\n#4\tR4\tGenerate the release feed from the manifest\n",
 		"closing the blocker frees R2; R3 still waits on R2 and R4",
 	);
 });
@@ -1426,7 +1426,7 @@ test("failure: publish-decisions without --roadmap exits 2 with the usage hint, 
 	assert.equal(missing.stdout, "");
 });
 
-test("failure: a roadmap with violations exits 2 as one error of one <file>:<line>: <message> line per violation, the file resolved against the invoking directory", () => {
+test("failure: an initiative with violations exits 2 as one error of one <file>:<line>: <message> line per violation, the file resolved against the invoking directory", () => {
 	const fresh = gitRepo();
 	const one = roadmapVariant(["- Next: R2, R3", "- Next: R9, R3"]);
 	const file = roadmapFile(one);
@@ -1473,7 +1473,7 @@ test("failure: publish-decisions refuses a stem that names a published plan, exi
 	assert.deepEqual(snapshot(dir), before, "no decision ticket lands under the plan");
 });
 
-test("failure: publish-decisions refuses a stem whose tickets deliver another roadmap's items, exit 2 before any write; an identical rerun stays silent, and the other roadmap under its own name publishes beside", () => {
+test("failure: publish-decisions refuses a stem whose tickets deliver another initiative's items, exit 2 before any write; an identical rerun stays silent, and the other initiative under its own name publishes beside", () => {
 	const fresh = gitRepo();
 	const dir = path.join(fresh, ".torus", "issues", CONVENTIONAL_STEM);
 	const first = conventionalRoadmap(SAMPLE_TEXT);
@@ -1484,8 +1484,8 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another ro
 		FIRST_PUBLISH.map((line) => line.replaceAll(ROADMAP_STEM, CONVENTIONAL_STEM)),
 	);
 
-	// A second initiative's ROADMAP.md: the same stem, other items, and R2
-	// done, so a projection over the first roadmap's tickets would close its
+	// A second initiative's file under the same name: the same stem, other items, and R2
+	// done, so a projection over the first initiative's tickets would close its
 	// open R2 as retired. The first ticket that gives it away is named.
 	const before = snapshot(dir);
 	const second = run(["publish-decisions", "--roadmap", conventionalRoadmap(OTHER_ROADMAP)], {
@@ -1495,20 +1495,20 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another ro
 	assert.equal(second.stdout, "");
 	assert.equal(
 		second.stderr,
-		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this roadmap's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
+		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this initiative's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
 		"a refusal carries no resume hint",
 	);
 	assert.deepEqual(snapshot(dir), before, "no ticket closed, no edge wired, no file touched");
 	assert.match(readFileSync(ticketFile(dir, 2), "utf8"), /^Status: open$/m);
 
-	// The first roadmap still republishes as before: nothing printed, nothing rewritten.
+	// The first initiative still republishes as before: nothing printed, nothing rewritten.
 	const again = run(["publish-decisions", "--roadmap", first], { cwd: fresh });
 	assert.equal(again.status, 0, again.stderr);
 	assert.equal(again.stdout, "");
 	assert.equal(again.stderr, "");
 	assert.deepEqual(snapshot(dir), before);
 
-	// Under a file name of its own, the other roadmap publishes beside the first.
+	// Under a file name of its own, the other initiative publishes beside the first.
 	const named = run(["publish-decisions", "--roadmap", roadmapFile(OTHER_ROADMAP)], { cwd: fresh });
 	assert.equal(named.status, 0, named.stderr);
 	assert.deepEqual(lines(named.stdout), [
@@ -1522,7 +1522,7 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another ro
 		readdirSync(path.join(fresh, ".torus", "issues")).sort(),
 		[CONVENTIONAL_STEM, ROADMAP_STEM].sort(),
 	);
-	assert.deepEqual(snapshot(dir), before, "the first roadmap's store is still untouched");
+	assert.deepEqual(snapshot(dir), before, "the first initiative's store is still untouched");
 });
 
 test("publish-decisions: an item title with surrounding whitespace republishes silently, because the title check compares the trimmed title both backends read back", () => {
@@ -2732,7 +2732,7 @@ test("github: brief posts the disclaimer, a blank line, and the file verbatim as
 	]);
 });
 
-// ---- a roadmap projection (github) ----
+// ---- an initiative projection (github) ----
 
 /** The argv of a `gh issue create` with its body file replaced by a placeholder. */
 const shaped = (argv) =>
@@ -2754,7 +2754,7 @@ test("github: publish-decisions creates the decision spec and the labelled ticke
 		"edge R3 -> #10",
 	]);
 	// The tickets are listed first, by the kind's label and then by the decision
-	// label, so a stem that belongs to another roadmap is refused before any
+	// label, so a stem that belongs to another initiative is refused before any
 	// write; then the spec is looked up by its own label.
 	assert.deepEqual(
 		sb
@@ -2817,7 +2817,7 @@ test("github: publish-decisions creates the decision spec and the labelled ticke
 
 	assert.equal(
 		sb.run(["frontier", "--stem", ROADMAP_STEM]).stdout,
-		"roadmap-sample:\n#8\tR1\tPick the crash-report transport\n#11\tR4\tGenerate the release feed from the manifest\n",
+		"initiative-sample:\n#8\tR1\tPick the crash-report transport\n#11\tR4\tGenerate the release feed from the manifest\n",
 	);
 	assert.equal(
 		sb.run(["claim", "--stem", ROADMAP_STEM, "--task", "R1"]).stdout,
@@ -2874,7 +2874,7 @@ test("github: a rerun after an item left the open statuses refreshes the spec's 
 	assert.equal(third.stdout, "");
 });
 
-test("github: publish-decisions refuses a stem that belongs to another roadmap before any write, by its tickets' titles, then by its spec's title when every ticket matches", () => {
+test("github: publish-decisions refuses a stem that belongs to another initiative before any write, by its tickets' titles, then by its spec's title when every ticket matches", () => {
 	const sb = githubSandbox();
 	const first = conventionalRoadmap(SAMPLE_TEXT);
 	const publish = sb.run(["publish-decisions", "--roadmap", first]);
@@ -2899,7 +2899,7 @@ test("github: publish-decisions refuses a stem that belongs to another roadmap b
 	assert.equal(other.stdout, "");
 	assert.equal(
 		other.stderr,
-		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this roadmap's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
+		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this initiative's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
 		"a refusal carries no resume hint",
 	);
 	assert.deepEqual(
@@ -2912,13 +2912,13 @@ test("github: publish-decisions refuses a stem that belongs to another roadmap b
 	);
 
 	// The same items under another H1: every ticket matches, so the spec the
-	// projection would reuse gives the other roadmap away by its title.
+	// projection would reuse gives the other initiative away by its title.
 	const titled = sb.run(["publish-decisions", "--roadmap", conventionalRoadmap(OTHER_TITLE_ONLY)]);
 	assert.equal(titled.status, 2);
 	assert.equal(titled.stdout, "");
 	assert.equal(
 		titled.stderr,
-		`tracker: ROADMAP spec is titled "Harbor release pipeline" but this roadmap is "Harbor telemetry pipeline"${FOREIGN_STEM_ADVICE}\n`,
+		`tracker: ROADMAP spec is titled "Harbor release pipeline" but this initiative is "Harbor telemetry pipeline"${FOREIGN_STEM_ADVICE}\n`,
 	);
 	assert.deepEqual(
 		sb
@@ -2947,7 +2947,7 @@ test("github: publish-decisions refuses a stem that belongs to another roadmap b
 		"no ticket was closed or rewired",
 	);
 
-	// The first roadmap still republishes as before.
+	// The first initiative still republishes as before.
 	const again = sb.run(["publish-decisions", "--roadmap", first]);
 	assert.equal(again.status, 0, again.stderr);
 	assert.equal(again.stdout, "");
@@ -3036,18 +3036,21 @@ test("limits: a plan of more than 100 wave tasks is refused before any write, on
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "nor by publish-spec");
 });
 
-test("limits: a roadmap of more than 100 planned items is refused before any write, on GitHub and locally, with no resume hint", () => {
+test("limits: an initiative of more than 100 planned items is refused before any write, on GitHub and locally, with no resume hint", () => {
 	const roadmap = roadmapFile(generatedRoadmap(101));
 	const sb = githubSandbox();
 	const gh = sb.run(["publish-decisions", "--roadmap", roadmap]);
 	assert.equal(gh.status, 1);
-	assert.equal(gh.stderr, "tracker: refusing to publish: 101 roadmap items, the limit is 100\n");
+	assert.equal(gh.stderr, "tracker: refusing to publish: 101 initiative items, the limit is 100\n");
 	assert.equal(gh.stdout, "");
 	assert.deepEqual(ghCallsOf(sb.calls(), "create"), []);
 	const fresh = gitRepo();
 	const local = run(["publish-decisions", "--roadmap", roadmap], { cwd: fresh });
 	assert.equal(local.status, 1);
-	assert.equal(local.stderr, "tracker: refusing to publish: 101 roadmap items, the limit is 100\n");
+	assert.equal(
+		local.stderr,
+		"tracker: refusing to publish: 101 initiative items, the limit is 100\n",
+	);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "the local store is never created");
 });
 

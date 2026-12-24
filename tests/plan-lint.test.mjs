@@ -13,7 +13,7 @@ import { lintPlan } from "../extensions/plangrammar.ts";
 // the output names that rule. Violations cascade (removing a wave heading
 // also breaks the final-wave rule), so assertions match substrings of the
 // output, never the whole output. The two regression fixtures are
-// sanitized embedded copies of real approved plans (Roadmap stamp and
+// sanitized embedded copies of real approved plans (Initiative stamp and
 // Approval lines stripped per artifact containment), so CI exercises the
 // real plan shape with no state-dir dependency.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -61,10 +61,11 @@ None.
 `;
 
 // Embedded sanitized copy of the real plan 2026-11-12-ci-trust-profile.md:
-// the Roadmap stamp (roadmap item refs) and Approval line (session-specific)
-// are stripped per artifact containment; the body is otherwise verbatim,
-// template-escaped. The linter accepts the stripped copy (asserted below),
-// so CI exercises the real plan shape with no state-dir dependency.
+// the Initiative stamp (initiative item refs) and Approval line
+// (session-specific) are stripped per artifact containment; the body is
+// otherwise verbatim, template-escaped. The linter accepts the stripped copy
+// (asserted below), so CI exercises the real plan shape with no state-dir
+// dependency.
 const REAL_PLAN_R1 = `# CI trust profile (TORUS_AUTOMODE_PROFILE=ci)
 
 
@@ -249,10 +250,11 @@ Adopted defaults (repo-evidence-settled, listed for veto):
   assert it — trigger: reviewer judges the enforcement gap worth extending
   docs-coverage (follow-up, not this plan).`;
 // Embedded sanitized copy of the real plan 2026-11-20-untrusted-fencing.md:
-// the Roadmap stamp (roadmap item refs) and Approval line (session-specific)
-// are stripped per artifact containment; the body is otherwise verbatim,
-// template-escaped. The linter accepts the stripped copy (asserted below),
-// so CI exercises the real plan shape with no state-dir dependency.
+// the Initiative stamp (initiative item refs) and Approval line
+// (session-specific) are stripped per artifact containment; the body is
+// otherwise verbatim, template-escaped. The linter accepts the stripped copy
+// (asserted below), so CI exercises the real plan shape with no state-dir
+// dependency.
 const REAL_PLAN_R2 = `# Untrusted-input fencing (fence library + webhook integration + CI CLI)
 
 
@@ -464,11 +466,11 @@ test("real approved plans pass: exit 0", () => {
 
 // Drift guard for the sanitized real-plan fixtures: their exit-0 lint runs
 // cannot distinguish sanitized from unsanitized content, so the three
-// containment strips (Roadmap stamp, Approval line, roadmap-item reference
-// rows) are asserted absent directly. Iterating REAL_PLANS keeps future
+// containment strips (Initiative stamp, Approval line, initiative-item
+// reference rows) are asserted absent directly. Iterating REAL_PLANS keeps future
 // fixtures covered automatically; the positive wave-heading marker makes an
 // accidentally emptied array fail loudly instead of passing vacuously.
-test("real-plan fixtures stay sanitized: no Roadmap stamp, Approval, or roadmap-item reference lines", () => {
+test("real-plan fixtures stay sanitized: no Initiative stamp, Approval, or initiative-item reference lines", () => {
 	for (const [name, content] of REAL_PLANS) {
 		assert.match(content, /^### Wave \d/m, `${name}: missing a wave heading`);
 		assert.match(
@@ -477,7 +479,7 @@ test("real-plan fixtures stay sanitized: no Roadmap stamp, Approval, or roadmap-
 			`${name}: missing the final verification wave heading`,
 		);
 		for (const [label, banned] of [
-			["Roadmap stamp line", /^Roadmap: /m],
+			["Initiative stamp line", /^Initiative: /m],
 			["Approval line", /^Approval: /m],
 			["roadmap-item reference row", /^- R\d+\. /m],
 		]) {

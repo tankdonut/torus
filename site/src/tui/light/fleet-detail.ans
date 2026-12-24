@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m │                                                │ replacement reasons also clear the in-memory registry.                            │
- └────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────┘
+[39m [38;2;167;152;215m- startDelegation(id, agent, model, parentSession?, handle?, cwd?, opts?)[39m — register a run: create/attach its 0600 log, write the
+   start tag, beacon, schedule the running-late toast, open the tmux pane.
+ [38;2;167;152;215m- updateDelegation(id, snapshot)[39m — fold a turn snapshot (text/turns/usage) into the record, append the turn block (child text
+   indented), notify observers.
+ [38;2;167;152;215m- setDelegationModel(id, model)[39m — update a record's model.
+ [38;2;167;152;215m- finishDelegation(id, ok, finalText, sessionId?, opts?)[39m — settle a run: status/finishedAt/capped text/verdict fields, end tag, toast,
+   notify, evict, kill pane, incognito sweep.
+ [38;2;167;152;215m- RECORD_TEXT_CAP[39m — 4000-char head of final text kept on finished/rehydrated records.
+ [38;2;167;152;215m- parseLastTurnText(raw)[39m — the complete final-turn text from a raw log, indentation shift undone, trailing markers stripped.
+ [38;2;167;152;215m- readFullRecordText(record)[39m — a record's complete final text read back from its log; null when unreadable/turn-free.
 
- [1m[38;2;205;154;34mCross-file relationship[0m
+ Recovery and shutdown
+ [38;2;167;152;215m- rehydrateFromLogs(currentSessionId?)[39m — rebuild registry records from the project's log files after a session resume (no-op when the
+   registry is live).
+ [38;2;167;152;215m- recoverRun(id, sessionId?)[39m — store-first recovery of one run: live record, else beacon store, else legacy log-scan fallback.
+ [38;2;167;152;215m- recoverSession(sessionId)[39m — session-start recovery: cache all stats-bearing beacons of the session (with dead-writer → failed
+   liveness parity) plus one pre-store run.
+ [38;2;167;152;215m- registryShutdown(reason?)[39m — session-shutdown cleanup: clear toasts/controls, kill delegation panes, incognito sweep; replacement
+   reasons (new/resume/fork) also clear the registry.
 
- [38;2;167;152;215mregistry.ts[39m imports heavily from [38;2;167;152;215mfsutil.ts[39m ([38;2;167;152;215mformatCost[39m, [38;2;167;152;215mprojectKeyFor[39m, [38;2;167;152;215mprojectStateDir[39m, [38;2;167;152;215mreadHead[39m, [38;2;167;152;215mtorusHome[39m, [38;2;167;152;215mwriteJson[39m) — fsutil is
- the filesystem/state-path foundation, registry is the delegation bookkeeping layered on it.
-
- <results>
- <files>
- - /home/user/torus/extensions/fsutil.ts - Shared filesystem, formatting, and timing helpers (27
- exports)
- - /home/user/torus/extensions/registry.ts - Delegation registry: records, beacons, controls,
- teams, recovery (50 exports)
- </files>
-
- <answer>
- fsutil.ts exports 27 symbols (state-path resolution, path masking for display, JSON io, pruning, caching, and small utility helpers);
- registry.ts exports 50 symbols (delegation records and lifecycle, run beacons, stop/steer controls, teams, and session recovery). Full
- tables with line numbers and one-line summaries are above.
  </answer>
 
  <next_steps>
- Ready to proceed — no follow-up needed. If you need the same inventory for another file, the grep pattern used was `^export
- (function|const|type|interface|class)|^export \{`.
+ Ready to proceed — no follow-up needed. Note two naming collisions across the files: `formatCost`, `readHead`, `writeJson`,
+ `projectKeyFor`, `projectStateDir`, and `torusHome` are defined in fsutil.ts and imported (not re-exported) by registry.ts.
  </next_steps>
  </results>
 
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m7t · 43.0k→4.6k · $0.012 · 43s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a942-f115-7100-b8[39m…
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m6t · 41.8k→3.3k · $0.011 · 34s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a95a-84d6-7397-85[39m…
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

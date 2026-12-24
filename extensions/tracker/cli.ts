@@ -31,24 +31,27 @@
  * `--evidence-file` resolve against the invoking directory, never against
  * `--cwd`.
  *
- * `publish-decisions` projects a ROADMAP.md the way `publish-tickets` projects
- * a plan, under the decision labels: the spec and the ticket of each planned
- * or in-flight item wear `labels.decision.decision` (a typed item's ticket its
- * type's label as well), so the stem is a claim surface like a plan's. Lanes
- * are never projected: a ticket is open or closed as its item's status says,
- * and the roadmap file stays the source, so no `sync` reads a roadmap.
+ * `publish-decisions` projects an initiative file the way `publish-tickets`
+ * projects a plan, under the decision labels: the spec and the ticket of each
+ * planned or in-flight item wear `labels.decision.decision` (a typed item's
+ * ticket its type's label as well), so the stem is a claim surface like a
+ * plan's. Lanes are never projected: a ticket is open or closed as its item's
+ * status says, and the initiative file stays the source, so no `sync` reads
+ * an initiative.
  *
- * Every ROADMAP.md yields the stem ROADMAP, so two initiatives in one
- * repository would share it. Before any write, a projection refuses (exit 2)
- * a stem whose held tickets deliver another roadmap's items, naming the
- * first ticket that does and both titles.
+ * The stem is the initiative file's basename without `.md`, so two
+ * initiatives in one repository get distinct stems unless they are named
+ * alike. Before any write, a projection refuses (exit 2) a stem whose held
+ * tickets deliver another initiative's items, naming the first ticket that
+ * does and both titles.
  *
  * `main` returns the exit status and writes through the injected sinks:
  * nothing here reads the stdio streams or exits. A TrackerError becomes its
  * exitCode with `tracker: <message>`, then the `gh` argv that failed and its
  * captured stderr. A plan that fails the lint prints one
- * `<plan>:<line>: <message>` line per violation and exits 2; a roadmap that
- * fails its lint is one error (exit 2) carrying the same line per violation.
+ * `<plan>:<line>: <message>` line per violation and exits 2; an initiative
+ * file that fails its lint is one error (exit 2) carrying the same line per
+ * violation.
  * A publish-tickets that fails once the tracker phase began adds one line
  * saying the rerun resumes, and so does a publish-decisions that fails there.
  * Anything else exits 1.
@@ -763,7 +766,7 @@ async function publishTickets(
  * tracker opens, then the projection runs. A failure (exit 1) once the
  * tracker phase began adds the resume line, as publish-tickets does; a
  * refusal there, a stem that names a spec published under another label or
- * whose tickets deliver another roadmap's items (exit 2), stands alone,
+ * whose tickets deliver another initiative's items (exit 2), stands alone,
  * since a rerun would be refused the same way.
  */
 async function publishDecisions(
@@ -772,7 +775,7 @@ async function publishDecisions(
 ): Promise<number> {
 	const roadmap = lintedRoadmap(inv, io);
 	// The same two limits a plan is held to, whatever the backend, so a local
-	// store never comes to hold a roadmap GitHub could not move to.
+	// store never comes to hold an initiative GitHub could not move to.
 	assertDecisionLimits(roadmap.items.filter(isOpen));
 	const tracker = open();
 	try {
@@ -794,9 +797,9 @@ async function publishDecisions(
 
 /**
  * The projection itself. The tracker's tickets are read first and the stem
- * is refused when a held ticket delivers another roadmap's item
+ * is refused when a held ticket delivers another initiative's item
  * (`refuseForeignTickets`), before anything is written. Then the spec is
- * ensured, and its map body refreshed when the roadmap moved since the
+ * ensured, and its map body refreshed when the initiative moved since the
  * last render (`map <stem> -> #<ref>` printed only then); a ticket is
  * created for every planned or in-flight item the
  * tracker lacks, wearing the decision labels in place of the kind's ticket
@@ -807,7 +810,7 @@ async function publishDecisions(
  * closed with a dated comment naming the status; one already closed, or a gap
  * a human is to decide on, stays as it is. An edge to an item without a
  * ticket is never stated: finished or deferred work blocks nothing. A rerun
- * on an unchanged roadmap prints nothing.
+ * on an unchanged initiative prints nothing.
  */
 async function publishRoadmap(
 	roadmap: Roadmap,
@@ -830,7 +833,7 @@ async function publishRoadmap(
 	});
 	if (spec.created) io.stdout(`publish-spec ${stem} -> #${spec.ref}\n`);
 	// A reused spec still carries the map a previous run rendered: refresh it
-	// when the roadmap moved, and say so only when something was rewritten.
+	// when the initiative moved, and say so only when something was rewritten.
 	if (await backend.updateBody(spec.ref, decisionSpecBody(roadmap, stem))) {
 		io.stdout(`map ${stem} -> #${spec.ref}\n`);
 	}
@@ -891,15 +894,16 @@ function isOpen(item: RoadmapItem): boolean {
 }
 
 /**
- * Refuse a stem whose held tickets belong to another roadmap, before any
- * write. Every ROADMAP.md yields the stem ROADMAP, so two initiatives in one
- * repository share it, and a projection over the first's tickets would rewire
+ * Refuse a stem whose held tickets belong to another initiative, before any
+ * write. The stem is the initiative file's basename without `.md`, so two
+ * initiatives in one repository get distinct stems unless they are named
+ * alike; when they are, a projection over the first's tickets would rewire
  * them to the second's items and close the first's open work as retired. A
- * held ticket whose id is an item of this roadmap must therefore deliver that
- * item's title as its own publish wrote it (`Delivers:`); the first that does
- * not, in ticket order, names the stem, the item, and both titles. A ticket
- * of an id the roadmap no longer lists is not this run's to touch, so it is
- * not checked.
+ * held ticket whose id is an item of this initiative must therefore deliver
+ * that item's title as its own publish wrote it (`Delivers:`); the first that
+ * does not, in ticket order, names the stem, the item, and both titles. A
+ * ticket of an id the initiative no longer lists is not this run's to touch,
+ * so it is not checked.
  */
 function refuseForeignTickets(held: Map<string, Ticket>, roadmap: Roadmap, stem: string): void {
 	const items = new Map(roadmap.items.map((item) => [key(stem, item.id), item]));
@@ -909,13 +913,13 @@ function refuseForeignTickets(held: Map<string, Ticket>, roadmap: Roadmap, stem:
 		const title = redactPathLines(item.title).trim();
 		if (ticket.title === title) continue;
 		throw new TrackerError(
-			`${stem} ticket ${ticket.task} delivers ${JSON.stringify(ticket.title)} but this roadmap's ${ticket.task} is ${JSON.stringify(title)}; the stem ${stem} belongs to a different roadmap (publish from a differently named roadmap file or use a distinct stem)`,
+			`${stem} ticket ${ticket.task} delivers ${JSON.stringify(ticket.title)} but this initiative's ${ticket.task} is ${JSON.stringify(title)}; the stem ${stem} belongs to a different initiative (publish from a differently named initiative file or use a distinct stem)`,
 			2,
 		);
 	}
 }
 
-/** The labels of a roadmap item's ticket: the decision label, and its type's when the item carries a `Type:` line. */
+/** The labels of an initiative item's ticket: the decision label, and its type's when the item carries a `Type:` line. */
 function decisionLabels(decision: ResolvedLabels["decision"], item: RoadmapItem): string[] {
 	return item.type === undefined ? [decision.decision] : [decision.decision, decision[item.type]];
 }
@@ -930,7 +934,7 @@ function decisionLabels(decision: ResolvedLabels["decision"], item: RoadmapItem)
 const PUBLISHED_TICKET_STATE = "ready-for-agent";
 
 /**
- * The parsed roadmap once it passes its lint. Otherwise one TrackerError
+ * The parsed initiative once it passes its lint. Otherwise one TrackerError
  * (exit 2) whose message is one `<file>:<line>: <message>` line per
  * violation, the file resolved against the invoking directory; nothing is
  * written.

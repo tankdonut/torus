@@ -1,7 +1,7 @@
 /**
  * torus — session handoff.
  *
- * Long-lived sessions (roadmap iteration over many plan slices) accumulate
+ * Long-lived sessions (initiative iteration over many plan slices) accumulate
  * transcript that the next slice has no use for. Compaction is the mid-flight
  * fallback; a slice boundary is a cheaper cut point: the plan and its ledger
  * live on disk, so a fresh session rehydrates everything except the goal (and
@@ -170,7 +170,7 @@ export function registerHandoff(pi: ExtensionAPI): void {
 			name: "handoff_session",
 			label: "Handoff Session",
 			description:
-				"Start the next piece of work in a FRESH session, replacing this one. Choose this at a slice boundary when the current context has grown large (roadmap iteration, after work_complete): the replacement session copies the standing objective, resumes any active plan binding, and receives your brief as its kickoff prompt, while the accumulated transcript stays behind. Pass brief = the concrete instruction for the next slice (what to plan or execute next). Pass addition = anything you want to tell your successor in your own voice beyond the brief: standing context, decisions, or operating rules it should carry for the whole session (it rides the kickoff prompt as a separate note). The handoff happens after this response settles and only from a quiet boundary (no pending wakes, runs, or live tasks); if the boundary is not quiet yet, the request is refused and you stay here. Not available to delegated children.",
+				"Start the next piece of work in a FRESH session, replacing this one. Choose this at a slice boundary when the current context has grown large (initiative iteration, after work_complete): the replacement session copies the standing objective, resumes any active plan binding, and receives your brief as its kickoff prompt, while the accumulated transcript stays behind. Pass brief = the concrete instruction for the next slice (what to plan or execute next). Pass addition = anything you want to tell your successor in your own voice beyond the brief: standing context, decisions, or operating rules it should carry for the whole session (it rides the kickoff prompt as a separate note). The handoff happens after this response settles and only from a quiet boundary (no pending wakes, runs, or live tasks); if the boundary is not quiet yet, the request is refused and you stay here. Not available to delegated children.",
 			parameters: Type.Object({
 				brief: Type.Optional(
 					Type.String({ description: "Kickoff instruction for the replacement session" }),

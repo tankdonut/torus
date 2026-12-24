@@ -56,7 +56,7 @@ Use it when a plan needs a gate, when the session says gate or review the plan, 
 
 ## torus-prototype
 
-Use it when you claim a `Type: prototype` decision item from the roadmap, or a design fork needs working behavior for the user to choose between two implementations. It's working if the answer sits as a dated `- D<n>` row in the roadmap's `## Decision log` (or in the plan's Decisions section when the prototype ran inside a plan), and the throwaway worktree or `$TORUS_SCRATCH_DIR` directory that produced it is deleted with nothing merged.
+Use it when you claim a `Type: prototype` decision item from the initiative, or a design fork needs working behavior for the user to choose between two implementations. It's working if the answer sits as a dated `- D<n>` row in the initiative's `## Decision log` (or in the plan's Decisions section when the prototype ran inside a plan), and the throwaway worktree or `$TORUS_SCRATCH_DIR` directory that produced it is deleted with nothing merged.
 
 ## torus-research
 
@@ -66,9 +66,9 @@ Use it when the session explicitly asks for research, deep investigation, or a l
 
 Use it when the session says "retro", "retrospective", "what did this plan teach", or "what should change after this plan". It's working if every proposed check, standard, or steering edit cites the ledger row or gate-report line behind it, and the proposals wait for the user to pick: a retro proposes, it lands nothing.
 
-## torus-roadmap
+## torus-initiative
 
-Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-plan. It's working if `$TORUS_STATE_DIR/roadmaps/<slug>/ROADMAP.md` holds plan-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision tickets project onto the tracker.
+Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-plan. It's working if `docs/initiatives/<slug>.md` in the host repository holds plan-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision tickets project onto the tracker.
 
 ## torus-tdd
 

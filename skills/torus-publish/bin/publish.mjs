@@ -11,7 +11,7 @@
  *                                         repo, and the label count
  *   publish-spec --plan <file>            lint the plan, publish it as the spec
  *   publish-tickets --plan <file>         publish every wave task the tracker lacks
- *   publish-decisions --roadmap <file>    project a roadmap: the spec under
+ *   publish-decisions --roadmap <file>    project an initiative: the spec under
  *                                         the decision label, one ticket per
  *                                         planned or in-flight item
  *   frontier [--plan <file> | --stem <name>]
@@ -30,8 +30,8 @@
  *                                         the AI disclaimer
  *   sync --plan <file>                    push the plan's checkbox state onto its tickets
  *
- * A command names its plan by --plan <file> or --stem <name>, a roadmap by
- * --roadmap <file>, and a triage target by --issue <n> or by a plan plus
+ * A command names its plan by --plan <file> or --stem <name>, an initiative
+ * by --roadmap <file>, and a triage target by --issue <n> or by a plan plus
  * --task <id>; --cwd <dir> names the repository (default: the working
  * directory). Exit 0 ok or tracker off; 1 failure, unknown task, refused
  * limit; 2 usage, lint, unknown triage role, a raw issue on the local store,

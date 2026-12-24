@@ -1,4 +1,4 @@
-# Roadmap — Harbor release pipeline
+# Initiative — Harbor release pipeline
 
 Created: 2026-11-04
 Status: active
@@ -46,5 +46,5 @@ Non-goals: a plugin registry and a storefront listing; the decision log records 
 
 ## Decision log
 
-- D1 (2026-11-04): Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run
+- D1 (2026-11-04): Adopted this initiative: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run
 - D2 (2026-11-15): Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin

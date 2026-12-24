@@ -1,13 +1,13 @@
 # Machine contracts for the planning loop
 
-External drivers can steer a torus planning loop without reading extension source: every stage emits a signal a script can consume. This page (docs/contrib/machine-contracts.md) inventories one signal per stage of the roadmap, plan, gate, and execute loop, plus the two verdict surfaces (lens review and delegation runs). Paths use the spelling the runtime exports: `$TORUS_STATE_DIR` for this project's state root, and `TORUS_HOME` (default `~/.torus`) for user-level state; both are defined in [docs/reference/configuration.md](../reference/configuration.md).
+External drivers can steer a torus planning loop without reading extension source: every stage emits a signal a script can consume. This page (docs/contrib/machine-contracts.md) inventories one signal per stage of the initiative, plan, gate, and execute loop, plus the two verdict surfaces (lens review and delegation runs). Paths use the spelling the runtime exports: `$TORUS_STATE_DIR` for this project's state root, and `TORUS_HOME` (default `~/.torus`) for user-level state; both are defined in [docs/reference/configuration.md](../reference/configuration.md).
 
 ## Stage signals
 
 | Stage | Machine signal | How a driver consumes it |
 | --- | --- | --- |
-| Roadmap | `node skills/torus-roadmap/bin/roadmap-lint.mjs <file>` | Exit 0 clean (`ok <path>`), exit 1 violations (`<path>:<line>: <message>`), exit 2 usage. |
-| Plan | `node skills/torus-plan/bin/plan-lint.mjs <file>` | Same exit shape and output lines as roadmap lint. |
+| Initiative | `node skills/torus-initiative/bin/initiative-lint.mjs <file>` | Exit 0 clean (`ok <path>`), exit 1 violations (`<path>:<line>: <message>`), exit 2 usage. |
+| Plan | `node skills/torus-plan/bin/plan-lint.mjs <file>` | Same exit shape and output lines as initiative lint. |
 | Gate | `$TORUS_STATE_DIR/plans/gates/<stem>.gate.md` | Grep for `GATE PASS` or `GATE BLOCKED`; the file is absent on skipped gates. |
 | Execute | `$TORUS_STATE_DIR/work/<slug>.json` and `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl` | Read `status` flipping to `"complete"`, and parse the JSONL ledger rows by their `event` field (`start`, `task-done`, `verified`, `blocked`, `wave-gate`, `note`, `converge`, `complete`). |
 | Lens | `verified` ledger rows (bound runs) or the final answer (unbound runs) | Bound runs carry optional `lens` (string), `verdict` (`OKAY` or `REJECT`), and `round` (number) fields; unbound runs end the final answer with a `VERDICT: <OKAY\|REJECT>` line to grep. |

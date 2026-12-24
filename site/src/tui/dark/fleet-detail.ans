@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [38;2;167;152;215m- updateDelegation(id, snapshot)[39m - Per-turn record update: text/turns/usage, status, beacon writes; feeds [38;2;167;152;215monDelegationUsageChange[39m
+[39m [38;2;167;152;215m- updateDelegation(id, snapshot)[39m — Per-turn update: text, turns, usage → record + throttled beacon + indented turn log entry + usage
    observers.
- [38;2;167;152;215m- setDelegationModel(id, model)[39m - Update the run's model on the record (chain-walk model fallbacks).
- [38;2;167;152;215m- finishDelegation(id, ok, finalText, sessionId?, opts?)[39m - Finalize a run: status, final text (bounded head kept), usage totals,
-   verdict fields, optional toast, final beacon write.
- [38;2;167;152;215m- RECORD_TEXT_CAP[39m - Const bounded head of final text kept on finished/rehydrated records (4000 chars); full text lives in the log.
-
- [1mRecovery / shutdown[0m
- [38;2;167;152;215m- parseLastTurnText(raw)[39m - Parse the final turn's text out of a delegation log's raw turn block, stripping the trailing finish marker.
- [38;2;167;152;215m- readFullRecordText(record)[39m - A record's complete final text read back from its delegation log; null when the log is unreadable or
-   turn-free.
- [38;2;167;152;215m- rehydrateFromLogs(currentSessionId?)[39m - Rebuild registry records from the project state dir's log files after a resume (fresh engine,
-   empty registry) so alt+t and fleet views work.
- [38;2;167;152;215m- recoverRun(id, sessionId?)[39m - Recover one run: live record first, then a stats-bearing own-uid store record, then the legacy log-scan
-   fallback for pre-store runs.
- [38;2;167;152;215m- recoverSession(sessionId)[39m - Whole-session recovery scan: store-backed beacons for the parent session land first, then the log
-   fallback; no-op when the registry is already live.
- [38;2;167;152;215m- registryShutdown(reason?)[39m - Session-end sweep: clear toasts/timers, finalize running delegations (with the incognito probe for
-   finish-time sweeps) on [38;2;167;152;215mquit|reload|new|resume|fork[39m.
+ [38;2;167;152;215m- setDelegationModel(id, model)[39m — Update a record's model (chain-walk model fallbacks).
+ [38;2;167;152;215m- finishDelegation(id, ok, finalText, sessionId?, opts?)[39m — Settle a run: status/finishedAt, capped final text, verdict fold, end log
+   tag, toast, pane kill, eviction, incognito sweep.
+ [38;2;167;152;215m- RECORD_TEXT_CAP[39m — Constant 4000: bounded head of final text kept on records.
+ [38;2;167;152;215m- parseLastTurnText(raw)[39m — Extract the complete final-turn text from a raw log, undoing the two-space shift and stripping column-0
+   structural markers.
+ [38;2;167;152;215m- readFullRecordText(record)[39m — A record's complete final text read back from its log; null when unreadable or turn-free.
+ [38;2;167;152;215m- rehydrateFromLogs(currentSessionId?)[39m — Rebuild registry records from the project logs dir (up to 50 newest, filtered by parent
+   session) so fleet views survive resumes.
+ [38;2;167;152;215m- recoverRun(id, sessionId?)[39m — Store-first recovery for one run: live record untouched, else stats-bearing own-uid beacon, else the
+   log scan fallback.
+ [38;2;167;152;215m- recoverSession(sessionId)[39m — Session-start recovery: hydrate every stats-bearing store record of the session, with the log scan as
+   the pre-store fallback.
+ [38;2;167;152;215m- SessionEndReason[39m (type) — Values pi passes to session_shutdown: [38;2;167;152;215mquit | reload | new | resume | fork[39m.
+ [38;2;167;152;215m- registryShutdown(reason?)[39m — Session-shutdown cleanup: kill panes, clear toasts/controls, incognito sweep; clears the registry on
+   replacement reasons (new/resume/fork).
 
  </answer>
 
  <next_steps>
- The only exports not given their own line are the type-only exports already summarized (all are included above). If you need the
- DelegationRecord/RunRecord field-by-field detail rather than a one-liner, read extensions/registry.ts lines 46-100 and 401-450.
+ The counts to know at a glance: fsutil.ts has 26 exports (9 state-dir/path-identity, 3 display-masking, 5 JSON/file, 2
+ scratch-retention, 7 misc utilities); registry.ts has 64 export entries (62 declared symbols plus the 2 re-exported from
+ shared-state.ts). If you need non-exported internals or callers of any symbol, grep for its name across `extensions/`.
  </next_steps>
  </results>
 
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m7t · 22.0k→4.4k · $0.008 · 45s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a943-c361-7134-84[39m…
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m7t · 48.7k→4.2k · $0.013 · 45s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a95b-5677-7488-a8[39m…
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

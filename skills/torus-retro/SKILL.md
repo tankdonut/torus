@@ -31,18 +31,18 @@ Four kinds of change, each named by its surface:
 - **Check**: a machine gate that fails when the mistake recurs: a `test(...)` block, a lint or coverage rule, a hook, a bench comparison. Name the file it lands in and the input that must fail it.
 - **Standard**: a written rule a reviewer or a lens enforces: a clause of `docs/contrib/style.md`, a convention in `AGENTS.md`, a sentence of a skill. Quote the sentence you would add.
 - **Removal**: a rule or check the incident proved harmful or obsolete, deleted with the evidence that retires it.
-- **Steering edit**: a change to what directs the work: a roadmap `Note:` or decision-log row, a glossary entry, a scope bar clause, a plan line. Name the file and the line.
+- **Steering edit**: a change to what directs the work: an initiative `Note:` or decision-log row, a glossary entry, a scope bar clause, a plan line. Name the file and the line.
 
 Prefer a Check over a Standard: a machine gate fails when the mistake recurs, a written rule needs a reviewer to remember it. Propose a Standard only when the failure needs judgement a gate cannot encode.
 
-Present the proposals to the user in order of severity. Each carries its kind, its surface, the exact text or the check, and the work ledger rows or review gate findings behind it (event, task, lens, and round where the row has them). A proposal without a citation is dropped. Then stop. The user chooses which land, and each lands through the surface it names: a check through a plan or a commit at the user's word, a standard through its document, a steering edit through torus-roadmap's `sync` or the file it names; a proposal the session cannot land here goes to the tracker as a ticket at the user's word, its evidence rows in the body.
+Present the proposals to the user in order of severity. Each carries its kind, its surface, the exact text or the check, and the work ledger rows or review gate findings behind it (event, task, lens, and round where the row has them). A proposal without a citation is dropped. Then stop. The user chooses which land, and each lands through the surface it names: a check through a plan or a commit at the user's word, a standard through its document, a steering edit through torus-initiative's `sync` or the file it names; a proposal the session cannot land here goes to the tracker as a ticket at the user's word, its evidence rows in the body.
 
 ## What this is not
 
 - A verdict on the code: `lens-review`'s work.
 - A memory entry: the dreamer's work, which distills memory from logs; a retro's output goes to the repository, never to the memory store.
 - A re-plan: a gap or a declined finding that needs code is a fresh plan's task; propose it as one.
-- A roadmap `sync`: that verb turns a work ledger's falsified assumptions into `Note:` rows and decision-log entries for the items they affect.
+- An initiative `sync`: that verb turns a work ledger's falsified assumptions into `Note:` rows and decision-log entries for the items they affect.
 
 ## Credit
 
