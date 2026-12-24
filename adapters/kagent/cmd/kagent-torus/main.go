@@ -12,6 +12,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,11 +29,20 @@ import (
 
 	"github.com/tankdonut/torus/adapters/kagent/internal/config"
 	"github.com/tankdonut/torus/adapters/kagent/internal/executor"
+	"github.com/tankdonut/torus/adapters/kagent/internal/workspace"
 )
 
 const (
 	dataDir     = "/data"
 	privatePort = "80"
+)
+
+// The tests replace these seams to observe run without spawning torus,
+// git, or npm, and without touching the network.
+var (
+	bootstrapFromEnvironment = bootstrap.FromEnvironment
+	executorNew              = executor.New
+	workspaceEnsure          = workspace.Ensure
 )
 
 func main() {
@@ -55,7 +66,13 @@ func run(ctx context.Context, check bool, getenv func(string) string, environmen
 	if strings.TrimSpace(getenv(contract.Environment)) == "" {
 		return fmt.Errorf("%s is required", contract.Environment)
 	}
-	bundle, err := bootstrap.FromEnvironment(ctx, getenv)
+	bundle, err := bootstrapFromEnvironment(ctx, getenv)
+	if err != nil {
+		return err
+	}
+	// The workspace parse runs before anything else uses the bundle, so a
+	// malformed value fails loudly, under --check too.
+	workspaceCfg, err := workspace.Parse(getenv("KAGENT_TORUS_WORKSPACE_JSON"))
 	if err != nil {
 		return err
 	}
@@ -95,8 +112,22 @@ func run(ctx context.Context, check bool, getenv func(string) string, environmen
 		}
 	}()
 
-	exec, closer, err := executor.New(ctx, executor.ExecutorConfig{
-		DataDir: dataDir, Environment: environment,
+	// One directory for both the clone target and the engine's working
+	// directory, so a future default move cannot split the two.
+	workspaceDir := filepath.Join(dataDir, "workspace")
+	if workspaceCfg != (workspace.WorkspaceConfig{}) && !check {
+		logger := logging.FromContext(ctx)
+		result, err := workspaceEnsure(ctx, workspaceCfg, workspace.Options{
+			Dir: workspaceDir, Home: filepath.Join(dataDir, "torus"), Env: environment,
+			Log: logger, Run: execCommand,
+		})
+		if err != nil {
+			return err
+		}
+		logger.InfoContext(ctx, "workspace ready", "cloned", result.Cloned, "installed", result.Installed)
+	}
+	exec, closer, err := executorNew(ctx, executor.ExecutorConfig{
+		DataDir: dataDir, WorkspaceDir: workspaceDir, Environment: environment,
 		Model: cfg.Model, ConfigJSONMerge: getenv("KAGENT_TORUS_CONFIG_JSON"),
 		Logger: logging.FromContext(ctx), Telemetry: cfg.RuntimeTelemetry,
 	})
@@ -116,6 +147,22 @@ func run(ctx context.Context, check bool, getenv func(string) string, environmen
 		return fmt.Errorf("construct private A2A app: %w", err)
 	}
 	return application.Run()
+}
+
+// execCommand runs argv in dir with env and carries the combined output
+// into the error.
+func execCommand(ctx context.Context, dir string, argv, env []string) error {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = dir
+	cmd.Env = env
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s: %w", strings.Join(argv, " "), ctx.Err())
+	}
+	return fmt.Errorf("%s: %w\n%s", strings.Join(argv, " "), err, strings.TrimSpace(string(output)))
 }
 
 // startMetrics starts metrics on the first execution, which runs after the snapshot restore.
