@@ -139,7 +139,7 @@ after(() => {
 // ---- local backend ----
 
 const repo = gitRepo();
-const store = path.join(repo, ".torus", "issues", STEM);
+const store = path.join(repo, "docs", "issues", STEM);
 const POINTER = path.join("docs", "agents", "tracker.md");
 
 /** The ticket file of `ref` in the store, found by its `NN-` prefix whatever the slug. */
@@ -569,7 +569,7 @@ test("local: init creates docs/agents/ with a pointer naming the local backend, 
 	const text = readFileSync(file, "utf8");
 	assert.match(
 		text,
-		/^Kind `local`: committed markdown under `\.torus\/issues\/`\. Commit the directory with the work\.$/m,
+		/^Kind `local`: committed markdown under `docs\/issues\/`\. Commit the directory with the work\.$/m,
 	);
 	assertPointerShape(text);
 
@@ -648,7 +648,7 @@ test("local: publish-spec then publish-tickets write the spec and one file per w
 	const spec = run(["publish-spec", "--plan", FIXTURE], { cwd: repo });
 	assert.equal(spec.status, 0, spec.stderr);
 	assert.equal(spec.stdout, "publish-spec tracker-plan -> #0\n");
-	assert.match(readFileSync(path.join(store, "spec.md"), "utf8"), /^Plan: tracker-plan$/m);
+	assert.match(readFileSync(path.join(store, "issue.md"), "utf8"), /^Plan: tracker-plan$/m);
 
 	const tickets = run(["publish-tickets", "--plan", FIXTURE], { cwd: repo });
 	assert.equal(tickets.status, 0, tickets.stderr);
@@ -658,7 +658,7 @@ test("local: publish-spec then publish-tickets write the spec and one file per w
 	);
 	const names = readdirSync(store).sort();
 	assert.equal(names.length, 6, `spec plus five tickets, got ${names.join(", ")}`);
-	assert.equal(names.at(-1), "spec.md");
+	assert.equal(names.at(-1), "issue.md");
 	assert.deepEqual(
 		names.slice(0, 5).map((name) => name.slice(0, 3)),
 		["01-", "02-", "03-", "04-", "05-"],
@@ -786,7 +786,7 @@ test("local: a task the tracker never published exits 1 naming it, for --blocked
 
 test("local: a ticket file is the header lines plus the body without its own header block, and the plan-only keys and line numbers stay out", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
 	assert.equal(published.status, 0, published.stderr);
 	const header = `Plan: ${STEM}\nTask: 2\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent`;
@@ -807,7 +807,7 @@ test("local: a ticket file is the header lines plus the body without its own hea
 
 test("local: publish-tickets on a plan that gained a wave publishes only the new tickets, blocked by the wave before", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const first = run(["publish-tickets", "--plan", waveOnePlan()], { cwd: fresh });
 	assert.equal(first.status, 0, first.stderr);
 	assert.deepEqual(lines(first.stdout), [
@@ -826,7 +826,7 @@ test("local: publish-tickets on a plan that gained a wave publishes only the new
 
 test("local: a task whose row names another task of its own wave publishes blocked by that ticket", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const out = run(["publish-tickets", "--plan", rowBlockersPlan([[null, "1"]])], { cwd: fresh });
 	assert.equal(out.status, 0, out.stderr);
 	assert.deepEqual(lines(out.stdout), [
@@ -845,7 +845,7 @@ test("local: a task whose row names another task of its own wave publishes block
 
 test("local: a task naming a task of an earlier wave publishes blocked by it once, beside the rest of the wave before", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const plan = rowBlockersPlan([[null, null], ["2", null], ["1"]]);
 	const out = run(["publish-tickets", "--plan", plan], { cwd: fresh });
 	assert.equal(out.status, 0, out.stderr);
@@ -856,7 +856,7 @@ test("local: a task naming a task of an earlier wave publishes blocked by it onc
 
 test("local: a named task of the wave before counts once toward the 50 blockers a ticket may carry", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const plan = rowBlockersPlan([[null], Array(50).fill(null), ["2"]]);
 	const out = run(["publish-tickets", "--plan", plan], { cwd: fresh });
 	assert.equal(out.status, 0, out.stderr);
@@ -866,7 +866,7 @@ test("local: a named task of the wave before counts once toward the 50 blockers 
 
 test("local: a re-publish reuses the tickets, restates a named edge the tracker lost, and removes no edge", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const plan = rowBlockersPlan([[null, "1", null]]);
 	const first = run(["publish-tickets", "--plan", plan], { cwd: fresh });
 	assert.equal(first.status, 0, first.stderr);
@@ -884,7 +884,7 @@ test("local: a re-publish reuses the tickets, restates a named edge the tracker 
 
 test("local: after sync a gap ticket stays off the frontier even with every blocker closed", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
 	assert.equal(published.status, 0, published.stderr);
 	for (const id of [1, 2, 3]) {
@@ -905,7 +905,7 @@ test("local: after sync a gap ticket stays off the frontier even with every bloc
 
 test("local: sync records a gap reason written as a nested bullet", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const plan = planFile(
 		FIXTURE_TEXT.replace("  blocked by: fixture gap", "  - blocked by: fixture gap, bulleted"),
 	);
@@ -919,7 +919,7 @@ test("local: sync records a gap reason written as a nested bullet", () => {
 
 test("local: sync resolves every row before the first write, so a missing ticket leaves the rest untouched", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
 	assert.equal(published.status, 0, published.stderr);
 	rmSync(ticketFile(dir, 5));
@@ -932,7 +932,7 @@ test("local: sync resolves every row before the first write, so a missing ticket
 
 test("local: claim names the repository's git user.name, else $USER, else unknown", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	git(fresh, "config", "user.name", "Ada Lovelace");
 	const published = run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh });
 	assert.equal(published.status, 0, published.stderr);
@@ -954,7 +954,7 @@ test("local: claim names the repository's git user.name, else $USER, else unknow
 
 test("local: state sets the State and Category header lines and prints one line per applied label", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
 	// publish-tickets opens ticket 1 ready-for-agent, so the move needs --force.
 	const out = run(
@@ -997,7 +997,7 @@ test("local: state sets the State and Category header lines and prints one line 
 
 test("local: state without --force refuses a ticket that already carries another state label, naming it, and --force replaces it", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
 
 	// publish-tickets opens ticket 1 ready-for-agent: the move to needs-info is
@@ -1034,7 +1034,7 @@ test("local: state without --force refuses a ticket that already carries another
 
 test("local: attention splits the triage buckets oldest first, flags the two-state conflict, and --age keeps only the old", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	mkdirSync(dir, { recursive: true });
 	const daysAgo = (n) => new Date(Date.now() - n * 86400000);
 	const write = (name, header, delivers) =>
@@ -1122,7 +1122,7 @@ test("local: attention on an empty store says so", () => {
 
 test("local: brief posts the disclaimer, a blank line, and the file verbatim as one comment", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
 	const evidence = path.join(tmpDir("torus-tracker-cli-brief-"), "triage.md");
 	writeFileSync(evidence, "Stale build; asked for a fresh log.\n");
@@ -1143,20 +1143,20 @@ test("local: brief posts the disclaimer, a blank line, and the file verbatim as 
 
 test("local: publish-decisions publishes the spec under the decision label and one labelled ticket per planned or in-flight item, wired by Depends", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const dir = path.join(fresh, "docs", "issues", ROADMAP_STEM);
 	const out = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
 	assert.equal(out.status, 0, out.stderr);
 	assert.equal(out.stderr, "");
 	assert.deepEqual(lines(out.stdout), FIRST_PUBLISH);
 	const names = readdirSync(dir).sort();
 	assert.equal(names.length, 5, `the spec and four tickets, got ${names.join(", ")}`);
-	assert.equal(names.at(-1), "spec.md");
+	assert.equal(names.at(-1), "issue.md");
 	assert.deepEqual(
 		names.slice(0, 4).map((name) => name.slice(0, 3)),
 		["01-", "02-", "03-", "04-"],
 		"the four open items in file order; R5 to R8 are deferred, done, or dropped and never published",
 	);
-	assert.equal(readFileSync(path.join(dir, "spec.md"), "utf8"), ROADMAP_SPEC_FILE);
+	assert.equal(readFileSync(path.join(dir, "issue.md"), "utf8"), ROADMAP_SPEC_FILE);
 	const file = (ref) => readFileSync(ticketFile(dir, ref), "utf8");
 	assert.equal(
 		file(1),
@@ -1230,9 +1230,9 @@ test("local: publish-decisions publishes the spec under the decision label and o
 
 test("local: a rerun closes the ticket of an item that left the open statuses, refreshes the spec's map, and the next run prints nothing", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const dir = path.join(fresh, "docs", "issues", ROADMAP_STEM);
 	assert.equal(run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh }).status, 0);
-	const specBefore = readFileSync(path.join(dir, "spec.md"), "utf8");
+	const specBefore = readFileSync(path.join(dir, "issue.md"), "utf8");
 	const second = run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)], { cwd: fresh });
 	assert.equal(second.status, 0, second.stderr);
 	assert.deepEqual(lines(second.stdout), [`map ${ROADMAP_STEM} -> #0`, "close R2 -> #2"]);
@@ -1243,7 +1243,7 @@ test("local: a rerun closes the ticket of an item that left the open statuses, r
 		r2,
 	);
 	assert.equal(
-		readFileSync(path.join(dir, "spec.md"), "utf8"),
+		readFileSync(path.join(dir, "issue.md"), "utf8"),
 		roadmapSpecFile(R2_DONE_SPEC_BODY),
 		"the spec is reused and its map refreshed: R2 left the Next lane",
 	);
@@ -1267,14 +1267,14 @@ test("local: a rerun after the lanes moved refreshes the spec's map with exactly
 	assert.equal(out.status, 0, out.stderr);
 	assert.deepEqual(lines(out.stdout), [`map ${ROADMAP_STEM} -> #0`], "one map line, nothing else");
 	assert.equal(
-		readFileSync(path.join(fresh, ".torus", "issues", ROADMAP_STEM, "spec.md"), "utf8"),
+		readFileSync(path.join(fresh, "docs", "issues", ROADMAP_STEM, "issue.md"), "utf8"),
 		roadmapSpecFile(NEXT_SWAPPED_SPEC_BODY),
 	);
 });
 
 test("local: an unchanged rerun prints no spec or map line and rewrites nothing", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const dir = path.join(fresh, "docs", "issues", ROADMAP_STEM);
 	const first = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
 	assert.equal(first.status, 0, first.stderr);
 	const before = snapshot(dir);
@@ -1299,7 +1299,7 @@ test("local: publish-decisions resolves --roadmap against the invoking directory
 		"a full first publish into the repository --cwd names",
 	);
 	assert.equal(
-		readFileSync(path.join(fresh, ".torus", "issues", ROADMAP_STEM, "spec.md"), "utf8"),
+		readFileSync(path.join(fresh, "docs", "issues", ROADMAP_STEM, "issue.md"), "utf8"),
 		ROADMAP_SPEC_FILE,
 	);
 	assert.ok(!existsSync(path.join(elsewhere, ".torus")), "the invoking directory gains no store");
@@ -1457,7 +1457,7 @@ test("failure: an initiative with violations exits 2 as one error of one <file>:
 
 test("failure: publish-decisions refuses a stem that names a published plan, exit 2, and writes nothing", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const dir = path.join(fresh, "docs", "issues", ROADMAP_STEM);
 	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), `${ROADMAP_STEM}.md`);
 	writeFileSync(plan, FIXTURE_TEXT);
 	assert.equal(run(["publish-tickets", "--plan", plan], { cwd: fresh }).status, 0);
@@ -1467,7 +1467,7 @@ test("failure: publish-decisions refuses a stem that names a published plan, exi
 	assert.equal(out.stdout, "");
 	assert.equal(
 		out.stderr,
-		`tracker: ${path.join(dir, "spec.md")} carries Labels: torus:spec, not torus:decision: the stem names a spec published under another label, so nothing is projected over it\n`,
+		`tracker: ${path.join(dir, "issue.md")} carries Labels: torus:spec, not torus:decision: the stem names a spec published under another label, so nothing is projected over it\n`,
 		"a refusal carries no resume hint",
 	);
 	assert.deepEqual(snapshot(dir), before, "no decision ticket lands under the plan");
@@ -1475,7 +1475,7 @@ test("failure: publish-decisions refuses a stem that names a published plan, exi
 
 test("failure: publish-decisions refuses a stem whose tickets deliver another initiative's items, exit 2 before any write; an identical rerun stays silent, and the other initiative under its own name publishes beside", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", CONVENTIONAL_STEM);
+	const dir = path.join(fresh, "docs", "issues", CONVENTIONAL_STEM);
 	const first = conventionalRoadmap(SAMPLE_TEXT);
 	const publish = run(["publish-decisions", "--roadmap", first], { cwd: fresh });
 	assert.equal(publish.status, 0, publish.stderr);
@@ -1519,7 +1519,7 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another in
 		"edge R3 -> #2",
 	]);
 	assert.deepEqual(
-		readdirSync(path.join(fresh, ".torus", "issues")).sort(),
+		readdirSync(path.join(fresh, "docs", "issues")).sort(),
 		[CONVENTIONAL_STEM, ROADMAP_STEM].sort(),
 	);
 	assert.deepEqual(snapshot(dir), before, "the first initiative's store is still untouched");
@@ -1527,7 +1527,7 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another in
 
 test("publish-decisions: an item title with surrounding whitespace republishes silently, because the title check compares the trimmed title both backends read back", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", CONVENTIONAL_STEM);
+	const dir = path.join(fresh, "docs", "issues", CONVENTIONAL_STEM);
 	// One stray space before the em dash: the grammar's title capture keeps it,
 	// and every backend trims the `Delivers:` line when reading it back.
 	const padded = conventionalRoadmap(
@@ -1628,7 +1628,7 @@ test("failure: brief --issue on the local store exits 2 naming the ticket form b
 
 test("failure: an evidence file that is a directory exits 1 naming it, and brief and close post nothing", () => {
 	const fresh = gitRepo();
-	const dir = path.join(fresh, ".torus", "issues", STEM);
+	const dir = path.join(fresh, "docs", "issues", STEM);
 	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
 	const evidence = path.join(fresh, "evidence");
 	mkdirSync(evidence);

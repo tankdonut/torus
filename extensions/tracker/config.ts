@@ -1,6 +1,6 @@
 /**
  * torus tracker — backend selection: GitHub through `gh`, or local markdown
- * under `<repo>/.torus/issues/`.
+ * under `<repo>/docs/issues/`.
  *
  * `tracker.kind` (env `TORUS_TRACKER` over user config over project config)
  * selects the backend, and an empty value detects it from the `origin`

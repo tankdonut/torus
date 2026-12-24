@@ -337,7 +337,7 @@ function localBackend(cwd) {
 }
 
 function ticketFile(cwd, ref) {
-	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const dir = path.join(cwd, "docs", "issues", STEM);
 	const prefix = `${String(ref).padStart(2, "0")}-`;
 	return path.join(
 		dir,
@@ -406,7 +406,7 @@ test("local: a hand-written file that predates the State and Category keys parse
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
-	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const dir = path.join(cwd, "docs", "issues", STEM);
 	const legacy = `Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n\nDelivers: a hand-written ticket\n\nBlocked by: #1\n\n## Comments\n\n- 2026-01-01 an older note\n`;
 	writeFileSync(path.join(dir, "01-legacy.md"), legacy);
 	const [ticket] = await backend.listTickets();

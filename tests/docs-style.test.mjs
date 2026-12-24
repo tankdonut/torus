@@ -30,6 +30,15 @@ const EMDASH_ALLOWLIST = [
 		file: path.join("tests", "fixtures", "initiative-sample.md"),
 		pattern: /^(# Initiative |- R\d+\. )/,
 	},
+	{
+		// Initiative files are session-authored records governed by the
+		// initiative lint, not hand-written docs: their H1, item rows, and
+		// decision-log text carry the em dash the grammar's formats spell,
+		// and historical rows are append-only, so their prose is not
+		// re-punctuated to fit this rule.
+		file: path.join("docs", "initiatives"),
+		pattern: /./,
+	},
 ];
 
 // Quoted phrases are data (someone else's voice, counterexamples, marketing being
@@ -58,7 +67,9 @@ const files = collectMd(root);
 function allowed(rel, line, list) {
 	return list.some(
 		(entry) =>
-			(entry.file === undefined || rel === entry.file.split(path.sep).join(path.sep)) &&
+			(entry.file === undefined ||
+				rel === entry.file.split(path.sep).join(path.sep) ||
+				rel.startsWith(entry.file.split(path.sep).join(path.sep) + path.sep)) &&
 			entry.pattern.test(line),
 	);
 }

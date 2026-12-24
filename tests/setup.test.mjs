@@ -318,7 +318,7 @@ test("a repository without a remote is a local tracker and reports no gh line", 
 	assert.deepEqual(checks[1], {
 		name: "tracker",
 		status: "ok",
-		detail: "local (no GitHub remote; tickets live under .torus/issues/)",
+		detail: "local (no GitHub remote; tickets live under docs/issues/)",
 	});
 });
 

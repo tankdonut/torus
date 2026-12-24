@@ -1,6 +1,6 @@
 # Commit the local tracker store as markdown
 
-With the local backend, the tracker lives as markdown under `.torus/issues/` in the repository: one spec file and one ticket file per task, readable and editable by hand, and committed with the work. A store that lives only in one person's runtime directory is not shared. The tracker exists so that a second session or another person can take work from it.
+With the local backend, the tracker lives as markdown under `docs/issues/` in the repository: one spec file and one ticket file per task, readable and editable by hand, and committed with the work. A store that lives only in one person's runtime directory is not shared. The tracker exists so that a second session or another person can take work from it.
 
 ## Considered Options
 

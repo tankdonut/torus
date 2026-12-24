@@ -3,7 +3,7 @@
  *
  * `main` parses one invocation, resolves the backend for the repository
  * (`resolveTrackerConfig`: GitHub through `gh`, local markdown under
- * `<repo>/.torus/issues/`, or off), and runs one subcommand against it:
+ * `<repo>/docs/issues/`, or off), and runs one subcommand against it:
  *
  * | Command | Options | Does |
  * |---|---|---|
@@ -61,7 +61,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { PROJECT_DIR_NAME } from "../config/loader.ts";
 import { hasCode, hasSymlinkInPath } from "../fsutil.ts";
 import type { ParsedPlan } from "../plangrammar.ts";
 import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
@@ -235,7 +234,7 @@ const GIT_REDIRECTS = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON
  * returns the same ref for a spec it created and for one it found, and
  * publish-tickets prints the spec line only for a created one. So the CLI
  * looks itself: the local store keeps a plan's spec at
- * `<repo>/.torus/issues/<stem>/spec.md`, and on GitHub the runner the CLI
+ * `<repo>/docs/issues/<stem>/issue.md`, and on GitHub the runner the CLI
  * injects counts the `issue create` calls.
  */
 interface Tracker {
@@ -575,8 +574,7 @@ function buildTracker(
 	return {
 		backend,
 		async publishSpec(spec) {
-			const file =
-				stem === null ? null : path.join(repo, PROJECT_DIR_NAME, "issues", stem, "spec.md");
+			const file = stem === null ? null : path.join(repo, "docs", "issues", stem, "issue.md");
 			const existed = file !== null && existsSync(file);
 			const ref = await backend.publishSpec(spec);
 			return { ref, created: !existed };
@@ -671,7 +669,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		github
 			? "The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one ticket per wave task. Raw issues and external pull requests go through triage on the same tracker."
-			: "The tracker keeps torus plans as committed markdown under `.torus/issues/`: one spec per plan, one ticket per wave task. Triage applies to those tickets; the store holds no raw issues.",
+			: "The tracker keeps torus plans as committed markdown under `docs/issues/`: one spec per plan, one ticket per wave task. Triage applies to those tickets; the store holds no raw issues.",
 		"",
 		"This file points at the backend, the label vocabulary, and the conventions without copying any of them. `init` wrote it and leaves it alone from then on, so edit it freely.",
 		"",
@@ -679,7 +677,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		github
 			? `Kind \`github\`: \`${config.repo ?? "the GitHub repository"}\` on GitHub, through \`gh\`.`
-			: "Kind `local`: committed markdown under `.torus/issues/`. Commit the directory with the work.",
+			: "Kind `local`: committed markdown under `docs/issues/`. Commit the directory with the work.",
 		"",
 		"## Label vocabulary",
 		"",

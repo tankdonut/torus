@@ -1,8 +1,8 @@
 /**
  * torus tracker — the local markdown backend.
  *
- * The store is `<cwd>/.torus/issues/`: one directory per plan stem holding
- * `spec.md` and one `NN-<slug>.md` per ticket, numbered in publish order.
+ * The store is `<cwd>/docs/issues/`: one directory per plan stem holding
+ * the parent `issue.md` and one `NN-<slug>.md` per ticket, numbered in publish order.
  * Markdown a team can read, hand-edit, and commit is the point, so a ticket
  * file is a header block (`Key: value` lines up to the first blank line), the
  * published body verbatim, the edge and gap facts as lines closing the body
@@ -20,7 +20,7 @@
  *
  * The stem scopes every write to its directory and `listTickets` to that
  * plan; a null stem reads every plan directory and makes every write throw.
- * A write never goes through a symbolic link: a symlinked `.torus`, store,
+ * A write never goes through a symbolic link: a symlinked `docs`, store,
  * or plan directory refuses it (exit code 2) before anything is created, a
  * symlinked spec or ticket file the store would create refuses it the same
  * way, and the null-stem listing skips a symlinked plan directory (lstat,
@@ -39,7 +39,6 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../config/loader.ts";
 import { hasCode } from "../fsutil.ts";
 import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
 import { attentionState } from "./core.ts";
@@ -47,7 +46,7 @@ import { TrackerError } from "./errors.ts";
 import type { ResolvedLabels } from "./labels.ts";
 
 export interface LocalBackendInput {
-	/** Repository root: the store is `<cwd>/<PROJECT_DIR_NAME>/issues/`. */
+	/** Repository root: the store is `<cwd>/docs/issues/`. */
 	cwd: string;
 	/**
 	 * Plan stem whose directory every write lands in and `listTickets` reads;
@@ -59,7 +58,8 @@ export interface LocalBackendInput {
 	labels: ResolvedLabels;
 }
 
-const SPEC_FILE_NAME = "spec.md";
+/** The parent file every projection under one stem shares: the plan's spec, an initiative's spec, the same bytes. */
+const ISSUE_FILE_NAME = "issue.md";
 const COMMENTS_HEADING = "## Comments";
 /** A ticket file: `NN-<slug>.md`. */
 const TICKET_FILE_RE = /^(\d+)-.*\.md$/;
@@ -82,7 +82,7 @@ interface TicketDoc {
 }
 
 export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
-	const store = path.join(input.cwd, PROJECT_DIR_NAME, "issues");
+	const store = path.join(input.cwd, "docs", "issues");
 	const stem = input.stem === null ? null : validateStem(input.stem);
 
 	/** The plan directory a write lands in; a backend without a stem only reads, and no write goes through a symbolic link. */
@@ -94,7 +94,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			);
 		}
 		const dir = path.join(store, stem);
-		for (const component of [path.join(input.cwd, PROJECT_DIR_NAME), store, dir]) {
+		for (const component of [path.join(input.cwd, "docs"), store, dir]) {
 			if (lstatKind(component) === "symlink") {
 				throw new TrackerError(
 					`${operation}: ${component} is a symlink; the local tracker store refuses to write through one`,
@@ -200,7 +200,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		async publishSpec(spec) {
 			const dir = writableDir("publishSpec");
 			requirePlan(spec.plan, "publishSpec");
-			const file = path.join(dir, SPEC_FILE_NAME);
+			const file = path.join(dir, ISSUE_FILE_NAME);
 			const label = spec.label ?? input.labels.kind.spec;
 			if (existsSync(file)) {
 				const existing = parseDoc(readFileSync(file, "utf8"));
@@ -223,7 +223,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 				);
 			}
 			// The store refuses to follow a symlink at a file it creates: a dangling
-			// spec.md passes the existsSync reuse check, so it is lstat'd here.
+			// issue.md passes the existsSync reuse check, so it is lstat'd here.
 			if (lstatKind(file) === "symlink") {
 				throw new TrackerError(
 					`publishSpec: ${file} is a symlink; the local tracker store refuses to write through one`,
@@ -340,7 +340,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		async updateBody(ref, body) {
 			const dir = writableDir("updateBody");
 			const file =
-				ref === 0 ? path.join(dir, SPEC_FILE_NAME) : path.join(dir, ticketName(dir, ref));
+				ref === 0 ? path.join(dir, ISSUE_FILE_NAME) : path.join(dir, ticketName(dir, ref));
 			let text: string;
 			try {
 				text = readFileSync(file, "utf8");

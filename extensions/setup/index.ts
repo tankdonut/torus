@@ -167,7 +167,7 @@ async function trackerCheck(
 }
 
 function backendDetail(config: TrackerConfig): string {
-	if (config.kind === "local") return "local (no GitHub remote; tickets live under .torus/issues/)";
+	if (config.kind === "local") return "local (no GitHub remote; tickets live under docs/issues/)";
 	if (config.kind === "off") return "off (tracker.kind is off)";
 	// resolveKind pairs github with a repository or refuses, so the bare kind never prints.
 	return config.repo === null ? "github" : `github (${config.repo})`;

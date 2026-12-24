@@ -2,7 +2,7 @@
 /**
  * publish — the CLI for extensions/tracker/cli.ts: publish a torus plan to
  * the issue tracker (GitHub through `gh`, or local markdown under
- * `.torus/issues/`), read the frontier back, and claim tickets.
+ * `docs/issues/`), read the frontier back, and claim tickets.
  *
  * Subcommands (one line per result on stdout):
  *   init                                 ensure the labels; write the pointer

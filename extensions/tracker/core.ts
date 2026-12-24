@@ -2,7 +2,7 @@
  * torus tracker — the backend-agnostic core.
  *
  * Every backend (GitHub through `gh`, or local markdown under
- * `<repo>/.torus/issues/`) receives the same three things for a plan: a spec,
+ * `<repo>/docs/issues/`) receives the same three things for a plan: a spec,
  * one ticket per wave task, and the edges between them. A roadmap projects
  * the same way, under the decision labels: a spec, one ticket per planned or
  * in-flight item, and the item's `Depends` edges. This module fixes what

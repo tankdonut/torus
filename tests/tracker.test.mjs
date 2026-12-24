@@ -800,7 +800,7 @@ function today() {
 }
 
 function ticketFile(cwd, stem, ref) {
-	const dir = path.join(cwd, ".torus", "issues", stem);
+	const dir = path.join(cwd, "docs", "issues", stem);
 	const prefix = `${String(ref).padStart(2, "0")}-`;
 	return path.join(
 		dir,
@@ -1505,20 +1505,20 @@ test("core: a ticketBody detail line loses a file:line:column and keeps a hostna
 
 // ---- local ----
 
-test("local: publishing the fixture writes spec.md and five ticket files numbered in publish order", async () => {
+test("local: publishing the fixture writes issue.md and five ticket files numbered in publish order", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	await publishFixture(localBackend(cwd, STEM));
-	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const dir = path.join(cwd, "docs", "issues", STEM);
 	assert.deepEqual(readdirSync(dir).sort(), [
 		"01-write-the-shared-fixture.md",
 		"02-parse-the-plan-once.md",
 		"03-render-the-tracker.md",
 		"04-sync-checkbox-state.md",
 		"05-surface-gap-reasons.md",
-		"spec.md",
+		"issue.md",
 	]);
 	assert.equal(
-		readFileSync(path.join(dir, "spec.md"), "utf8"),
+		readFileSync(path.join(dir, "issue.md"), "utf8"),
 		`Plan: ${STEM}\nLabels: torus:spec\nStatus: open\n\n${specBody(PARSED, STEM)}`,
 	);
 	for (const ref of [4, 5]) {
@@ -1589,11 +1589,11 @@ test("local: publishSpec is idempotent: an existing spec with the same Plan line
 	const backend = localBackend(cwd, STEM);
 	const spec = { plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) };
 	assert.equal(await backend.publishSpec(spec), 0);
-	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	const file = path.join(cwd, "docs", "issues", STEM, "issue.md");
 	writeFileSync(file, `${readFileSync(file, "utf8")}hand-edited trailer\n`);
 	assert.equal(await backend.publishSpec(spec), 0);
 	assert.ok(readFileSync(file, "utf8").endsWith("hand-edited trailer\n"));
-	assert.deepEqual(readdirSync(path.dirname(file)), ["spec.md"]);
+	assert.deepEqual(readdirSync(path.dirname(file)), ["issue.md"]);
 });
 
 test("local: updateBody rewrites the spec body and returns true, with the header lines intact", async () => {
@@ -1603,7 +1603,7 @@ test("local: updateBody rewrites the spec body and returns true, with the header
 		await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) }),
 		0,
 	);
-	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	const file = path.join(cwd, "docs", "issues", STEM, "issue.md");
 	assert.equal(await backend.updateBody(0, "## Goal\n\nRewritten body.\n"), true);
 	assert.equal(
 		readFileSync(file, "utf8"),
@@ -1615,7 +1615,7 @@ test("local: updateBody with an unchanged body, even one differing only in line 
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
-	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	const file = path.join(cwd, "docs", "issues", STEM, "issue.md");
 	const published = readFileSync(file, "utf8");
 	assert.equal(await backend.updateBody(0, specBody(PARSED, STEM)), false);
 	assert.equal(readFileSync(file, "utf8"), published);
@@ -1625,11 +1625,11 @@ test("local: updateBody with an unchanged body, even one differing only in line 
 	assert.equal(readFileSync(file, "utf8"), rewritten);
 });
 
-test("local: a spec.md carrying another plan's Plan line is refused rather than overwritten", async () => {
+test("local: a issue.md carrying another plan's Plan line is refused rather than overwritten", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Plan: tracker-plan\n" });
-	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	const file = path.join(cwd, "docs", "issues", STEM, "issue.md");
 	writeFileSync(file, readFileSync(file, "utf8").replace(`Plan: ${STEM}`, "Plan: other-plan"));
 	await assert.rejects(
 		() => backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Plan: tracker-plan\n" }),
@@ -1637,7 +1637,7 @@ test("local: a spec.md carrying another plan's Plan line is refused rather than 
 			error instanceof TrackerError &&
 			error.exitCode === 1 &&
 			error.message.includes("other-plan") &&
-			error.message.includes("spec.md"),
+			error.message.includes("issue.md"),
 	);
 });
 
@@ -1657,7 +1657,7 @@ test("local: a later publishTicket continues the numbering from the highest numb
 		[5],
 	);
 	assert.equal(ref, 6);
-	assert.ok(readdirSync(path.join(cwd, ".torus", "issues", STEM)).includes("06-sixth-task.md"));
+	assert.ok(readdirSync(path.join(cwd, "docs", "issues", STEM)).includes("06-sixth-task.md"));
 	assert.equal(
 		await backend.publishTicket(
 			{ plan: STEM, task: "6", wave: 2, title: "Sixth task", body: "Plan: tracker-plan\n" },
@@ -1865,11 +1865,11 @@ test("local: ensureLabels and dispose do nothing", async () => {
 	assert.equal(existsSync(path.join(cwd, ".torus")), false);
 });
 
-test("local: a numbered file without a Task header, an unnumbered file, and spec.md are not tickets", async () => {
+test("local: a numbered file without a Task header, an unnumbered file, and issue.md are not tickets", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);
 	await publishFixture(backend);
-	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const dir = path.join(cwd, "docs", "issues", STEM);
 	writeFileSync(
 		path.join(dir, "06-notes.md"),
 		`Plan: ${STEM}\nStatus: open\n\nNotes, not a ticket.\n`,
@@ -1905,7 +1905,7 @@ test("local: slugs are lowercase alphanumerics, cut at 40 characters, `task` whe
 		"A task whose title runs well past forty characters and keeps going",
 	])
 		await publish(title);
-	assert.deepEqual(readdirSync(path.join(cwd, ".torus", "issues", STEM)), [
+	assert.deepEqual(readdirSync(path.join(cwd, "docs", "issues", STEM)), [
 		"01-parse-the-plan-once.md",
 		"02-parse-the-plan-once-2.md",
 		"03-parse-the-plan-once-3.md",
@@ -1928,7 +1928,7 @@ test("local: an empty, aliasing, separator-bearing, or NUL-bearing stem throws T
 	}
 });
 
-test("local: every write on a symlinked .torus, issues directory, or plan directory throws TrackerError with exit code 2 and writes nothing into the target", async () => {
+test("local: every write on a symlinked docs, issues directory, or plan directory throws TrackerError with exit code 2 and writes nothing into the target", async () => {
 	const spec = { plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) };
 	const one = { plan: STEM, task: "1", wave: 1, title: "One", body: `Plan: ${STEM}\n` };
 	const writes = (backend) => [
@@ -1940,9 +1940,9 @@ test("local: every write on a symlinked .torus, issues directory, or plan direct
 		["claim", () => backend.claim(1, "Ada")],
 	];
 	for (const component of [
-		".torus",
-		path.join(".torus", "issues"),
-		path.join(".torus", "issues", STEM),
+		"docs",
+		path.join("docs", "issues"),
+		path.join("docs", "issues", STEM),
 	]) {
 		const cwd = tmpDir("torus-tracker-symlink-");
 		const target = tmpDir("torus-tracker-symlink-target-");
@@ -1964,11 +1964,11 @@ test("local: every write on a symlinked .torus, issues directory, or plan direct
 			);
 		}
 		assert.deepEqual(readdirSync(target), [], `${label}something was written into the target`);
-		if (component !== ".torus") {
-			assert.deepEqual(readdirSync(path.join(cwd, ".torus")), ["issues"], label);
+		if (component !== "docs") {
+			assert.deepEqual(readdirSync(path.join(cwd, "docs")), ["issues"], label);
 		}
 		if (component.endsWith(STEM)) {
-			assert.deepEqual(readdirSync(path.join(cwd, ".torus", "issues")), [STEM], label);
+			assert.deepEqual(readdirSync(path.join(cwd, "docs", "issues")), [STEM], label);
 		}
 	}
 
@@ -1977,7 +1977,7 @@ test("local: every write on a symlinked .torus, issues directory, or plan direct
 	// the store.
 	{
 		const cwd = tmpDir("torus-tracker-symlink-");
-		const link = path.join(cwd, ".torus", "issues", STEM);
+		const link = path.join(cwd, "docs", "issues", STEM);
 		mkdirSync(path.dirname(link), { recursive: true });
 		symlinkSync(path.join(link, "missing-target"), link, "dir");
 		const backend = localBackend(cwd, STEM);
@@ -1993,18 +1993,18 @@ test("local: every write on a symlinked .torus, issues directory, or plan direct
 				`dangling ${operation}`,
 			);
 		}
-		assert.deepEqual(readdirSync(path.join(cwd, ".torus")), ["issues"]);
-		assert.deepEqual(readdirSync(path.join(cwd, ".torus", "issues")), [STEM]);
+		assert.deepEqual(readdirSync(path.join(cwd, "docs")), ["issues"]);
+		assert.deepEqual(readdirSync(path.join(cwd, "docs", "issues")), [STEM]);
 		assert.equal(existsSync(path.join(link, "missing-target")), false);
 	}
 });
 
-test("local: a spec.md replaced by a dangling symlink refuses publishSpec with exit code 2 and creates nothing at the target", async () => {
+test("local: a issue.md replaced by a dangling symlink refuses publishSpec with exit code 2 and creates nothing at the target", async () => {
 	const cwd = tmpDir("torus-tracker-symlink-");
 	const backend = localBackend(cwd, STEM);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
-	const dir = path.join(cwd, ".torus", "issues", STEM);
-	const spec = path.join(dir, "spec.md");
+	const dir = path.join(cwd, "docs", "issues", STEM);
+	const spec = path.join(dir, "issue.md");
 	rmSync(spec);
 	const target = path.join(dir, "missing-spec-target");
 	symlinkSync(target, spec);
@@ -2032,7 +2032,7 @@ test("local: a pre-planted ticket name that is a symlink is never followed by pu
 		{ plan: STEM, task: "1", wave: 1, title: "One", body: `Plan: ${STEM}\n` },
 		[],
 	);
-	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const dir = path.join(cwd, "docs", "issues", STEM);
 	// The same title again reuses its slug under a `-2` suffix, so the link
 	// is planted under the name the next publish would naturally take; the
 	// numbering and slug dedup it forces make publishTicket choose a fresh
@@ -2044,7 +2044,12 @@ test("local: a pre-planted ticket name that is a symlink is never followed by pu
 		[],
 	);
 	assert.equal(second, first + 2, "the planted name forced a fresh number instead of a follow");
-	assert.deepEqual(readdirSync(dir).sort(), ["01-one.md", "02-one-2.md", "03-one-3.md", "spec.md"]);
+	assert.deepEqual(readdirSync(dir).sort(), [
+		"01-one.md",
+		"02-one-2.md",
+		"03-one-3.md",
+		"issue.md",
+	]);
 	assert.equal(existsSync(target), false, "nothing was created at the symlink's target");
 });
 
@@ -2054,8 +2059,8 @@ test("local: a null-stem listing skips a symlinked plan directory, reading the s
 	const elsewhere = tmpDir("torus-tracker-symlink-target-");
 	await publishFixture(localBackend(elsewhere, "other-plan"), "other-plan");
 	symlinkSync(
-		path.join(elsewhere, ".torus", "issues", "other-plan"),
-		path.join(cwd, ".torus", "issues", "other-plan"),
+		path.join(elsewhere, "docs", "issues", "other-plan"),
+		path.join(cwd, "docs", "issues", "other-plan"),
 		"dir",
 	);
 	const every = await createLocalBackend({ cwd, stem: null, labels: DEFAULT_LABELS }).listTickets();
@@ -2079,12 +2084,12 @@ test("local: listTickets reports parent 0, the spec ref, on every ticket, and th
 	assert.equal(backend.reparent, undefined);
 });
 
-test("local: a plan-shaped stem is accepted and its publish lands under .torus/issues/<stem>/", async () => {
+test("local: a plan-shaped stem is accepted and its publish lands under docs/issues/<stem>/", async () => {
 	for (const stem of ["tracker-plan", "2026-12-03-tracker-foundation"]) {
 		const cwd = tmpDir("torus-tracker-stem-");
 		const backend = localBackend(cwd, stem);
 		await publishFixture(backend, stem);
-		const issues = path.join(cwd, ".torus", "issues");
+		const issues = path.join(cwd, "docs", "issues");
 		assert.deepEqual(readdirSync(issues), [stem]);
 		assert.deepEqual(readdirSync(path.join(issues, stem)).sort(), [
 			"01-write-the-shared-fixture.md",
@@ -2092,10 +2097,10 @@ test("local: a plan-shaped stem is accepted and its publish lands under .torus/i
 			"03-render-the-tracker.md",
 			"04-sync-checkbox-state.md",
 			"05-surface-gap-reasons.md",
-			"spec.md",
+			"issue.md",
 		]);
 		assert.ok(
-			readFileSync(path.join(issues, stem, "spec.md"), "utf8").startsWith(`Plan: ${stem}\n`),
+			readFileSync(path.join(issues, stem, "issue.md"), "utf8").startsWith(`Plan: ${stem}\n`),
 		);
 		assert.deepEqual(
 			(await backend.listTickets()).map((t) => t.plan),
@@ -2146,7 +2151,7 @@ test("local: ticket files rewritten with CRLF list as the same tickets", async (
 	assert.equal(after[0].gap, false);
 	const full = tmpDir("torus-tracker-crlf-");
 	await publishFixture(localBackend(full, STEM));
-	const dir = path.join(full, ".torus", "issues", STEM);
+	const dir = path.join(full, "docs", "issues", STEM);
 	for (const name of readdirSync(dir)) {
 		const file = path.join(dir, name);
 		writeFileSync(file, readFileSync(file, "utf8").replace(/\n/g, "\r\n"));
@@ -2195,12 +2200,12 @@ test("local: a ticket file with a leading BOM lists as published, and its next r
 	);
 });
 
-test("local: a CRLF spec.md with the same Plan line is reused by publishSpec and left as written", async () => {
+test("local: a CRLF issue.md with the same Plan line is reused by publishSpec and left as written", async () => {
 	const cwd = tmpDir("torus-tracker-crlf-");
 	const backend = localBackend(cwd, STEM);
 	const spec = { plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) };
 	await backend.publishSpec(spec);
-	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	const file = path.join(cwd, "docs", "issues", STEM, "issue.md");
 	writeFileSync(file, readFileSync(file, "utf8").replace(/\n/g, "\r\n"));
 	const crlf = readFileSync(file, "utf8");
 	assert.equal(await backend.publishSpec(spec), 0);
@@ -2256,7 +2261,7 @@ test("local: when several file names map to one ref, every write picks the lexic
 	const cwd = tmpDir("torus-tracker-dup-");
 	const backend = localBackend(cwd, STEM);
 	await publishFixture(backend);
-	const dir = path.join(cwd, ".torus", "issues", STEM);
+	const dir = path.join(cwd, "docs", "issues", STEM);
 	const canonical = path.join(dir, "01-write-the-shared-fixture.md");
 	const twin = path.join(dir, "1-x.md");
 	writeFileSync(twin, readFileSync(canonical, "utf8"));
@@ -2311,7 +2316,7 @@ test("local: a Blocked by line reads its refs item by item, so a note after a re
 		},
 		[],
 	);
-	const file = path.join(cwd, ".torus", "issues", "p", "01-one.md");
+	const file = path.join(cwd, "docs", "issues", "p", "01-one.md");
 	const writeBlockedBy = (line) => {
 		const text = readFileSync(file, "utf8");
 		writeFileSync(
