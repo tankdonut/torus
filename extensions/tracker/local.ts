@@ -329,6 +329,37 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			update("comment", ref, (doc) => appendComment(doc, text));
 		},
 
+		/**
+		 * Replaces the body block of ref 0's spec file, or of the ticket file
+		 * another ref resolves to, with `body`: the header block survives the
+		 * parse/render round-trip untouched, and a body identical after CRLF
+		 * and CR go to LF (trailing blank lines dropped) writes nothing, so a
+		 * rerun on an unchanged body returns false. The fact lines a ticket
+		 * body carried — the edge and gap records — stay behind the new body.
+		 */
+		async updateBody(ref, body) {
+			const dir = writableDir("updateBody");
+			const file =
+				ref === 0 ? path.join(dir, SPEC_FILE_NAME) : path.join(dir, ticketName(dir, ref));
+			let text: string;
+			try {
+				text = readFileSync(file, "utf8");
+			} catch (error) {
+				if (!hasCode(error, "ENOENT")) throw error;
+				throw new TrackerError(`no local spec under ${dir}`, 1);
+			}
+			const doc = parseDoc(text);
+			const next = trimTrailingBlanks(body.replace(/\r\n?/g, "\n").split("\n"));
+			if (doc.body.join("\n") === next.join("\n")) return false;
+			const blockers = blockersOf(doc.body);
+			const gap = doc.body.find((line) => line.startsWith(GAP));
+			doc.body = next;
+			if (blockers.length > 0) setBlockedBy(doc, blockers);
+			if (gap !== undefined) setGap(doc, gap.slice(GAP.length).trim());
+			writeFileSync(file, renderDoc(doc));
+			return true;
+		},
+
 		async listTickets() {
 			const tickets: Ticket[] = [];
 			for (const dir of planDirs()) readTickets(dir, tickets);

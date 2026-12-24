@@ -1596,6 +1596,35 @@ test("local: publishSpec is idempotent: an existing spec with the same Plan line
 	assert.deepEqual(readdirSync(path.dirname(file)), ["spec.md"]);
 });
 
+test("local: updateBody rewrites the spec body and returns true, with the header lines intact", async () => {
+	const cwd = tmpDir("torus-tracker-local-");
+	const backend = localBackend(cwd, STEM);
+	assert.equal(
+		await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) }),
+		0,
+	);
+	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	assert.equal(await backend.updateBody(0, "## Goal\n\nRewritten body.\n"), true);
+	assert.equal(
+		readFileSync(file, "utf8"),
+		`Plan: ${STEM}\nLabels: torus:spec\nStatus: open\n\n## Goal\n\nRewritten body.\n\n## Comments\n\n`,
+	);
+});
+
+test("local: updateBody with an unchanged body, even one differing only in line endings, writes nothing and returns false", async () => {
+	const cwd = tmpDir("torus-tracker-local-");
+	const backend = localBackend(cwd, STEM);
+	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
+	const file = path.join(cwd, ".torus", "issues", STEM, "spec.md");
+	const published = readFileSync(file, "utf8");
+	assert.equal(await backend.updateBody(0, specBody(PARSED, STEM)), false);
+	assert.equal(readFileSync(file, "utf8"), published);
+	assert.equal(await backend.updateBody(0, "## Goal\r\n\r\nRewritten body.\r\n"), true);
+	const rewritten = readFileSync(file, "utf8");
+	assert.equal(await backend.updateBody(0, "## Goal\n\nRewritten body.\n"), false);
+	assert.equal(readFileSync(file, "utf8"), rewritten);
+});
+
 test("local: a spec.md carrying another plan's Plan line is refused rather than overwritten", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);

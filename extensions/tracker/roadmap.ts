@@ -96,11 +96,20 @@ export interface Roadmap {
 	gist: string;
 	/** Every item row that parsed, in file order; a row the grammar rejects is a violation and stays out. */
 	items: RoadmapItem[];
+	/** Every decision-log row that parsed, in file order; a row the grammar rejects is a violation and stays out. */
+	decisions: RoadmapDecision[];
 	/**
 	 * The item refs of each lane's row, as written. A missing or duplicated
 	 * lane row is a violation; a missing row leaves an empty list.
 	 */
 	lanes: RoadmapLanes;
+}
+
+/** One `## Decision log` row, as the row wrote it: the id is `D<n>`, the text follows `: `. */
+export interface RoadmapDecision {
+	id: string;
+	date: string;
+	text: string;
 }
 
 export interface ParsedRoadmap {
@@ -145,7 +154,7 @@ const TYPE_ROW = /^ {2}Type: (.*)$/;
 const KIND_ROW = /^ {2}Kind: (.*)$/;
 // Indented with content; under an item, a line no key claims is free prose.
 const INDENTED_ROW = /^[ \t]+\S/;
-const DECISION_ROW = /^- D(\d+) \((\d{4}-\d{2}-\d{2})\): /;
+const DECISION_ROW = /^- D(\d+) \((\d{4}-\d{2}-\d{2})\): (.*)$/;
 const DECISION_ROW_PREFIX = /^- D\d+ /;
 const LANE_ROW = /^- (Now|Next|Later): (.*)$/;
 const ITEM_REF = /^R\d+$/;
@@ -199,7 +208,10 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 	};
 	if (text.trim() === "") {
 		report(1, "file is empty");
-		return { result: { title: "", gist: "", items: [], lanes: emptyLanes() }, violations };
+		return {
+			result: { title: "", gist: "", items: [], decisions: [], lanes: emptyLanes() },
+			violations,
+		};
 	}
 	const lines = text
 		.replace(/^\uFEFF/, "")
@@ -242,7 +254,11 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 	checkResearchBlocksGrilling(items, report);
 	// The log is read before the references to it are checked, so a malformed
 	// row is reported along with each reference that no longer resolves.
-	checkDecisionRefs(items, collectDecisionIds(logSections, report), report);
+	// The log is read before the references to it are checked, so a malformed
+	// row is reported along with each reference that no longer resolves, and
+	// the same one pass hands the parsed rows to the result.
+	const decisions = collectDecisions(logSections, report);
+	checkDecisionRefs(items, decisions.ids, report);
 	const lanes = checkLanes(laneSection, items, report);
 
 	violations.sort((a, b) => a.line - b.line);
@@ -251,6 +267,7 @@ export function parseRoadmap(text: string): ParsedRoadmap {
 			title: titleOf(firstLine),
 			gist: gistOf(header),
 			items: items.map(toRoadmapItem),
+			decisions: decisions.rows,
 			lanes,
 		},
 		violations,
@@ -570,22 +587,34 @@ function checkDecisionRefs(items: ScannedItem[], decisionIds: Set<string>, repor
 	}
 }
 
-function collectDecisionIds(logSections: Section[], report: Report): Set<string> {
+/**
+ * One pass over the `## Decision log` sections: the id set the reference
+ * check needs, plus every row that parsed, for the result's decision map. A
+ * row that matches the row shape keeps its place even when the lint flags
+ * its date; a row the shape rejects is reported and stays out of both.
+ */
+function collectDecisions(
+	logSections: Section[],
+	report: Report,
+): { ids: Set<string>; rows: RoadmapDecision[] } {
 	const ids = new Set<string>();
+	const rows: RoadmapDecision[] = [];
 	for (const section of logSections) {
 		for (const { text, line } of section.body) {
 			const row = DECISION_ROW.exec(text);
 			if (row) {
+				const id = `D${group(row, 1)}`;
 				if (!isIsoDate(group(row, 2))) {
-					report(line, `decision D${group(row, 1)} date must be a yyyy-mm-dd date`);
+					report(line, `decision ${id} date must be a yyyy-mm-dd date`);
 				}
-				ids.add(`D${group(row, 1)}`);
+				ids.add(id);
+				rows.push({ id, date: group(row, 2), text: group(row, 3) });
 			} else if (DECISION_ROW_PREFIX.test(text)) {
 				report(line, 'decision row must be "- D<n> (<yyyy-mm-dd>): <text>"');
 			}
 		}
 	}
-	return ids;
+	return { ids, rows };
 }
 
 // Depends and Decision values are comma- or space-separated references.

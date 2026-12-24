@@ -97,7 +97,8 @@ const DECISION_SPEC_LIST = SPEC_LIST.map((arg, index, argv) =>
  * `blockedBy` as `gh issue list --json` prints it (gh 2.104.0): a connection,
  * its nodes the blocking issues and its total their count. gh unwraps the
  * `labels` and `assignees` connections to their nodes, but prints this one
- * whole, as it prints `subIssues`.
+ * whole, as it prints `subIssues`. `issueBody` answers an `issue view` that
+ * asks for the body alone.
  */
 const connection = (...numbers) => ({
 	nodes: numbers.map((number) => ({ number })),
@@ -159,6 +160,9 @@ function recorder(script) {
 			return { status: 0, stdout: JSON.stringify(script.issueList ?? []), stderr: "" };
 		}
 		if (args[0] === "issue" && args[1] === "view") {
+			if (args[args.indexOf("--json") + 1] === "body") {
+				return { status: 0, stdout: JSON.stringify({ body: script.issueBody ?? "" }), stderr: "" };
+			}
 			const labels = (script.issueView ?? []).map((name) => ({ name }));
 			return { status: 0, stdout: JSON.stringify({ labels }), stderr: "" };
 		}
@@ -1004,6 +1008,14 @@ test("github: a spec with a label of its own is created wearing it, the resolved
 	assert.equal(shape(rec.calls[2].args)[5], "call");
 	assert.equal(create.body, decisionSpecBody(ROADMAP, ROADMAP_STEM));
 	assert.match(create.body, /^Plan: roadmap-sample\nRoadmap: roadmap-sample\n\nDestination: /);
+	assert.match(
+		create.body,
+		/## Now\n- R1\. Pick the crash-report transport — planned\n- R4\. Generate the release feed from the manifest — in-flight\n\n## Next\n/,
+	);
+	assert.match(
+		create.body,
+		/## Decisions so far\n- D1 \(2026-11-04\): Adopted this roadmap: Harbor ships as a self-contained, signed binary first/,
+	);
 	assert.ok(
 		create.body.endsWith(
 			"Lanes, item statuses, and the decision log live in roadmap-sample.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.\n",
@@ -1581,6 +1593,24 @@ test("github: claim records issue edit <ref> --repo <repo> --add-assignee <who>"
 	await tracker.claim(9, "@me");
 	assert.deepEqual(shapes(rec).slice(2), [
 		["issue", "edit", "9", "--repo", REPO, "--add-assignee", "@me"],
+	]);
+});
+
+test("github: updateBody reads the body once and edits through a body file only when it differs", async () => {
+	const { tracker, rec } = backend({ issueBody: "old body\n" });
+	assert.equal(await tracker.updateBody(9, "new body\n"), true);
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "view", "9", "--repo", REPO, "--json", "body"],
+		["issue", "edit", "9", "--repo", REPO, "--body-file", "<body-file>"],
+	]);
+	assert.equal(rec.calls[3].body, "new body\n");
+});
+
+test("github: updateBody on a body that differs only in line endings writes nothing and returns false", async () => {
+	const { tracker, rec } = backend({ issueBody: "same body\n" });
+	assert.equal(await tracker.updateBody(9, "same body\r\n"), false);
+	assert.deepEqual(shapes(rec).slice(2), [
+		["issue", "view", "9", "--repo", REPO, "--json", "body"],
 	]);
 });
 

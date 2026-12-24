@@ -796,7 +796,9 @@ async function publishDecisions(
  * The projection itself. The tracker's tickets are read first and the stem
  * is refused when a held ticket delivers another roadmap's item
  * (`refuseForeignTickets`), before anything is written. Then the spec is
- * ensured; a ticket is created for every planned or in-flight item the
+ * ensured, and its map body refreshed when the roadmap moved since the
+ * last render (`map <stem> -> #<ref>` printed only then); a ticket is
+ * created for every planned or in-flight item the
  * tracker lacks, wearing the decision labels in place of the kind's ticket
  * label; each item's `Depends` refs become blocked-by edges onto the tickets
  * of the items named, restated where the tracker lacks them (`rewire` for a
@@ -827,6 +829,11 @@ async function publishRoadmap(
 		body: decisionSpecBody(roadmap, stem),
 	});
 	if (spec.created) io.stdout(`publish-spec ${stem} -> #${spec.ref}\n`);
+	// A reused spec still carries the map a previous run rendered: refresh it
+	// when the roadmap moved, and say so only when something was rewritten.
+	if (await backend.updateBody(spec.ref, decisionSpecBody(roadmap, stem))) {
+		io.stdout(`map ${stem} -> #${spec.ref}\n`);
+	}
 	const projected: Array<{ item: RoadmapItem; ref: Ref; held: Ticket | undefined }> = [];
 	for (const item of roadmap.items.filter(isOpen)) {
 		const known = held.get(key(stem, item.id));

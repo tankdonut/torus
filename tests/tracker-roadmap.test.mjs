@@ -143,8 +143,39 @@ test("the fixture parses clean into its title, gist, items, and lanes", () => {
 			},
 			{ id: "R8", title: "Plugin registry", status: "dropped", depends: [], prose: "" },
 		],
+		decisions: [
+			{
+				id: "D1",
+				date: "2026-11-04",
+				text: "Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
+			},
+			{
+				id: "D2",
+				date: "2026-11-15",
+				text: "Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin",
+			},
+		],
 		lanes: { Now: ["R1", "R4"], Next: ["R2", "R3"], Later: [] },
 	});
+});
+
+test("the decision log parses into the result's decisions in file order, id, date, and text, and a malformed row stays out", () => {
+	const { result } = parseRoadmap(SAMPLE);
+	assert.deepEqual(
+		result.decisions,
+		[
+			"- D1 (2026-11-04): Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
+			"- D2 (2026-11-15): Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin",
+		].map((row) => {
+			const match = /^- (D\d+) \((\d{4}-\d{2}-\d{2})\): (.*)$/.exec(row);
+			return { id: match[1], date: match[2], text: match[3] };
+		}),
+	);
+	const { result: broken } = parseRoadmap(variant(["- D2 (2026-11-15): Dropped", "- D2 Dropped"]));
+	assert.deepEqual(
+		broken.decisions.map((row) => row.id),
+		["D1"],
+	);
 });
 
 test("the shipped example parses clean with its Depends chain, its lanes, and its decision item", () => {
@@ -583,7 +614,13 @@ test("every rule a file breaks accumulates in line order, and nothing throws", (
 
 test("empty input is one violation at line 1 beside an empty result", () => {
 	assert.deepEqual(parseRoadmap(" \n\t\n"), {
-		result: { title: "", gist: "", items: [], lanes: { Now: [], Next: [], Later: [] } },
+		result: {
+			title: "",
+			gist: "",
+			items: [],
+			decisions: [],
+			lanes: { Now: [], Next: [], Later: [] },
+		},
 		violations: [{ line: 1, message: "file is empty" }],
 	});
 });

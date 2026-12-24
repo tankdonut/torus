@@ -16,7 +16,7 @@
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
  * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`blockedBy.nodes[].number`, a connection gh prints whole; `parent.number`, a plain field), once per label that marks a ticket: the kind's ticket label, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
  * | Ticket re-parented | `gh issue edit <n> --parent <spec#>` | the same 100 sub-issues per parent |
- * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; no issue body is ever edited |
+ * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; `updateBody` is the one deliberate issue-body edit |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
  * | Claim | `gh issue edit <n> --add-assignee <who>` | `@me` self-assigns |
  * | Triage state/category | `gh issue view <n> --json labels`, then one `gh issue edit <n> --remove-label a,b --add-label c,d` | the add half carries only names the issue lacks, the remove half only the other names of the groups being set that the issue has, so a group the change leaves alone keeps its labels; either half may be dropped when empty, and both empty writes nothing |
@@ -485,6 +485,22 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			await write(["issue", "comment", String(ref), "--repo", repo, "--body-file", bodyFile(text)]);
 		},
 
+		/**
+		 * One read (`issue view --json body`) and at most one edit: a body that
+		 * differs only in line endings is the same body, and an equal one writes
+		 * nothing, so a rerun on an unchanged body costs the read alone. The new
+		 * body travels verbatim through a body file, as a create's does.
+		 */
+		async updateBody(ref, body) {
+			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "body"];
+			const current = readObject(run(view), view)["body"];
+			if (typeof current === "string" && normalizeNewlines(current) === normalizeNewlines(body)) {
+				return false;
+			}
+			await write(["issue", "edit", String(ref), "--repo", repo, "--body-file", bodyFile(body)]);
+			return true;
+		},
+
 		async listTickets() {
 			// One list per label that marks a ticket, the kind's first: gh ANDs the
 			// labels one `issue list` carries, so the two kinds cannot share a
@@ -922,6 +938,11 @@ function parentRef(value: unknown): Ref | null {
 function blockerNumbers(value: unknown): number[] {
 	if (isRecord(value) && Array.isArray(value.nodes)) return numbers(value.nodes);
 	return numbers(value);
+}
+
+/** The text with CRLF and CR line endings as LF: the comparison form of every body this backend reads or writes. */
+function normalizeNewlines(text: string): string {
+	return text.replace(/\r\n?/g, "\n");
 }
 
 /** The trimmed value after `Key:` on the first line of `body` that starts with it, or undefined when there is none. */

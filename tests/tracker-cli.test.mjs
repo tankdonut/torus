@@ -454,7 +454,7 @@ const decisionHeader = (task, labels) =>
 		"Assignee:",
 	].join("\n");
 
-/** The roadmap's spec body, as `publish-decisions` renders it from the fixture: the Plan line, the gist, the pointer sentence. */
+/** The roadmap's spec body, as `publish-decisions` renders it from the fixture: the stem-key lines, the gist, the lane and decision map, the pointer sentence. */
 const ROADMAP_SPEC_BODY = [
 	`Plan: ${ROADMAP_STEM}`,
 	`Roadmap: ${ROADMAP_STEM}`,
@@ -465,9 +465,37 @@ const ROADMAP_SPEC_BODY = [
 	"",
 	"Non-goals: a plugin registry and a storefront listing; the decision log records why each was dropped.",
 	"",
+	"## Now",
+	"- R1. Pick the crash-report transport — planned",
+	"- R4. Generate the release feed from the manifest — in-flight",
+	"",
+	"## Next",
+	"- R2. Grill the maintainers on update-prompt behavior — planned",
+	"- R3. Ship the auto-update channel behind a flag — planned",
+	"",
+	"## Later",
+	"- none",
+	"",
+	"## Decisions so far",
+	"- D1 (2026-11-04): Adopted this roadmap: Harbor ships as a self-contained, signed binary first; channels follow; each channel lands as its own plan run",
+	"- D2 (2026-11-15): Dropped the plugin registry: no third-party plugins exist yet and the feed can list them if some appear; revisit on the first real plugin",
+	"",
 	`Lanes, item statuses, and the decision log live in ${ROADMAP_STEM}.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.`,
 	"",
 ].join("\n");
+
+/** The map of a roadmap whose Next lane lists R3 before R2: the lanes moved, so the map moves with them. */
+const NEXT_SWAPPED = roadmapVariant(["- Next: R2, R3", "- Next: R3, R2"]);
+/** The spec body of `NEXT_SWAPPED`: the two Next rows in their new order, everything else as the fixture renders it. */
+const NEXT_SWAPPED_SPEC_BODY = ROADMAP_SPEC_BODY.replace(
+	"- R2. Grill the maintainers on update-prompt behavior — planned\n- R3. Ship the auto-update channel behind a flag — planned",
+	"- R3. Ship the auto-update channel behind a flag — planned\n- R2. Grill the maintainers on update-prompt behavior — planned",
+);
+/** The spec body of `R2_DONE`: R2 has left the lanes, so the Next row is gone; the decision rows do not move. */
+const R2_DONE_SPEC_BODY = ROADMAP_SPEC_BODY.replace(
+	"- R2. Grill the maintainers on update-prompt behavior — planned\n",
+	"",
+);
 
 /** The spec as the local store writes it: its header block, then the body. */
 const ROADMAP_SPEC_FILE = [
@@ -477,6 +505,15 @@ const ROADMAP_SPEC_FILE = [
 	"",
 	ROADMAP_SPEC_BODY,
 ].join("\n");
+
+/**
+ * The spec file of a roadmap variant after the map refreshed: the local store
+ * rewrites through its parse/render round-trip, which renders the header block
+ * it was published with, the variant's body, and the empty Comments log every
+ * rendered file carries behind it.
+ */
+const roadmapSpecFile = (body) =>
+	`${[`Plan: ${ROADMAP_STEM}`, "Labels: torus:decision", "Status: open"].join("\n")}\n\n${body}\n## Comments\n\n`;
 
 /** What the local store prints for a first publish of the fixture: the spec, a ticket per open item in file order, then each Depends edge. */
 const FIRST_PUBLISH = [
@@ -1191,27 +1228,60 @@ test("local: publish-decisions publishes the spec under the decision label and o
 	);
 });
 
-test("local: a rerun closes the ticket of an item that left the open statuses, and the next run prints nothing", () => {
+test("local: a rerun closes the ticket of an item that left the open statuses, refreshes the spec's map, and the next run prints nothing", () => {
 	const fresh = gitRepo();
 	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
 	assert.equal(run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh }).status, 0);
 	const specBefore = readFileSync(path.join(dir, "spec.md"), "utf8");
 	const second = run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)], { cwd: fresh });
 	assert.equal(second.status, 0, second.stderr);
-	assert.deepEqual(lines(second.stdout), ["close R2 -> #2"]);
+	assert.deepEqual(lines(second.stdout), [`map ${ROADMAP_STEM} -> #0`, "close R2 -> #2"]);
 	const r2 = readFileSync(ticketFile(dir, 2), "utf8");
 	assert.match(r2, /^Status: closed$/m);
 	assert.ok(
 		r2.endsWith(`\n\n## Comments\n\n- ${today()} Done: decision R2 closed (done) ${today()}\n`),
 		r2,
 	);
-	assert.equal(readFileSync(path.join(dir, "spec.md"), "utf8"), specBefore, "the spec is reused");
+	assert.equal(
+		readFileSync(path.join(dir, "spec.md"), "utf8"),
+		roadmapSpecFile(R2_DONE_SPEC_BODY),
+		"the spec is reused and its map refreshed: R2 left the Next lane",
+	);
+	assert.ok(
+		specBefore !== roadmapSpecFile(R2_DONE_SPEC_BODY),
+		"the refresh was a real rewrite of a stale map",
+	);
 	assert.match(readFileSync(ticketFile(dir, 3), "utf8"), /^Status: open$/m, "R3 is untouched");
 
 	const before = snapshot(dir);
 	const third = run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)], { cwd: fresh });
 	assert.equal(third.status, 0, third.stderr);
-	assert.equal(third.stdout, "", "the closed ticket stays closed and nothing else changes");
+	assert.equal(third.stdout, "", "the closed ticket stays closed and the map is current");
+	assert.deepEqual(snapshot(dir), before);
+});
+
+test("local: a rerun after the lanes moved refreshes the spec's map with exactly one map line", () => {
+	const fresh = gitRepo();
+	assert.equal(run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh }).status, 0);
+	const out = run(["publish-decisions", "--roadmap", roadmapFile(NEXT_SWAPPED)], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), [`map ${ROADMAP_STEM} -> #0`], "one map line, nothing else");
+	assert.equal(
+		readFileSync(path.join(fresh, ".torus", "issues", ROADMAP_STEM, "spec.md"), "utf8"),
+		roadmapSpecFile(NEXT_SWAPPED_SPEC_BODY),
+	);
+});
+
+test("local: an unchanged rerun prints no spec or map line and rewrites nothing", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", ROADMAP_STEM);
+	const first = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
+	assert.equal(first.status, 0, first.stderr);
+	const before = snapshot(dir);
+	const again = run(["publish-decisions", "--roadmap", ROADMAP], { cwd: fresh });
+	assert.equal(again.status, 0, again.stderr);
+	assert.equal(again.stdout, "", "the map is already current: no publish-spec line, no map line");
+	assert.equal(again.stderr, "");
 	assert.deepEqual(snapshot(dir), before);
 });
 
@@ -1848,6 +1918,10 @@ if (noun === "issue" && verb === "view" && words.length === 3) {
 		);
 		done();
 	}
+	if (json === "body") {
+		process.stdout.write(JSON.stringify({ body: issue(target).body }) + "\n");
+		done();
+	}
 	if (json === "author,comments") {
 		const found = issue(target);
 		process.stdout.write(
@@ -1871,10 +1945,13 @@ if (noun === "issue" && verb === "edit" && words.length === 3) {
 	const assignee = options["--add-assignee"];
 	const blocker = options["--add-blocked-by"];
 	const parent = options["--parent"];
+	const body = options["--body-file"];
 	if (
 		label === undefined && removeLabel === undefined &&
-		assignee === undefined && blocker === undefined && parent === undefined
+		assignee === undefined && blocker === undefined && parent === undefined &&
+		body === undefined
 	) unknown();
+	if (body !== undefined) found.body = fs.readFileSync(body, "utf8");
 	if (label !== undefined) {
 		for (const name of label.split(",")) {
 			if (!found.labels.includes(name)) found.labels.push(name);
@@ -2761,17 +2838,24 @@ test("github: publish-decisions creates the decision spec and the labelled ticke
 			.calls()
 			.slice(before)
 			.map((argv) => argv.slice(0, 2)),
-		[["--version"], ["auth", "status"], ["issue", "list"], ["issue", "list"], ["issue", "list"]],
-		"three reads and no write",
+		[
+			["--version"],
+			["auth", "status"],
+			["issue", "list"],
+			["issue", "list"],
+			["issue", "list"],
+			["issue", "view"],
+		],
+		"four reads and no write: the map read back and left alone",
 	);
 });
 
-test("github: a rerun after an item left the open statuses closes its ticket with a dated comment, and the next run prints nothing", () => {
+test("github: a rerun after an item left the open statuses refreshes the spec's map and closes its ticket with a dated comment, and the next run prints nothing", () => {
 	const sb = githubSandbox();
 	assert.equal(sb.run(["publish-decisions", "--roadmap", ROADMAP]).status, 0);
 	const second = sb.run(["publish-decisions", "--roadmap", roadmapFile(R2_DONE)]);
 	assert.equal(second.status, 0, second.stderr);
-	assert.deepEqual(lines(second.stdout), ["close R2 -> #9"]);
+	assert.deepEqual(lines(second.stdout), [`map ${ROADMAP_STEM} -> #7`, "close R2 -> #9"]);
 	assert.deepEqual(ghCallsOf(sb.calls(), "close"), [
 		[
 			"issue",

@@ -179,6 +179,13 @@ export interface TrackerBackend {
 	applyState(ref: Ref, change: TriageChange, onConflict?: "refuse" | "replace"): Promise<void>;
 	/** Post `text` verbatim as a comment on the issue. */
 	comment(ref: Ref, text: string): Promise<void>;
+	/**
+	 * Replaces the body of `ref` with `text` verbatim and returns whether the
+	 * body changed: implementations compare first, normalizing \r\n? to \n on
+	 * both sides, and skip an identical body, so a rerun on an unchanged body
+	 * writes nothing and returns false.
+	 */
+	updateBody(ref: Ref, body: string): Promise<boolean>;
 	listTickets(): Promise<Ticket[]>;
 	/**
 	 * The raw issues and PRs triage reads, each bucket's raw material: the
@@ -397,17 +404,36 @@ export function ticketLint(plan: ParsedPlan): PlanLintViolation[] {
 
 /**
  * A roadmap's spec body: `Plan: <stem>`, the line a rerun finds the spec by
- * and every ticket of the projection names, then `Roadmap: <stem>`, the
- * roadmap's gist as the parser read it, and one sentence saying where the
- * lanes, the item statuses, and the decision log live. The body holds no
- * lane and no status on purpose: the tickets mirror the statuses as open or
- * closed, so a snapshot here would go stale at the next rerun. An empty gist
+ * and every ticket of the projection names, then `Roadmap: <stem>`, then the
+ * roadmap's gist as the parser read it, one `## Now` / `## Next` / `## Later`
+ * section per lane listing `- R<n>. <title> — <status>` in lane order (a
+ * lane with nothing lists `- none`), one `## Decisions so far` section
+ * listing `- D<n> (<date>): <text>` in file order (`- none` when the log is
+ * empty), and one sentence naming the file the body is a snapshot of. The
+ * body is a map, not the truth: the tickets mirror the statuses as open or
+ * closed, so a rerun rewrites the body when the roadmap moves. An empty gist
  * renders nothing; blocks are separated by one blank line and the body ends
  * with a single newline.
  */
 export function decisionSpecBody(roadmap: Roadmap, stem: string): string {
 	const blocks = [`Plan: ${stem}\nRoadmap: ${stem}`];
 	if (roadmap.gist !== "") blocks.push(roadmap.gist);
+	const byId = new Map(roadmap.items.map((item) => [item.id, item] as const));
+	for (const lane of ["Now", "Next", "Later"] as const) {
+		const rows = roadmap.lanes[lane].flatMap((id) => {
+			const item = byId.get(id);
+			return item === undefined ? [] : [`- ${item.id}. ${item.title} — ${item.status}`];
+		});
+		blocks.push([`## ${lane}`, ...(rows.length > 0 ? rows : ["- none"])].join("\n"));
+	}
+	blocks.push(
+		[
+			"## Decisions so far",
+			...(roadmap.decisions.length > 0
+				? roadmap.decisions.map((row) => `- ${row.id} (${row.date}): ${row.text}`)
+				: ["- none"]),
+		].join("\n"),
+	);
 	blocks.push(
 		`Lanes, item statuses, and the decision log live in ${stem}.md; an item's ticket is open or closed as its status says, so the lanes are not repeated here.`,
 	);
