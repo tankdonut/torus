@@ -109,6 +109,7 @@ const OPTIONS = {
 	as: { type: "string" },
 	state: { type: "string" },
 	category: { type: "string" },
+	force: { type: "boolean" },
 	issue: { type: "string" },
 	age: { type: "string" },
 	cwd: { type: "string" },
@@ -125,6 +126,7 @@ interface Values {
 	as?: string;
 	state?: string;
 	category?: string;
+	force?: boolean;
 	issue?: string;
 	age?: string;
 	cwd?: string;
@@ -145,7 +147,7 @@ const USAGE = {
 		"tracker block (--plan <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
 	claim: "tracker claim (--plan <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
 	state:
-		"tracker state (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--cwd <dir>]",
+		"tracker state (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--force] [--cwd <dir>]",
 	brief:
 		"tracker brief (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --evidence-file <path> [--cwd <dir>]",
 	sync: "tracker sync --plan <file> [--cwd <dir>]",
@@ -171,7 +173,14 @@ type Invocation =
 	| { command: "close"; repo: string; stem: string; task: string; evidenceFile: string | undefined }
 	| { command: "block"; repo: string; stem: string; task: string; reason: string | undefined }
 	| { command: "claim"; repo: string; stem: string; task: string; as: string | undefined }
-	| { command: "state"; repo: string; target: Target; state: string; category?: string }
+	| {
+			command: "state";
+			repo: string;
+			target: Target;
+			state: string;
+			category?: string;
+			force: boolean;
+	  }
 	| { command: "brief"; repo: string; target: Target; evidenceFile: string };
 
 /** What a `state` or `brief` invocation addresses: a raw issue or PR number, or one published ticket. */
@@ -398,7 +407,14 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 			if (target === undefined) return undefined;
 			if (name === "state") {
 				if (values.state === undefined) return hint("--state <name>");
-				return { command: name, repo, target, state: values.state, category: values.category };
+				return {
+					command: name,
+					repo,
+					target,
+					state: values.state,
+					category: values.category,
+					force: values.force === true,
+				};
 			}
 			if (values["evidence-file"] === undefined) return hint("--evidence-file <path>");
 			return { command: name, repo, target, evidenceFile: values["evidence-file"] };
@@ -1236,7 +1252,9 @@ async function claim({ config, io, open }: Context, inv: Of<"claim">): Promise<n
  * `--category` roles go on through the backend's `applyState`, and every
  * other label of the same group comes off. Both values are validated
  * against the resolved vocabulary, and a raw issue is refused on the local
- * store, before the backend opens, so nothing is read or written. Each
+ * store, before the backend opens, so nothing is read or written. Without
+ * `--force`, an issue that already carries another resolved label of a
+ * requested group is refused (exit 2) naming the label in the way; each
  * applied label prints one `state <target> -> <label>` line, the label the
  * tracker actually carries.
  */
@@ -1260,7 +1278,7 @@ async function state({ config, io, open }: Context, inv: Of<"state">): Promise<n
 	const ref = await refOf(backend, inv.target);
 	const change: TriageChange = { state: inv.state };
 	if (inv.category !== undefined) change.category = inv.category;
-	await backend.applyState(ref, change);
+	await backend.applyState(ref, change, inv.force === true ? "replace" : "refuse");
 	const target = targetName(inv.target);
 	io.stdout(`state ${target} -> ${states[inv.state]}\n`);
 	if (inv.category !== undefined) io.stdout(`state ${target} -> ${categories[inv.category]}\n`);

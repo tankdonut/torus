@@ -275,6 +275,47 @@ test("github: applyState refuses a role outside the two groups before any gh cal
 	assert.deepEqual(rec.calls, []);
 });
 
+test("github: applyState under refuse throws naming the carried state label, and the edit never reaches gh", async () => {
+	const { tracker, rec } = githubBackend({ issueView: ["needs-info", "torus:ticket"] });
+	await assert.rejects(tracker.applyState(9, { state: "ready-for-agent" }, "refuse"), (error) => {
+		assert.equal(error.name, "TrackerError");
+		assert.equal(error.exitCode, 2);
+		assert.equal(error.message, "issue #9 already carries needs-info — pass --force to replace it");
+		return true;
+	});
+	assert.deepEqual(
+		rec.calls.slice(2).map((call) => shape(call.args)),
+		[VIEW(9)],
+		"the label read happens, the edit does not",
+	);
+});
+
+test("github: applyState under refuse throws naming the carried category label when the category conflicts", async () => {
+	const { tracker } = githubBackend({ issueView: ["bug"] });
+	await assert.rejects(
+		tracker.applyState(9, { category: "enhancement" }, "refuse"),
+		/already carries bug — pass --force to replace it/,
+	);
+});
+
+test("github: applyState under refuse applies the same state label and a state where none is carried, foreign labels untouched", async () => {
+	// The requested state is already on: the read happens, the edit does not.
+	const same = githubBackend({ issueView: ["wontfix", "torus:ticket", "documentation"] });
+	await same.tracker.applyState(9, { state: "wontfix" }, "refuse");
+	assert.deepEqual(
+		same.rec.calls.slice(2).map((call) => shape(call.args)),
+		[VIEW(9)],
+	);
+
+	// No carried state label: the change applies, the foreign labels stay out of it.
+	const fresh = githubBackend({ issueView: ["torus:ticket"] });
+	await fresh.tracker.applyState(9, { state: "wontfix" }, "refuse");
+	assert.deepEqual(
+		fresh.rec.calls.slice(2).map((call) => shape(call.args)),
+		[VIEW(9), ["issue", "edit", "9", "--repo", REPO, "--add-label", "wontfix"]],
+	);
+});
+
 // ---- github: comment ----
 
 test("github: comment posts one issue comment whose body file carries the text verbatim", async () => {
@@ -400,6 +441,44 @@ test("local: applyState refuses a role outside the two groups and writes nothing
 	const before = readFileSync(ticketFile(cwd, ref), "utf8");
 	await assert.rejects(backend.applyState(ref, { state: "enhancement" }), /is not a state role/);
 	assert.equal(readFileSync(ticketFile(cwd, ref), "utf8"), before);
+});
+
+test("local: applyState under refuse throws naming the carried State and writes nothing", async () => {
+	const cwd = tmpDir("torus-tracker-local-");
+	const backend = localBackend(cwd);
+	const ref = await publishOne(backend);
+	await backend.applyState(ref, { state: "needs-info" });
+	const before = readFileSync(ticketFile(cwd, ref), "utf8");
+	await assert.rejects(backend.applyState(ref, { state: "ready-for-agent" }, "refuse"), (error) => {
+		assert.equal(error.name, "TrackerError");
+		assert.equal(error.exitCode, 2);
+		assert.equal(
+			error.message,
+			`issue #${ref} already carries needs-info — pass --force to replace it`,
+		);
+		return true;
+	});
+	assert.equal(readFileSync(ticketFile(cwd, ref), "utf8"), before, "the file is untouched");
+});
+
+test("local: applyState under refuse applies where no line or the same value is held, and a conflicting Category refuses with the State left alone", async () => {
+	const cwd = tmpDir("torus-tracker-local-");
+	const backend = localBackend(cwd);
+	const ref = await publishOne(backend);
+	// No State line yet: the change applies without a conflict.
+	await backend.applyState(ref, { state: "needs-info" }, "refuse");
+	assert.ok(readFileSync(ticketFile(cwd, ref), "utf8").includes("\nState: needs-info\n"));
+	// The same value is held: no conflict either.
+	await backend.applyState(ref, { state: "needs-info" }, "refuse");
+	// A conflicting Category refuses on its own header; the State line stays.
+	await backend.applyState(ref, { category: "bug" });
+	await assert.rejects(
+		backend.applyState(ref, { category: "enhancement" }, "refuse"),
+		/already carries bug — pass --force to replace it/,
+	);
+	const file = readFileSync(ticketFile(cwd, ref), "utf8");
+	assert.ok(file.includes("\nState: needs-info\n"), file);
+	assert.ok(file.includes("\nCategory: bug\n"), file);
 });
 
 // ---- local: comment ----

@@ -452,15 +452,26 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		 * carries minus the requested one; the add half is the requested names
 		 * it does not yet carry. A group the change leaves alone removes nothing,
 		 * so its labels stay, and labels outside the two groups always stay. An
-		 * empty change reads and writes nothing.
+		 * empty change reads and writes nothing. Under `refuse`, a different
+		 * resolved name of a requested group throws instead of editing.
 		 */
-		async applyState(ref, change) {
+		async applyState(ref, change, onConflict = "replace") {
 			if (change.state === undefined && change.category === undefined) return;
 			const state = change.state === undefined ? null : triageName(labels, "state", change.state);
 			const category =
 				change.category === undefined ? null : triageName(labels, "category", change.category);
 			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "labels"];
 			const current = new Set(labelNames(run(view), view));
+			if (onConflict === "refuse") {
+				for (const name of current) {
+					if (superseded(labels, name, state, category)) {
+						throw new TrackerError(
+							`issue #${ref} already carries ${name} — pass --force to replace it`,
+							2,
+						);
+					}
+				}
+			}
 			const remove = [...current].filter((name) => superseded(labels, name, state, category));
 			const add = [state, category].filter((name) => name !== null && !current.has(name));
 			if (remove.length === 0 && add.length === 0) return;

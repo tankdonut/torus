@@ -171,9 +171,12 @@ export interface TrackerBackend {
 	 * on, every other label of the same resolved group comes off, and labels
 	 * outside the two groups stay. Each field of `change` names a role of its
 	 * group, and the backend applies the name its resolved vocabulary gives
-	 * that role.
+	 * that role. `onConflict` decides what happens to a different resolved
+	 * name of a requested group the ticket already carries: `replace` (the
+	 * default) swaps it for the requested one, `refuse` throws a TrackerError
+	 * (exit 2) naming the label in the way and writes nothing.
 	 */
-	applyState(ref: Ref, change: TriageChange): Promise<void>;
+	applyState(ref: Ref, change: TriageChange, onConflict?: "refuse" | "replace"): Promise<void>;
 	/** Post `text` verbatim as a comment on the issue. */
 	comment(ref: Ref, text: string): Promise<void>;
 	listTickets(): Promise<Ticket[]>;

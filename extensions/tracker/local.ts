@@ -304,17 +304,24 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		 * name of the requested role: a file without the line gains it after
 		 * the existing keys, a file with one has its value replaced in place
 		 * (the header holds exactly one of each). An empty change reads and
-		 * writes nothing.
+		 * writes nothing. Under `refuse`, a header holding another resolved
+		 * name of a requested group throws instead of writing.
 		 */
-		async applyState(ref, change) {
+		async applyState(ref, change, onConflict = "replace") {
 			if (change.state === undefined && change.category === undefined) return;
+			const state =
+				change.state === undefined ? undefined : triageName(input.labels, "state", change.state);
+			const category =
+				change.category === undefined
+					? undefined
+					: triageName(input.labels, "category", change.category);
 			update("applyState", ref, (doc) => {
-				if (change.state !== undefined) {
-					setHeader(doc, "State", triageName(input.labels, "state", change.state));
+				if (onConflict === "refuse") {
+					refuseConflict(ref, doc.header, "State", state);
+					refuseConflict(ref, doc.header, "Category", category);
 				}
-				if (change.category !== undefined) {
-					setHeader(doc, "Category", triageName(input.labels, "category", change.category));
-				}
+				if (state !== undefined) setHeader(doc, "State", state);
+				if (category !== undefined) setHeader(doc, "Category", category);
 			});
 		},
 
@@ -431,6 +438,26 @@ function setHeader(doc: TicketDoc, key: string, value: string): void {
 	const index = doc.header.findIndex((candidate) => candidate.startsWith(`${key}:`));
 	if (index === -1) doc.header.push(headerLine(key, value));
 	else doc.header[index] = headerLine(key, value);
+}
+
+/**
+ * Refuses a requested triage name whose header already holds another
+ * resolved name of the same group, before anything is written: an absent or
+ * empty header, or one that already holds the requested name, is no conflict.
+ */
+function refuseConflict(
+	ref: Ref,
+	header: string[],
+	key: "State" | "Category",
+	name: string | undefined,
+): void {
+	if (name === undefined) return;
+	const current = headerValue(header, key);
+	if (current === undefined || current === "" || current === name) return;
+	throw new TrackerError(
+		`issue #${ref} already carries ${current} — pass --force to replace it`,
+		2,
+	);
 }
 
 /** The value of a `Key: value` line, or "" when the body block has no such line. */

@@ -919,8 +919,20 @@ test("local: state sets the State and Category header lines and prints one line 
 	const fresh = gitRepo();
 	const dir = path.join(fresh, ".torus", "issues", STEM);
 	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
+	// publish-tickets opens ticket 1 ready-for-agent, so the move needs --force.
 	const out = run(
-		["state", "--stem", STEM, "--task", "1", "--state", "needs-triage", "--category", "bug"],
+		[
+			"state",
+			"--stem",
+			STEM,
+			"--task",
+			"1",
+			"--state",
+			"needs-triage",
+			"--category",
+			"bug",
+			"--force",
+		],
 		{ cwd: fresh },
 	);
 	assert.equal(out.status, 0, out.stderr);
@@ -930,16 +942,57 @@ test("local: state sets the State and Category header lines and prints one line 
 	assert.match(file, /^State: needs-triage$/m);
 	assert.match(file, /^Category: bug$/m);
 
-	// A second run replaces the State line in place and leaves the Category one.
-	const again = run(["state", "--stem", STEM, "--task", "1", "--state", "ready-for-agent"], {
-		cwd: fresh,
-	});
+	// A second run replaces the State line in place and leaves the Category one;
+	// without --force the run would be refused, the ticket carrying needs-triage.
+	const again = run(
+		["state", "--stem", STEM, "--task", "1", "--state", "ready-for-agent", "--force"],
+		{
+			cwd: fresh,
+		},
+	);
 	assert.equal(again.status, 0, again.stderr);
 	assert.equal(again.stdout, "state 1 -> ready-for-agent\n");
 	const after = readFileSync(ticketFile(dir, 1), "utf8");
 	assert.equal(after.split("\n").filter((line) => line.startsWith("State:")).length, 1);
 	assert.ok(after.includes("\nState: ready-for-agent\n"), after);
 	assert.ok(after.includes("\nCategory: bug\n"), after);
+});
+
+test("local: state without --force refuses a ticket that already carries another state label, naming it, and --force replaces it", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	assert.equal(run(["publish-tickets", "--plan", FIXTURE], { cwd: fresh }).status, 0);
+
+	// publish-tickets opens ticket 1 ready-for-agent: the move to needs-info is
+	// refused, the label in the way is named, and the file keeps it.
+	const refused = run(["state", "--stem", STEM, "--task", "1", "--state", "needs-info"], {
+		cwd: fresh,
+	});
+	assert.equal(refused.status, 2);
+	assert.equal(refused.stdout, "");
+	assert.equal(
+		refused.stderr,
+		"tracker: issue #1 already carries ready-for-agent — pass --force to replace it\n",
+	);
+	assert.match(readFileSync(ticketFile(dir, 1), "utf8"), /^State: ready-for-agent$/m);
+
+	// --force is the escape hatch: the same move applies.
+	const forced = run(["state", "--stem", STEM, "--task", "1", "--state", "needs-info", "--force"], {
+		cwd: fresh,
+	});
+	assert.equal(forced.status, 0, forced.stderr);
+	assert.equal(forced.stdout, "state 1 -> needs-info\n");
+	assert.match(readFileSync(ticketFile(dir, 1), "utf8"), /^State: needs-info$/m);
+
+	// A group the change leaves alone never refuses: the Category line is new.
+	const category = run(
+		["state", "--stem", STEM, "--task", "1", "--state", "needs-info", "--category", "bug"],
+		{
+			cwd: fresh,
+		},
+	);
+	assert.equal(category.status, 0, category.stderr);
+	assert.equal(category.stdout, "state 1 -> needs-info\nstate 1 -> bug\n");
 });
 
 test("local: attention splits the triage buckets oldest first, flags the two-state conflict, and --age keeps only the old", () => {
@@ -2485,8 +2538,27 @@ test("github: state addresses a raw issue by number and a ticket by its task id,
 	assert.deepEqual(sb.issue(7).labels, ["torus:spec", "needs-triage", "bug"]);
 
 	// A published ticket through its task id. It opened ready-for-agent, so
-	// the change takes that label off and puts needs-info on, in one edit.
-	const ticket = sb.run(["state", "--stem", STEM, "--task", "1", "--state", "needs-info"]);
+	// the change refuses without --force and takes that label off and puts
+	// needs-info on, in one edit, with it.
+	const refused = sb.run(["state", "--stem", STEM, "--task", "1", "--state", "needs-info"]);
+	assert.equal(refused.status, 2);
+	assert.equal(refused.stdout, "");
+	assert.equal(
+		refused.stderr,
+		"tracker: issue #8 already carries ready-for-agent — pass --force to replace it\n",
+	);
+	assert.deepEqual(sb.issue(8).labels, ["torus:ticket", "ready-for-agent"], "nothing changed");
+
+	const ticket = sb.run([
+		"state",
+		"--stem",
+		STEM,
+		"--task",
+		"1",
+		"--state",
+		"needs-info",
+		"--force",
+	]);
 	assert.equal(ticket.status, 0, ticket.stderr);
 	assert.equal(ticket.stdout, "state 1 -> needs-info\n");
 	assert.deepEqual(sb.issue(8).labels, ["torus:ticket", "needs-info"]);
@@ -2531,6 +2603,34 @@ test("github: state addresses a raw issue by number and a ticket by its task id,
 		),
 		JSON.stringify(calls),
 	);
+});
+
+test("github: state without --force refuses an issue wearing a state label, naming it, and applies where none is carried", () => {
+	const sb = githubSandbox();
+	assert.equal(sb.run(["publish-tickets", "--plan", FIXTURE]).status, 0);
+
+	// The spec issue #7 carries no state label: the change applies without --force.
+	const first = sb.run(["state", "--issue", "7", "--state", "needs-info"]);
+	assert.equal(first.status, 0, first.stderr);
+	assert.equal(first.stdout, "state #7 -> needs-info\n");
+	assert.deepEqual(sb.issue(7).labels, ["torus:spec", "needs-info"]);
+
+	// Now #7 wears needs-info: a move to ready-for-agent is refused, naming the
+	// label in the way, and no edit reaches gh.
+	const refused = sb.run(["state", "--issue", "7", "--state", "ready-for-agent"]);
+	assert.equal(refused.status, 2);
+	assert.equal(refused.stdout, "");
+	assert.equal(
+		refused.stderr,
+		"tracker: issue #7 already carries needs-info — pass --force to replace it\n",
+	);
+	assert.deepEqual(sb.issue(7).labels, ["torus:spec", "needs-info"], "nothing changed");
+
+	// --force is the escape hatch: the same move applies.
+	const forced = sb.run(["state", "--issue", "7", "--state", "ready-for-agent", "--force"]);
+	assert.equal(forced.status, 0, forced.stderr);
+	assert.equal(forced.stdout, "state #7 -> ready-for-agent\n");
+	assert.deepEqual(sb.issue(7).labels, ["torus:spec", "ready-for-agent"]);
 });
 
 test("github: brief posts the disclaimer, a blank line, and the file verbatim as one comment", () => {
