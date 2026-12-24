@@ -41,12 +41,19 @@ const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 // Run the member CLI as a real child process — same env, so the child's
 // team-runtime resolves teams under the same TORUS_HOME as the in-process one.
+// Spawned with the flags the CLI's own bootstrap re-execs with, so the child
+// boots once: the elapsed asserts below measure the refusal, not a redundant
+// second node boot whose cost swings with machine load.
 function teamTask(args) {
 	return new Promise((resolve) => {
-		const child = spawn(process.execPath, [TEAM_TASK_CLI, ...args], {
-			cwd: REPO_ROOT,
-			env: { ...process.env },
-		});
+		const child = spawn(
+			process.execPath,
+			["--experimental-strip-types", "--no-warnings", TEAM_TASK_CLI, ...args],
+			{
+				cwd: REPO_ROOT,
+				env: { ...process.env },
+			},
+		);
 		let stdout = "";
 		let stderr = "";
 		child.stdout.on("data", (d) => (stdout += d));
@@ -699,8 +706,12 @@ test("CLI writers on a nonexistent team refuse fast instead of hanging", async (
 			firstJsonLine(refused.stdout).error,
 			new RegExp(`team "${ghost}" not found — no team directory at `),
 		);
+		// Sized between the healthy refusal (a single node boot, sub-second even
+		// under load) and the guarded regression: a writer without the
+		// existsSync guard reaches updateTasksFile's 5s lock bound plus its tail
+		// retries, ~5.5s before the bounded error, so 3s still catches it.
 		assert.ok(
-			elapsed < 2000,
+			elapsed < 3000,
 			`${args[0]} must refuse fast, took ${elapsed}ms — the lock hang returned`,
 		);
 	}
