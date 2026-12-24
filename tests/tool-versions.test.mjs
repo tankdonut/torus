@@ -8,14 +8,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const toolVersions = readFileSync(path.join(root, ".tool-versions"), "utf8");
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const ci = readFileSync(path.join(root, ".github", "workflows", "ci.yml"), "utf8");
+const kagentGoMod = readFileSync(path.join(root, "adapters", "kagent", "go.mod"), "utf8");
+const kagentDockerfile = readFileSync(path.join(root, "adapters", "kagent", "Dockerfile"), "utf8");
 
 function pinned(tool) {
 	const m = toolVersions.match(new RegExp(`^${tool} (\\d+)\\.(\\d+)\\.(\\d+)$`, "m"));
 	return m ? { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) } : null;
 }
 
-test(".tool-versions pins exact nodejs and bun versions (no ranges or partials)", () => {
-	for (const tool of ["nodejs", "bun"]) {
+test(".tool-versions pins exact nodejs, bun, golang, and helm versions (no ranges or partials)", () => {
+	for (const tool of ["nodejs", "bun", "golang", "helm"]) {
 		assert.ok(
 			pinned(tool),
 			`.tool-versions must contain a line matching "^${tool} \\d+\\.\\d+\\.\\d+$"`,
@@ -45,6 +47,41 @@ test("ci.yml wires node and bun setup to .tool-versions", () => {
 		ci.includes("bun-version-file: .tool-versions"),
 		"ci.yml must set bun-version-file: .tool-versions on setup-bun",
 	);
+});
+
+test(".tool-versions golang pin equals the kagent Dockerfile builder FROM tag and the kagent go.mod go directive", () => {
+	const pin = pinned("golang");
+	assert.ok(pin, "golang pin missing from .tool-versions");
+	const golangPin = `${pin.major}.${pin.minor}.${pin.patch}`;
+	const builderFrom = kagentDockerfile.match(
+		/^FROM --platform=\$BUILDPLATFORM mirror\.gcr\.io\/library\/golang:([^@\s]+)@sha256:[0-9a-f]{64} AS builder$/m,
+	);
+	assert.ok(builderFrom, "kagent Dockerfile must keep a digest-pinned golang builder FROM line");
+	const goDirective = kagentGoMod.match(/^go (\d+\.\d+\.\d+)$/m);
+	assert.ok(goDirective, "kagent go.mod must keep an exact go directive");
+	assert.equal(
+		golangPin,
+		builderFrom[1],
+		`.tool-versions golang pin ${golangPin} differs from the kagent Dockerfile builder FROM tag ${builderFrom[1]} — move both together`,
+	);
+	assert.equal(
+		golangPin,
+		goDirective[1],
+		`.tool-versions golang pin ${golangPin} differs from the kagent go.mod go directive ${goDirective[1]} — move both together`,
+	);
+});
+
+test(".tool-versions helm pin is an exact version the matcher refuses to relax", () => {
+	const pin = pinned("helm");
+	assert.ok(pin, "helm pin missing from .tool-versions");
+	const matcher = /^helm (\d+)\.(\d+)\.(\d+)$/;
+	for (const bad of ["helm 3", "helm 3.22", "helm latest"]) {
+		assert.equal(
+			matcher.test(bad),
+			false,
+			`the exact-version matcher must refuse "${bad}" — only an exact x.y.z helm line counts`,
+		);
+	}
 });
 
 test("ci.yml has no hardcoded node major pin", () => {

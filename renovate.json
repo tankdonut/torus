@@ -35,6 +35,15 @@
       "minimumGroupSize": 3
     },
     {
+      "description": "The .tool-versions golang line arrives via the github-tags datasource through the asdf manager (mapped to golang/go); the tool-versions test requires that pin to equal the kagent Dockerfile builder FROM tag, so two separate PRs leave main red between them; minimumGroupSize waits for .tool-versions plus the builder FROM (2 updates); digest-only image rebuilds stay outside this group; the kagent go.mod go directive is held equal by the test guard, not by Renovate.",
+      "groupName": "Go toolchain and kagent builder image",
+      "groupSlug": "golang",
+      "matchDatasources": ["github-tags", "docker"],
+      "matchPackageNames": ["golang", "golang/go", "mirror.gcr.io/library/golang", "docker.io/library/golang"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 2
+    },
+    {
       "matchPackageNames": [
         "@earendil-works/pi-ai",
         "@earendil-works/pi-coding-agent",
@@ -56,6 +65,12 @@
     {
       "description": "Workflow and container base-image updates require manual review.",
       "matchManagers": ["github-actions", "dockerfile"],
+      "automerge": false
+    },
+    {
+      "description": "The Go toolchain pin moves with the kagent builder image and stays manual.",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["golang", "golang/go"],
       "automerge": false
     },
     {
