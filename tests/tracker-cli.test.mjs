@@ -2520,7 +2520,10 @@ test("github: claim assigns @me through gh issue edit and takes the ticket off t
 	const before = ghCalls().length;
 	const out = ghRun(["claim", "--stem", STEM, "--task", "1"], { cwd: ghRepo });
 	assert.equal(out.status, 0, out.stderr);
-	assert.equal(out.stdout, "claim 1 -> #8\n");
+	assert.equal(
+		out.stdout,
+		'claim 1 -> #8\ncloses on merge: put "Closes #8" in the PR body or a commit message\n',
+	);
 	const calls = ghCalls().slice(before);
 	assert.ok(
 		calls.some((argv) =>
@@ -2863,7 +2866,7 @@ test("github: publish-decisions creates the decision spec and the labelled ticke
 	);
 	assert.equal(
 		sb.run(["claim", "--stem", ROADMAP_STEM, "--task", "R1"]).stdout,
-		"claim R1 -> #8\n",
+		'claim R1 -> #8\ncloses on merge: put "Closes #8" in the PR body or a commit message\n',
 	);
 	assert.deepEqual(sb.issue(8).assignees, ["@me"]);
 

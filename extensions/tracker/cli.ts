@@ -1264,6 +1264,12 @@ async function claim({ config, io, open }: Context, inv: Of<"claim">): Promise<n
 	const who = inv.as ?? (config.kind === "github" ? "@me" : localClaimant(inv.repo));
 	await backend.claim(ticket.ref, who);
 	io.stdout(`claim ${ticket.task} -> #${ticket.ref}\n`);
+	// The close-on-merge nudge only means something on GitHub: there the issue
+	// closes itself once the PR referencing it merges. On the local store the
+	// agent closes the ticket through `close`, so the reminder would be noise.
+	if (config.kind === "github") {
+		io.stdout(`closes on merge: put "Closes #${ticket.ref}" in the PR body or a commit message\n`);
+	}
 	return 0;
 }
 
