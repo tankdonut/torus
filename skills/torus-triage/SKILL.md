@@ -98,24 +98,17 @@ Show a count per bucket and a one-line summary per item, named by title. Let the
 
 PRs sit in the same buckets, and each line carries an `[issue]` or `[PR]` tag. Discovery lists external PRs only: an author without write access to the repository. A collaborator's in-flight PR is not triage work, so it stays off the list. The filter is discovery-only: a PR the maintainer names is triaged whoever wrote it.
 
-The read side is yours to run, because the tracker CLI has no list verb for raw issues. On GitHub, query issues and PRs separately and match the label strings against the resolved vocabulary:
+The read side is one command, because the tracker CLI lists the buckets itself. Run `attention` and present what it prints:
 
 ```sh
-gh issue list --json number,title,labels,assignees,state
-gh pr list --json number,title,author,labels,state
+node <skill dir of torus-tracker>/bin/tracker.mjs --cwd <repo> attention
 ```
 
-Add `createdAt` to sort oldest first and `author` on issues to know the reporter. GitHub reports an author's standing in each PR's `author_association`, where `OWNER`, `MEMBER`, and `COLLABORATOR` are insiders; this lists everyone else's open PRs in one call:
+Each line names the item's number, an `[issue]` or `[PR]` tag, its age in days, its title, and the state roles the resolved vocabulary maps its labels to; the roles are what you pass to `state`, never the label strings. Each bucket carries a count and lists oldest first. `--age <days>` keeps only the items older than that many days, which turns the list into the week-old backlog with `--age 7`.
 
-```sh
-gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, labels: [.labels[].name]}'
-```
+The backend applies the discovery rules for you. PR discovery is external-authors-only, as above. An item wearing two labels of the state group prints as a conflict line in its own section; surface it to the maintainer before any bucket work, per the one-state rule. An item of a published plan wears the kind label and `ready-for-agent` from publish and sits in no bucket, and so does every item whose state the buckets do not name.
 
-To learn when the `needs-info` label went on, read the issue's events (`gh api repos/{owner}/{repo}/issues/<n>/events`), then compare that date with the comments (`gh issue view <n> --json comments,author`).
-
-On the local backend, list `.torus/issues/*/` and read each ticket file's header block, the `Key: value` lines above the first blank line. `State:` and `Category:` are the triage labels. A missing `State:` line means unlabeled, and `Status:` says open, closed, or gap. The `## Comments` log at the end of the file is the comment thread.
-
-Issues born from a published plan carry `torus:ticket` and `ready-for-agent` from publish and sit in no bucket; triage applies to raw issues and PRs.
+The needs-info bucket compares the reporter's latest comment with the moment the label went on. On GitHub the backend reads the label-applied event and the comments of each needs-info item itself. On the local backend the bucket is always empty: the `## Comments` log carries no authors and the `State:` line no label-applied time, so reporter activity is not derivable there.
 
 ## Triage one issue or PR
 

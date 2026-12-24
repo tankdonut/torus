@@ -12,6 +12,7 @@
  * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks, each under the kind label and the ready-for-agent state |
  * | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one labelled ticket per planned or in-flight item, the `Depends` edges, and the retirement of an item that left those statuses |
  * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
+ * | `attention` | `[--age <days>]` | lists the triage buckets, each oldest first: the raw issues with no state label, the needs-triage ones, the needs-info ones whose reporter spoke after the label went on, and the two-state conflicts as their own section; PRs are tagged and only external ones listed |
  * | `labels` | none | prints the resolved label vocabulary, one `group role label` line per role: the mapping every query and `state` call uses |
  * | `edge` | `--task <id> --blocked-by <id>` | makes one ticket wait on another |
  * | `close` | `--task <id> [--evidence-file <path>]` | closes a ticket with a dated `Done:` comment and a file as evidence |
@@ -63,7 +64,14 @@ import type { ParsedPlan } from "../plangrammar.ts";
 import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
 import type { TrackerConfig } from "./config.ts";
 import { resolveTrackerConfig } from "./config.ts";
-import type { Ref, SpecInput, Ticket, TrackerBackend, TriageChange } from "./core.ts";
+import type {
+	AttentionItem,
+	Ref,
+	SpecInput,
+	Ticket,
+	TrackerBackend,
+	TriageChange,
+} from "./core.ts";
 import {
 	computeFrontier,
 	decisionSpecBody,
@@ -102,6 +110,7 @@ const OPTIONS = {
 	state: { type: "string" },
 	category: { type: "string" },
 	issue: { type: "string" },
+	age: { type: "string" },
 	cwd: { type: "string" },
 } as const;
 
@@ -117,6 +126,7 @@ interface Values {
 	state?: string;
 	category?: string;
 	issue?: string;
+	age?: string;
 	cwd?: string;
 }
 
@@ -126,6 +136,7 @@ const USAGE = {
 	"publish-tickets": "tracker publish-tickets --plan <file> [--cwd <dir>]",
 	"publish-decisions": "tracker publish-decisions --roadmap <file> [--cwd <dir>]",
 	frontier: "tracker frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
+	attention: "tracker attention [--age <days>] [--cwd <dir>]",
 	labels: "tracker labels [--cwd <dir>]",
 	edge: "tracker edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
 	close:
@@ -150,6 +161,7 @@ const COMMANDS_USAGE = `usage: tracker <${Object.keys(USAGE).join(" | ")}> ...`;
 type Invocation =
 	| { command: "init"; repo: string; stem: null }
 	| { command: "frontier"; repo: string; stem: string | null }
+	| { command: "attention"; repo: string; stem: null; age: number | undefined }
 	| { command: "labels"; repo: string; stem: null }
 	| { command: "publish-spec"; repo: string; stem: string; planFile: string }
 	| { command: "publish-tickets"; repo: string; stem: string; planFile: string }
@@ -283,6 +295,8 @@ async function run(
 			return await sync(ctx, invocation);
 		case "frontier":
 			return await frontier(ctx, invocation.stem);
+		case "attention":
+			return await attention(ctx, invocation.age);
 		case "labels":
 			return await labels(ctx);
 		case "edge":
@@ -337,6 +351,14 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 			return { command: name, repo, stem: null };
 		case "frontier":
 			return { command: name, repo, stem: values.stem ?? fromPlan ?? null };
+		case "attention": {
+			if (values.age === undefined) return { command: name, repo, stem: null, age: undefined };
+			if (!/^\d+$/.test(values.age)) {
+				io.stderr(`usage: ${USAGE.attention} (--age <days> must be a whole number of days)\n`);
+				return undefined;
+			}
+			return { command: name, repo, stem: null, age: Number(values.age) };
+		}
 		case "labels":
 			return { command: name, repo, stem: null };
 		case "publish-spec":
@@ -1093,6 +1115,81 @@ async function frontier({ io, open }: Context, stem: string | null): Promise<num
 		}
 	}
 	return 0;
+}
+
+/** GitHub's author associations that mean write access: a PR by one is never triage discovery. */
+const INSIDERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+/**
+ * Print the triage buckets the torus-triage skill reads, each oldest first:
+ * the raw issues that carry no state label, the ones carrying the resolved
+ * needs-triage label, and the needs-info ones whose reporter spoke after the
+ * label went on. PRs share the buckets under an `[issue]`/`[PR]` tag, and
+ * discovery keeps the external ones only. An item wearing two labels of the
+ * state group is a conflict line in its own section, never a bucket member;
+ * published plan items (the kind labels) sit in no bucket, as does any item
+ * whose state role the buckets do not name. `age` keeps the items older than
+ * that many days, so `--age 7` is the week-old backlog.
+ */
+async function attention({ io, open, config }: Context, age: number | undefined): Promise<number> {
+	const items = await open().backend.listAttention();
+	const unlabeled: AttentionItem[] = [];
+	const needsTriage: AttentionItem[] = [];
+	const needsInfo: AttentionItem[] = [];
+	const conflicts: AttentionItem[] = [];
+	const kindLabels = new Set([config.labels.kind.spec, config.labels.kind.ticket]);
+	for (const item of items) {
+		if (age !== undefined && !olderThan(item.createdAt, age)) continue;
+		if (item.isPr && item.authorAssociation !== null && INSIDERS.has(item.authorAssociation)) {
+			continue;
+		}
+		if (item.conflict) {
+			conflicts.push(item);
+		} else if (!item.labels.some((label) => kindLabels.has(label))) {
+			if (item.stateRoles.length === 0) {
+				unlabeled.push(item);
+			} else if (item.stateRoles[0] === "needs-triage") {
+				needsTriage.push(item);
+			} else if (item.stateRoles[0] === "needs-info" && item.reporterActivity) {
+				needsInfo.push(item);
+			}
+		}
+	}
+	const sections = [
+		["unlabeled", unlabeled],
+		["needs-triage", needsTriage],
+		["needs-info with reporter activity", needsInfo],
+		["conflicts", conflicts],
+	] as const;
+	if (sections.every(([, bucket]) => bucket.length === 0)) {
+		io.stdout("attention: none\n");
+		return 0;
+	}
+	for (const [name, bucket] of sections) {
+		if (bucket.length === 0) continue;
+		io.stdout(`${name} (${bucket.length}):\n`);
+		for (const item of bucket) io.stdout(`${attentionLine(item)}\n`);
+	}
+	return 0;
+}
+
+/** One `#<ref>`, its `[issue]`/`[PR]` tag, its age in whole days, its title, and the mapped state roles where it carries some. */
+function attentionLine(item: AttentionItem): string {
+	const state = item.stateRoles.length === 0 ? null : item.stateRoles.join(" + ");
+	return `#${item.ref}\t${item.isPr ? "[PR]" : "[issue]"}\t${ageDays(item.createdAt)}d\t${item.title}${state === null ? "" : `\t${state}`}`;
+}
+
+/** Whole days since `createdAt`; an instant that does not parse reads as brand new. */
+function ageDays(createdAt: string): number {
+	const at = Date.parse(createdAt);
+	if (Number.isNaN(at)) return 0;
+	return Math.max(0, Math.floor((Date.now() - at) / 86400000));
+}
+
+/** True when `createdAt` is more than `days` whole days past; an instant that does not parse is never old enough. */
+function olderThan(createdAt: string, days: number): boolean {
+	const at = Date.parse(createdAt);
+	return !Number.isNaN(at) && Date.now() - at > days * 86400000;
 }
 
 async function edge({ io, open }: Context, inv: Of<"edge">): Promise<number> {

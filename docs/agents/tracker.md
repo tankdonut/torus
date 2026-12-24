@@ -23,6 +23,12 @@ The CLI is `skills/torus-tracker/bin/tracker.mjs` (`<skill dir of torus-tracker>
 
 `tracker.labels` in the torus config renames a role per repository, so resolve the vocabulary before you query by label.
 
+## Triage buckets
+
+`attention` lists the triage surface in the three buckets the `torus-triage` skill reads, each oldest first: the raw issues that carry no state label, the ones carrying the resolved `needs-triage` state, and the `needs-info` ones whose reporter spoke after the label went on. Every line names the state through the resolved vocabulary, so run `labels` before you read the list. PRs share the buckets under an `[issue]` or `[PR]` tag, and discovery lists external PRs only. An item wearing two labels of the state group prints as a conflict line instead of a bucket row. `--age <days>` keeps only the items older than that many days.
+
+On the local backend the needs-info bucket is always empty: the ticket files' `## Comments` log carries no authors and the `State:` line carries no label-applied time, so reporter activity is not derivable there. The GitHub backend reads it from each needs-info issue's events and comments.
+
 ## Scope
 
 The `torus-triage` skill decides what enters the tracker's triage flow. It holds every request against the scope bar, `docs/SCOPE.md` (what this project accepts and what it does not, in a few lines; write it when the repository lacks one), and it consults `docs/out-of-scope/`, the records of rejected requests, before it recommends.

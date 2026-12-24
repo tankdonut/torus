@@ -10,6 +10,7 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -941,6 +942,94 @@ test("local: state sets the State and Category header lines and prints one line 
 	assert.ok(after.includes("\nCategory: bug\n"), after);
 });
 
+test("local: attention splits the triage buckets oldest first, flags the two-state conflict, and --age keeps only the old", () => {
+	const fresh = gitRepo();
+	const dir = path.join(fresh, ".torus", "issues", STEM);
+	mkdirSync(dir, { recursive: true });
+	const daysAgo = (n) => new Date(Date.now() - n * 86400000);
+	const write = (name, header, delivers) =>
+		writeFileSync(path.join(dir, name), `${header}\n\nDelivers: ${delivers}\n`);
+	write(
+		"01-old-report.md",
+		"Plan: tracker-plan\nTask: 1\nWave: 1\nStatus: open",
+		"Old unlabeled report",
+	);
+	write(
+		"02-crash.md",
+		"Plan: tracker-plan\nTask: 2\nWave: 1\nState: needs-triage\nStatus: open",
+		"Crash on save",
+	);
+	write(
+		"03-offline.md",
+		"Plan: tracker-plan\nTask: 3\nWave: 1\nState: needs-info\nStatus: open",
+		"Fails offline",
+	);
+	write(
+		"04-published.md",
+		"Plan: tracker-plan\nTask: 4\nWave: 1\nLabels: torus:ticket\nState: ready-for-agent\nStatus: open",
+		"Published work",
+	);
+	write(
+		"05-two-states.md",
+		"Plan: tracker-plan\nTask: 5\nWave: 1\nState: needs-triage\nLabels: needs-info\nStatus: open",
+		"Two states",
+	);
+	write(
+		"06-closed.md",
+		"Plan: tracker-plan\nTask: 6\nWave: 1\nState: needs-triage\nStatus: closed",
+		"Already closed",
+	);
+	const ages = {
+		"01-old-report.md": 40,
+		"02-crash.md": 1,
+		"03-offline.md": 2,
+		"04-published.md": 1,
+		"05-two-states.md": 25,
+		"06-closed.md": 1,
+	};
+	for (const [name, days] of Object.entries(ages)) {
+		const when = daysAgo(days);
+		utimesSync(path.join(dir, name), when, when);
+	}
+
+	// The local backend cannot derive reporter activity, so the needs-info
+	// issue lands in no bucket; the closed file stays out; the published
+	// ticket's ready-for-agent state and kind label keep it out too.
+	const out = run(["attention"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), [
+		"unlabeled (1):",
+		"#1\t[issue]\t40d\tOld unlabeled report",
+		"needs-triage (1):",
+		"#2\t[issue]\t1d\tCrash on save\tneeds-triage",
+		"conflicts (1):",
+		"#5\t[issue]\t25d\tTwo states\tneeds-triage + needs-info",
+	]);
+
+	// --age 30 keeps the 40-day-old unlabeled issue and drops the 1-day-old
+	// needs-triage one and the 25-day-old conflict.
+	const aged = run(["attention", "--age", "30"], { cwd: fresh });
+	assert.equal(aged.status, 0, aged.stderr);
+	assert.deepEqual(lines(aged.stdout), [
+		"unlabeled (1):",
+		"#1\t[issue]\t40d\tOld unlabeled report",
+	]);
+
+	const bad = run(["attention", "--age", "nope"], { cwd: fresh });
+	assert.equal(bad.status, 2);
+	assert.equal(
+		bad.stderr,
+		"usage: tracker attention [--age <days>] [--cwd <dir>] (--age <days> must be a whole number of days)\n",
+	);
+});
+
+test("local: attention on an empty store says so", () => {
+	const fresh = gitRepo();
+	const out = run(["attention"], { cwd: fresh });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(out.stdout, "attention: none\n");
+});
+
 test("local: brief posts the disclaimer, a blank line, and the file verbatim as one comment", () => {
 	const fresh = gitRepo();
 	const dir = path.join(fresh, ".torus", "issues", STEM);
@@ -1546,6 +1635,8 @@ function shape(entry) {
 		title: entry.title,
 		state: entry.state,
 		body: HUGE ? entry.body + "\n\n" + "padded ".repeat(50000) : entry.body,
+		createdAt: entry.createdAt,
+		authorAssociation: entry.authorAssociation ?? null,
 		assignees: entry.assignees.map((login) => ({ login })),
 		labels: entry.labels.map((name) => ({ name })),
 		parent: entry.parent === null ? null : { number: entry.parent },
@@ -1637,6 +1728,7 @@ if (noun === "issue" && verb === "create" && words.length === 2) {
 		blockedBy: [],
 		parent: null,
 		comments: [],
+		createdAt: new Date().toISOString(),
 	};
 	state.issues.push(entry);
 	if (FAIL === "wiring" && parent !== undefined) {
@@ -1655,9 +1747,12 @@ if (noun === "issue" && verb === "create" && words.length === 2) {
 
 if (noun === "issue" && verb === "list" && words.length === 2) {
 	option("--state");
-	const [label] = option("--label");
+	// --label is optional: the attention verb lists the unlabeled issues too,
+	// so its issue list carries none. A PR is never an issue list answer.
+	const label = options["--label"]?.[0];
 	const out = state.issues
-		.filter((candidate) => candidate.labels.includes(label))
+		.filter((candidate) => candidate.isPr !== true)
+		.filter((candidate) => label === undefined || candidate.labels.includes(label))
 		.map((candidate) => project(candidate, fields()));
 	const text = JSON.stringify(out) + "\n";
 	if (HUGE) {
@@ -1671,12 +1766,50 @@ if (noun === "issue" && verb === "list" && words.length === 2) {
 	return;
 }
 
-if (noun === "issue" && verb === "view" && words.length === 3) {
-	if (option("--json") !== "labels") unknown();
-	process.stdout.write(
-		JSON.stringify({ labels: issue(target).labels.map((name) => ({ name })) }) + "\n",
-	);
+if (noun === "pr" && verb === "list" && words.length === 2) {
+	option("--state");
+	option("--limit");
+	const label = options["--label"]?.[0];
+	const out = state.issues
+		.filter((candidate) => candidate.isPr === true)
+		.filter((candidate) => label === undefined || candidate.labels.includes(label))
+		.map((candidate) => project(candidate, fields()));
+	process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
+	record(argv);
+	return;
+}
+
+if (noun === "api" && words.length === 2) {
+	const events = /^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/events$/.exec(words[1]);
+	if (events === null) unknown();
+	const found = issue(events[1]);
+	process.stdout.write(JSON.stringify(found.events ?? []) + "\n");
 	done();
+}
+
+if (noun === "issue" && verb === "view" && words.length === 3) {
+	const json = option("--json");
+	if (json === "labels") {
+		process.stdout.write(
+			JSON.stringify({ labels: issue(target).labels.map((name) => ({ name })) }) + "\n",
+		);
+		done();
+	}
+	if (json === "author,comments") {
+		const found = issue(target);
+		process.stdout.write(
+			JSON.stringify({
+				author: { login: found.author ?? "octocat" },
+				// A comment created by "issue comment" is a body string; the
+				// seeded ones carry their author and timestamp whole.
+				comments: found.comments.map((comment) =>
+					typeof comment === "string" ? { body: comment } : comment,
+				),
+			}) + "\n",
+		);
+		done();
+	}
+	unknown();
 }
 if (noun === "issue" && verb === "edit" && words.length === 3) {
 	const found = issue(target);
@@ -1984,6 +2117,9 @@ function githubSandbox() {
 		calls: () => ghCalls(log),
 		state: () => ghState(state),
 		issue: (number) => ghIssue(number, state),
+		/** Replaces the tracker's state wholesale: the issues a test seeds before its first run. */
+		seed: (issues) =>
+			writeFileSync(state, JSON.stringify({ next: 7, labels: [], issues, hugeBytes: 0 })),
 	};
 }
 
@@ -3055,6 +3191,125 @@ test("github: a missing gh exits 3 naming the version floor", () => {
 	const out = run(["init"], { cwd: ghRepo, env: { PATH: onlyGit } });
 	assert.equal(out.status, 3);
 	assert.equal(out.stderr, "tracker: gh not found: install gh 2.104.0 or newer\ngh --version\n");
+});
+
+test("github: attention buckets raw issues and external PRs, and the OWNER-authored PR stays off", () => {
+	const sb = githubSandbox();
+	const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+	const base = {
+		state: "OPEN",
+		body: "",
+		assignees: [],
+		blockedBy: [],
+		parent: null,
+		comments: [],
+	};
+	sb.seed([
+		{ ...base, number: 101, title: "Old unlabeled", labels: [], createdAt: daysAgo(40) },
+		{
+			...base,
+			number: 102,
+			title: "Crash on save",
+			labels: ["needs-triage"],
+			createdAt: daysAgo(3),
+		},
+		{
+			...base,
+			number: 103,
+			title: "Fails offline",
+			labels: ["needs-info"],
+			author: "dana",
+			createdAt: daysAgo(30),
+			events: [{ event: "labeled", label: { name: "needs-info" }, created_at: daysAgo(10) }],
+			comments: [
+				{ author: { login: "maintainer" }, createdAt: daysAgo(8) },
+				{ author: { login: "dana" }, createdAt: daysAgo(5) },
+			],
+		},
+		{
+			...base,
+			number: 104,
+			title: "Quiet reporter",
+			labels: ["needs-info"],
+			author: "erin",
+			createdAt: daysAgo(30),
+			events: [{ event: "labeled", label: { name: "needs-info" }, created_at: daysAgo(10) }],
+			comments: [{ author: { login: "erin" }, createdAt: daysAgo(20) }],
+		},
+		{
+			...base,
+			isPr: true,
+			number: 105,
+			title: "External patch",
+			labels: [],
+			authorAssociation: "CONTRIBUTOR",
+			createdAt: daysAgo(20),
+		},
+		{
+			...base,
+			isPr: true,
+			number: 106,
+			title: "Maintainer branch",
+			labels: [],
+			authorAssociation: "OWNER",
+			createdAt: daysAgo(15),
+		},
+		{
+			...base,
+			isPr: true,
+			number: 107,
+			title: "External idea",
+			labels: ["needs-triage"],
+			authorAssociation: "FIRST_TIME_CONTRIBUTOR",
+			createdAt: daysAgo(10),
+		},
+		{
+			...base,
+			number: 108,
+			title: "Two states",
+			labels: ["needs-triage", "needs-info"],
+			createdAt: daysAgo(8),
+		},
+		{
+			...base,
+			number: 109,
+			title: "Plan ticket",
+			labels: ["torus:ticket", "ready-for-agent"],
+			createdAt: daysAgo(1),
+		},
+	]);
+
+	// Oldest first per bucket: #104's reporter spoke before the label went
+	// on, so it lands in no bucket; #106 is an insider PR and #109 a plan
+	// ticket, so both stay off; #108's two state labels make it a conflict.
+	const out = sb.run(["attention"]);
+	assert.equal(out.status, 0, out.stderr);
+	assert.deepEqual(lines(out.stdout), [
+		"unlabeled (2):",
+		"#101\t[issue]\t40d\tOld unlabeled",
+		"#105\t[PR]\t20d\tExternal patch",
+		"needs-triage (2):",
+		"#107\t[PR]\t10d\tExternal idea\tneeds-triage",
+		"#102\t[issue]\t3d\tCrash on save\tneeds-triage",
+		"needs-info with reporter activity (1):",
+		"#103\t[issue]\t30d\tFails offline\tneeds-info",
+		"conflicts (1):",
+		"#108\t[issue]\t8d\tTwo states\tneeds-triage + needs-info",
+	]);
+
+	// Bucket three read the events of every issue carrying needs-info,
+	// including the conflict (#108), and nothing else reached the endpoint.
+	assert.deepEqual(
+		sb
+			.calls()
+			.filter((argv) => argv[0] === "api")
+			.map((argv) => argv[1]),
+		[
+			"repos/acme/widgets/issues/103/events",
+			"repos/acme/widgets/issues/104/events",
+			"repos/acme/widgets/issues/108/events",
+		],
+	);
 });
 
 test("github: the shim recognized every gh call the CLI made", () => {

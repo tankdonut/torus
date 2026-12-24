@@ -35,12 +35,14 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../config/loader.ts";
 import { hasCode } from "../fsutil.ts";
-import type { Ref, Ticket, TrackerBackend } from "./core.ts";
+import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
+import { attentionState } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { ResolvedLabels } from "./labels.ts";
 
@@ -327,6 +329,13 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			return tickets;
 		},
 
+		async listAttention() {
+			const items: AttentionItem[] = [];
+			for (const dir of planDirs()) readAttention(input.labels, dir, items);
+			items.sort((a, b) => byString(a.createdAt, b.createdAt) || a.ref - b.ref);
+			return items;
+		},
+
 		async claim(ref, who) {
 			update("claim", ref, (doc) => setHeader(doc, "Assignee", who));
 		},
@@ -529,6 +538,44 @@ function today(): string {
 	const now = new Date();
 	const pad = (n: number) => String(n).padStart(2, "0");
 	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * One store file as the attention read model. The carried labels are the
+ * `Labels:` header plus the `State:` line (the state names a label group,
+ * so both join the same reading), the state roles map through the resolved
+ * vocabulary, and the file's last write stands in for createdAt: the store
+ * records no creation instant. `reporterActivity` is false by definition:
+ * the `## Comments` log carries no authors and the headers no label-applied
+ * time, so bucket three cannot be derived here. A closed file stays out,
+ * matching the open-only issue list the GitHub backend reads.
+ */
+function readAttention(labels: ResolvedLabels, dir: string, out: AttentionItem[]): void {
+	if (!existsSync(dir)) return;
+	for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+		byString(a.name, b.name),
+	)) {
+		const match = TICKET_FILE_RE.exec(entry.name);
+		if (!entry.isFile() || match === null) continue;
+		const file = path.join(dir, entry.name);
+		const doc = parseDoc(readFileSync(file, "utf8"));
+		if (headerValue(doc.header, "Status") === "closed") continue;
+		const carried = splitLabels(headerValue(doc.header, "Labels") ?? "");
+		const stateLine = headerValue(doc.header, "State");
+		if (stateLine !== undefined && stateLine !== "") carried.push(stateLine);
+		const state = attentionState(labels, carried);
+		out.push({
+			ref: Number(match[1]),
+			title: bodyValue(doc.body, "Delivers"),
+			labels: carried,
+			stateRoles: state.roles,
+			conflict: state.conflict,
+			createdAt: new Date(statSync(file).mtimeMs).toISOString(),
+			authorAssociation: null,
+			isPr: false,
+			reporterActivity: false,
+		});
+	}
 }
 
 /** The body's lines with its closing newline dropped, so renderDoc can add exactly one back. */

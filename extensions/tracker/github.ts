@@ -52,7 +52,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { hasCode } from "../fsutil.ts";
 import type { ParsedPlan, PlanWave } from "../plangrammar.ts";
-import type { Ref, Ticket, TrackerBackend } from "./core.ts";
+import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
+import { attentionState } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { LabelEntry, ResolvedLabels } from "./labels.ts";
 import { LABEL_VOCABULARY } from "./labels.ts";
@@ -507,6 +508,56 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			return tickets;
 		},
 
+		async listAttention() {
+			// One list over every open issue and one over every open PR: the
+			// buckets need the unlabeled items too, so no label filters either
+			// call. gh spaces issues and PRs over one number space, so the two
+			// lists never collide on a ref.
+			const items: AttentionItem[] = [];
+			const issueList = [
+				"issue",
+				"list",
+				"--repo",
+				repo,
+				"--state",
+				"open",
+				"--limit",
+				"500",
+				"--json",
+				"number,title,labels,createdAt",
+			];
+			for (const entry of readArray(run(issueList), issueList)) {
+				const item = attentionItem(entry, labels, false);
+				if (item !== null) items.push(item);
+			}
+			const prList = [
+				"pr",
+				"list",
+				"--repo",
+				repo,
+				"--state",
+				"open",
+				"--limit",
+				"500",
+				"--json",
+				"number,title,labels,createdAt,authorAssociation",
+			];
+			for (const entry of readArray(run(prList), prList)) {
+				const item = attentionItem(entry, labels, true);
+				if (item !== null) items.push(item);
+			}
+			// Bucket three is per needs-info item: the label-applied event and
+			// the comments of that one issue decide it, so only those issues
+			// cost the two extra reads.
+			for (const item of items) {
+				if (item.stateRoles.includes("needs-info")) {
+					item.reporterActivity = await reporterSpoke(repo, labels, run, item.ref);
+				}
+			}
+			items.sort((a, b) => byString(a.createdAt, b.createdAt) || a.ref - b.ref);
+			return items;
+		},
+
 		async claim(ref, who) {
 			await write(["issue", "edit", String(ref), "--repo", repo, "--add-assignee", who]);
 		},
@@ -718,6 +769,126 @@ function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | nu
 		blockers: blockerNumbers(issue["blockedBy"]),
 		parent: parentRef(issue["parent"]),
 	};
+}
+
+/**
+ * One listed issue or PR as the attention read model, or null when the entry
+ * carries no number. The state roles map through the resolved vocabulary, so
+ * a renamed label still reads and a foreign one never does.
+ */
+function attentionItem(
+	entry: unknown,
+	labels: ResolvedLabels,
+	isPr: boolean,
+): AttentionItem | null {
+	if (!isRecord(entry) || typeof entry["number"] !== "number") return null;
+	const carried = names(entry["labels"]);
+	const state = attentionState(labels, carried);
+	return {
+		ref: entry["number"],
+		title: typeof entry["title"] === "string" ? entry["title"] : "",
+		labels: carried,
+		stateRoles: state.roles,
+		conflict: state.conflict,
+		createdAt: typeof entry["createdAt"] === "string" ? entry["createdAt"] : "",
+		authorAssociation:
+			isPr && typeof entry["authorAssociation"] === "string" ? entry["authorAssociation"] : null,
+		isPr,
+		reporterActivity: false,
+	};
+}
+
+/**
+ * True when the issue's reporter commented after the resolved needs-info
+ * label last went on. The latest `labeled` event for that label names the
+ * application, and one comment authored by the issue's reporter after that
+ * instant is the activity bucket three waits for. No such event reads as
+ * never applied: without the instant there is nothing to compare against,
+ * so the item stays out.
+ */
+function reporterSpoke(
+	repo: string,
+	labels: ResolvedLabels,
+	run: (args: string[]) => RunGhResult,
+	ref: Ref,
+): boolean {
+	const eventsArgs = ["api", `repos/${repo}/issues/${ref}/events`];
+	const applied = lastLabeledAt(readArray(run(eventsArgs), eventsArgs), labels.state["needs-info"]);
+	if (applied === null) return false;
+	const viewArgs = ["issue", "view", String(ref), "--repo", repo, "--json", "author,comments"];
+	const view = run(viewArgs);
+	const reporter = issueReporter(view, viewArgs);
+	if (reporter === null) return false;
+	return commentTimes(view, viewArgs).some(
+		(comment) =>
+			comment.login.toLowerCase() === reporter.toLowerCase() &&
+			afterInstant(comment.createdAt, applied),
+	);
+}
+
+/** The `created_at` of the last `labeled` event for `name`, or null when the events carry none. */
+function lastLabeledAt(events: unknown[], name: string): string | null {
+	let found: string | null = null;
+	for (const event of events) {
+		if (!isRecord(event) || event["event"] !== "labeled") continue;
+		const label = event["label"];
+		if (!isRecord(label) || label["name"] !== name) continue;
+		if (typeof event["created_at"] === "string") found = event["created_at"];
+	}
+	return found;
+}
+
+/** The reporter's login from one `issue view --json author,comments`, or null when the output does not name one. */
+function issueReporter(result: RunGhResult, args: string[]): string | null {
+	const parsed = readObject(result, args);
+	const author = parsed["author"];
+	return isRecord(author) && typeof author["login"] === "string" ? author["login"] : null;
+}
+
+/** The `{login, createdAt}` pairs of one `issue view --json author,comments`; a comment with no author or time contributes nothing. */
+function commentTimes(result: RunGhResult, args: string[]): { login: string; createdAt: string }[] {
+	const list = readObject(result, args)["comments"];
+	if (!Array.isArray(list)) {
+		throw new TrackerError(
+			`gh ${args.join(" ")} printed comments this backend could not read: ${result.stdout.trim()}`,
+			1,
+			args,
+			result.stderr,
+		);
+	}
+	return list.flatMap((entry) => {
+		if (!isRecord(entry)) return [];
+		const author = entry["author"];
+		if (!isRecord(author) || typeof author["login"] !== "string") return [];
+		if (typeof entry["createdAt"] !== "string") return [];
+		return [{ login: author["login"], createdAt: entry["createdAt"] }];
+	});
+}
+
+/** The stdout as one JSON object, or a failure naming the command and what it printed. */
+function readObject(result: RunGhResult, args: string[]): Record<string, unknown> {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(result.stdout);
+	} catch {
+		parsed = undefined;
+	}
+	if (!isRecord(parsed)) {
+		throw new TrackerError(
+			`gh ${args.join(" ")} printed an object this backend could not read: ${result.stdout.trim()}`,
+			1,
+			args,
+			result.stderr,
+		);
+	}
+	return parsed;
+}
+
+/** True when the ISO instant `a` parses later than `b`; an instant that does not parse is never after. */
+function afterInstant(a: string, b: string): boolean {
+	const at = Date.parse(a);
+	const by = Date.parse(b);
+	return !Number.isNaN(at) && !Number.isNaN(by) && at > by;
 }
 
 /** The parent issue's number, or null when the issue has none: the field is null or absent, or carries no number. */

@@ -16,6 +16,7 @@
 
 import type { ParsedPlan, PlanLintViolation, PlanTask } from "../plangrammar.ts";
 import { isFTask } from "../plangrammar.ts";
+import type { ResolvedLabels } from "./labels.ts";
 import type { Roadmap, RoadmapItem } from "./roadmap.ts";
 
 /** A GitHub issue number, the local ticket file's `NN` as an integer, or `0` for the local spec. */
@@ -81,6 +82,64 @@ export interface TicketInput {
 }
 
 /**
+ * One raw issue or PR as `listAttention` reads it, the read model the
+ * attention verb buckets: the title, the labels the tracker carries, the
+ * state group of those labels named by resolved role, and the facts that
+ * decide the buckets. `listTickets` stays plan-tickets-only; this is the
+ * raw-issue side of the same store.
+ */
+export interface AttentionItem {
+	ref: Ref;
+	title: string;
+	/** Every label the item carries, as the tracker names them. */
+	labels: string[];
+	/**
+	 * The state-group roles of `labels`, in vocabulary order: one role when
+	 * the item sits in one triage state, two or more only when the one-state
+	 * rule is broken (`conflict`), none when it carries no state label. A
+	 * label no resolved state name matches contributes nothing.
+	 */
+	stateRoles: string[];
+	/** True when two or more labels of the resolved state group ride along. */
+	conflict: boolean;
+	/** ISO instant the item was created; the store's stand-in where it keeps none. */
+	createdAt: string;
+	/** GitHub's `author_association` (`OWNER`, `MEMBER`, `COLLABORATOR`, ...), or null where the store cannot say. */
+	authorAssociation: string | null;
+	/** True for a pull request. */
+	isPr: boolean;
+	/**
+	 * True when the reporter spoke after the needs-info label went on, the
+	 * fact bucket three waits for. Only GitHub can say it: the local store's
+	 * comment log carries no authors and its headers no label-applied time,
+	 * so the local backend reports false and its bucket stays empty.
+	 */
+	reporterActivity: boolean;
+}
+
+/** The state-group reading of one item's carried labels: the roles and the one-state-rule conflict. */
+export interface AttentionState {
+	/** The resolved state roles of the carried labels, in vocabulary order. */
+	roles: string[];
+	/** True when two or more labels of the resolved state group ride along. */
+	conflict: boolean;
+}
+
+/**
+ * The state-group reading of the labels an item carries, through the
+ * resolved vocabulary: a carried label counts when it is the resolved name
+ * of a state role, so a renamed label still maps and a foreign one never
+ * does. Roles come back in vocabulary order regardless of label order.
+ */
+export function attentionState(labels: ResolvedLabels, carried: string[]): AttentionState {
+	const roles: string[] = [];
+	for (const [role, name] of Object.entries(labels.state)) {
+		if (carried.includes(name)) roles.push(role);
+	}
+	return { roles, conflict: roles.length >= 2 };
+}
+
+/**
  * What a tracker backend does for a published plan. `publishSpec` and
  * `publishTicket` return the ref the store assigned, so a resumed publish
  * can restate the edges with `addEdge`; `listTickets` returns every ticket
@@ -118,6 +177,13 @@ export interface TrackerBackend {
 	/** Post `text` verbatim as a comment on the issue. */
 	comment(ref: Ref, text: string): Promise<void>;
 	listTickets(): Promise<Ticket[]>;
+	/**
+	 * The raw issues and PRs triage reads, each bucket's raw material: the
+	 * items oldest first, with `reporterActivity` set only where the store
+	 * can derive it. Plan tickets are not raw issues and stay out; the
+	 * bucketing and the external-PR filter stay with the caller.
+	 */
+	listAttention(): Promise<AttentionItem[]>;
 	claim(ref: Ref, who: string): Promise<void>;
 	dispose(): void;
 }
