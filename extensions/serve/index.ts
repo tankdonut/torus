@@ -613,6 +613,13 @@ function githubRouteRefusal(
 	if (event === "issue_comment") {
 		return issueCommentGateRefusal(trigger, github, payload);
 	}
+	if (event === "issues") {
+		const action = payload.action;
+		const label = nestedString(payloadField(payload, "label"), "name");
+		if (action !== "labeled" || label !== github.needsInfoLabel) {
+			return `issues fire on trigger "${trigger.name}": only the needs-info labeling is served (got action ${JSON.stringify(action ?? null)}, label ${JSON.stringify(label ?? null)})`;
+		}
+	}
 	return null;
 }
 
@@ -992,6 +999,9 @@ async function handleWebhookRequest(
 		) {
 			persistLabeler(github.repo, issueNumber, applier);
 		}
+		// The labeled fire only records provenance: the re-triage chain
+		// fires on the reporter's comment, never at label time.
+		return sendJson(res, 200, { ok: true, persisted: true });
 	}
 	if (github.driver === "auto") {
 		return fireAutoRun(res, route.trigger, github, payload);

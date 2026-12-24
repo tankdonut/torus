@@ -1007,9 +1007,42 @@ function plantLabeler(issueNumber, login) {
 }
 
 function persistedLabelers() {
-	const state = JSON.parse(readFileSync(triggersStateFile(), "utf8"));
+	let raw;
+	try {
+		raw = readFileSync(triggersStateFile(), "utf8");
+	} catch {
+		return {};
+	}
+	const state = JSON.parse(raw);
 	return state["tankdonut/torus"]?.labelers ?? {};
 }
+
+test("an issues fire that is not the needs-info labeling is refused", async () => {
+	registry.resetRegistryForTesting();
+	freshTriggersState();
+	freshArgsDir();
+	mkdirSync(GH_CHECKOUT, { recursive: true });
+	writeReissueServeConfig();
+	const boot = await captureStdout(() => serve.startServe({ port: 0 }));
+	openHandles.push(boot.result);
+	const hookUrl = `http://127.0.0.1:${boot.result.port}/hook/reissue`;
+	const opened = await postGithub(
+		hookUrl,
+		"issues",
+		JSON.stringify(labeledPayload({ action: "opened" })),
+	);
+	assert.equal(opened.status, 404, "an opened issues fire is not served");
+	await opened.arrayBuffer();
+	const otherLabel = await postGithub(
+		hookUrl,
+		"issues",
+		JSON.stringify(labeledPayload({ label: { name: "bug" } })),
+	);
+	assert.equal(otherLabel.status, 404, "labeling with a different label is not served");
+	await otherLabel.arrayBuffer();
+	assert.deepEqual(persistedLabelers(), {}, "nothing persists for a refused fire");
+	assert.equal(readdirSync(ARGS_DIR).length, 0, "no chain fired");
+});
 
 test("validateTriggers requires needsInfoLabel when events include issue_comment", () => {
 	const base = {
@@ -1069,6 +1102,11 @@ test("a labeled fire with the needs-info label persists the applier login per is
 			persistedLabelers()[String(REISSUE_ISSUE)],
 			STRANGER,
 			"a re-label overwrites the persisted applier",
+		);
+		assert.equal(
+			readdirSync(ARGS_DIR).length,
+			0,
+			"the labeled fire persists without firing the chain",
 		);
 	} finally {
 		process.env.TORUS_ENGINE_BIN = prevBin;

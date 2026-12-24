@@ -244,6 +244,8 @@ The `needsInfoLabel` string is the operator-configured label that marks the need
 2. A persisted labeler: a `labeled` fire whose label equals `needsInfoLabel` writes the applier's login to `triggers-state.json` as `state[<repo>].labelers[<issue number>]`. A re-label overwrites the entry, so the anchor is always the last account that applied the label.
 3. Author: `payload.comment.user.login` equals `payload.issue.user.login`. A comment from any other account is refused regardless of the labels or the persisted entry.
 
+**What fires and what only records.** The `issues` fire where the needs-info label lands persists the applier and answers 200 without starting a chain: the re-triage decision is not undone at label time, and no other `issues` action (opened, edited, unlabeled, closed, or a different label) is served at all. Only the reporter's `created` comment on an issue that still wears the label fires the chain.
+
 **What the chain runs under.** The unattended driver-auto stage chain runs under the CI trust profile: start the serve process with `TORUS_AUTOMODE_PROFILE=ci` (the full posture in [docs/configuration.md](configuration.md)). The profile keeps every guard registered and bash judged even when the environment carries `TORUS_PERMISSION_MODE=bypass`, so the `tracker state` call in the driven checkout runs with the same egress and exfil deny floor an unattended CI job would have.
 
 **The external pull request boundary.** The recipe carries no `pr` block and feeds no auto-merge workflow: a pull request the reply mentions is discovery-only, never auto-merged. The chain may read it as context; merging stays a human's action.
