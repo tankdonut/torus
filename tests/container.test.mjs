@@ -565,6 +565,82 @@ test("container: ci.yml builds each platform once, tests the pushed digest, merg
 	}
 });
 
+test("container: both amd64 jobs run the dev gate inside the image", () => {
+	// The gate target carries the definition's six commands, in order.
+	const start = makeSh.indexOf("\tdev-gate)");
+	assert.ok(start !== -1, "make.sh must define a dev-gate target");
+	const gate = makeSh.slice(start, makeSh.indexOf("\n\t;;", start));
+	const commands = [
+		"npm ci",
+		"./make.sh check",
+		"./make.sh build",
+		"./make.sh harness-test",
+		"helm lint --strict --quiet deploy/helm/torus",
+		"node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/helm-chart.test.mjs",
+		"npm run site:build",
+	];
+	let at = 0;
+	for (const command of commands) {
+		const found = gate.indexOf(command, at);
+		assert.ok(found !== -1, `dev-gate must run ${command} (in definition order)`);
+		at = found + command.length;
+	}
+	assert.ok(
+		gate.includes('echo "dev-gate: all green"'),
+		"dev-gate must end with its all-green echo",
+	);
+	// Each amd64 job (PR + main publish path) runs the gate inside the image
+	// under test with the checkout bind-mounted at /workspace.
+	const prJob = ciWorkflow.slice(
+		ciWorkflow.indexOf("  container-pr:"),
+		ciWorkflow.indexOf("\n  container:\n"),
+	);
+	const mainJob = ciWorkflow.slice(
+		ciWorkflow.indexOf("\n  container:\n"),
+		ciWorkflow.indexOf("\n  container-arm64:"),
+	);
+	for (const [name, job] of [
+		["container-pr", prJob],
+		["container", mainJob],
+	]) {
+		assert.ok(job.includes("Dev gate inside the image"), `${name} must run the dev gate step`);
+		const suite = job.indexOf("Container test suite");
+		const step = job.indexOf("Dev gate inside the image");
+		assert.ok(
+			suite !== -1 && step > suite,
+			`${name} must run the dev gate after the container test suite`,
+		);
+		for (const fragment of [
+			"./make.sh dev-gate",
+			"--entrypoint bash",
+			'--user "$(id -u):$(id -g)"',
+			"-e HOME=/tmp/torus-home",
+			"-e CI=1",
+			"-e HUSKY=0",
+			'-v "$GITHUB_WORKSPACE":/workspace',
+			"-w /workspace",
+			"-lc './make.sh dev-gate'",
+		]) {
+			assert.ok(job.includes(fragment), `${name}'s dev gate step must carry ${fragment}`);
+		}
+		assert.ok(
+			/actions\/checkout@[^\n]*\n {8}with:\n {10}fetch-depth: 0/.test(job),
+			`${name}'s checkout must fetch full history (the gate's site build needs it)`,
+		);
+	}
+});
+
+test("container: container-arm64 does not run the dev gate", () => {
+	const arm64Job = ciWorkflow.slice(
+		ciWorkflow.indexOf("\n  container-arm64:"),
+		ciWorkflow.indexOf("\n  container-publish:\n"),
+	);
+	assert.ok(
+		!arm64Job.includes("Dev gate inside the image"),
+		"container-arm64 must not gain the dev gate step (amd64 jobs only)",
+	);
+});
+
 const GATED = process.env.TORUS_CONTAINER_TESTS === "1";
 const IMAGE = process.env.TORUS_IMAGE ?? "torus:dev";
 test("container: the harness image publishes after the torus tags, tested amd64 first, multi-arch after", () => {
@@ -916,6 +992,30 @@ test("container: tmux can run headless sessions (docker-gated)", (t) => {
 		60_000,
 	);
 	assert.equal(run.status, 0, `tmux headless smoke failed: ${describeResult(run)}`);
+});
+
+test("container: seeded toolchains answer from a foreign uid (docker-gated)", (t) => {
+	if (!gated(t)) return;
+	requireImage();
+	// The /usr/local/bin symlinks for the seeded toolchains must resolve for
+	// any uid, not just the image's own: a bind-mounted workspace checkout is
+	// worked as the runner's uid (1001 on this repo's CI), and /home/torus
+	// mode bits would otherwise leave every seeded binary dangling there.
+	const run = dockerRun(
+		[
+			"run",
+			"--rm",
+			"--entrypoint",
+			"sh",
+			"--user",
+			"1001:1001",
+			IMAGE,
+			"-c",
+			"bun --version && go version && biome --version && helm version --short",
+		],
+		60_000,
+	);
+	assert.equal(run.status, 0, `seeded toolchains must answer as uid 1001: ${describeResult(run)}`);
 });
 
 test("container: non-root user with writable torus home (docker-gated)", (t) => {

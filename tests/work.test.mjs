@@ -344,16 +344,33 @@ test("resolvePlan refuses a plan filed under a foreign project state key", () =>
 });
 
 test("resolvePlan by stem names a plan stranded in the dot-dashed twin dir", () => {
-	const twin = projectDir().replaceAll(".", "-");
-	plantPlanIn(path.join(twin, "plans"), "2026-11-11-stranded", "- [ ] 1. A\n");
-	const res = resolvePlan("2026-11-11-stranded");
-	assert.ok("error" in res, "stem must not silently miss a twin-dir plan");
-	assert.match(res.error, /phantom twin state dir/);
-	assert.ok(res.error.includes(path.basename(twin)), `names the twin key: ${res.error}`);
-	assert.ok(res.error.includes("2026-11-11-stranded.md"), `names the stranded file: ${res.error}`);
-	const miss = resolvePlan("never-planted-anywhere");
-	assert.ok("error" in miss);
-	assert.doesNotMatch(miss.error, /phantom twin/);
+	// The twin diverges from the canonical dir only when the cwd's project key
+	// carries dots; at a dotless checkout (/workspace, a CI runner path) twin
+	// == canonical and the refusal degrades to a plain miss. chdir into a
+	// dotted temp project so the twin shape is the test's own, not the
+	// checkout's.
+	const dotted = mkdtempSync(path.join(tmpdir(), "work.twin-"));
+	const realCwd = process.cwd();
+	const restoreEnv = stripEngineEnv();
+	try {
+		process.chdir(dotted);
+		const twin = path.join(projectDir(), "plans").replaceAll(".", "-");
+		plantPlanIn(twin, "2026-11-11-stranded", "- [ ] 1. A\n");
+		const res = resolvePlan("2026-11-11-stranded");
+		assert.ok("error" in res, "stem must not silently miss a twin-dir plan");
+		assert.match(res.error, /phantom twin state dir/);
+		assert.ok(res.error.includes(path.basename(twin)), `names the twin key: ${res.error}`);
+		assert.ok(
+			res.error.includes("2026-11-11-stranded.md"),
+			`names the stranded file: ${res.error}`,
+		);
+		const miss = resolvePlan("never-planted-anywhere");
+		assert.ok("error" in miss);
+		assert.doesNotMatch(miss.error, /phantom twin/);
+	} finally {
+		process.chdir(realCwd);
+		restoreEnv();
+	}
 });
 
 test("resolvePlan sanitizes hostile slugs to the filesystem-safe charset", () => {

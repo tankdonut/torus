@@ -73,6 +73,16 @@ case "$cmd" in
 		./make.sh smoke
 		echo "check: all green"
 		;;
+	dev-gate)
+		npm ci
+		./make.sh check
+		./make.sh build
+		./make.sh harness-test
+		helm lint --strict --quiet deploy/helm/torus
+		node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/helm-chart.test.mjs
+		npm run site:build
+		echo "dev-gate: all green"
+		;;
 	npmrc)
 		if [[ -f .npmrc ]]; then
 			echo ".npmrc already exists:"

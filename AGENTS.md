@@ -12,6 +12,7 @@
 | Lint all | `npm run lint` (biome + markdownlint) |
 | Auto-fix lint+format | `npm run lint:fix` |
 | Full gate | `./make.sh check` (typecheck + lint + test + smoke) |
+| Run the in-image dev gate | `./make.sh dev-gate` |
 | Build binary | `./make.sh build` |
 | Generate the payload-native lock (needs the npm registry) | `node scripts/generate-payload-lock.mjs` |
 | Pack the embedded dependency tree (needs the npm registry) | `node scripts/pack-payload-tree.mjs` |

@@ -222,6 +222,10 @@ RUN set -eux; \
         target="$(readlink -f "$bin")"; ln -sfn "$target" "/usr/local/bin/$(basename "$bin")"; \
     done; \
     rm -rf /home/torus/seeded-bin /tmp/seed; \
+    # The installs live under $HOME/.asdf; the symlinks must resolve for any
+    # uid (bind-mounted checkouts are worked as the runner's uid), so the home
+    # itself stays traversable. Nothing secret is baked under it.
+    chmod 755 /home/torus; \
     su torus -c 'go version && bun --version && biome --version && helm version --short'
 USER torus
 

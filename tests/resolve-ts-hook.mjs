@@ -11,6 +11,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // toasts. osNotify reads the var at call time, so tests can still opt in.
 process.env.TORUS_NOTIFY = "0";
 
+// The suite must run with main-session semantics no matter which shell invokes
+// it: an agent-spawned shell carries TORUS_ENGINE_CHILD=1 (child sessions are
+// no-ops for spooling and auto-titling) and its dispatcher's TORUS_STATE_DIR
+// pin, which would otherwise steer projectStateDir at real user state.
+delete process.env.TORUS_ENGINE_CHILD;
+delete process.env.TORUS_STATE_DIR;
+
+// Credential-gated model resolution is presence-only (hasCredential never reads
+// the value), so every test file sees a consistent provider surface whether the
+// host leaks real keys or runs hermetic (CI, the container image). Tests that
+// assert the credential-less behavior delete these themselves.
+for (const presenceKey of ["ZAI_API_KEY", "OPENCODE_API_KEY", "RADIUS_API_KEY"]) {
+	if (process.env[presenceKey] === undefined) process.env[presenceKey] = "torus-test-dummy";
+}
+
 // Share V8 compile output on disk: a full suite spawns ~90 child processes
 // over the same TS import graph, so after the first one populates the cache
 // the rest skip re-parsing and re-stripping those modules. Best-effort: an

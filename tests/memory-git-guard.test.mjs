@@ -56,6 +56,13 @@ test("extension writes commit as torus and install the guard hook", async () => 
 });
 
 test("agent-run git commit on the store is refused by the pre-commit hook", () => {
+	// A hermetic run has no ambient gitconfig, and git's ident check preempts
+	// the pre-commit hook ("Author identity unknown" instead of the refusal
+	// this test exists to assert). Seed a store-local identity so the negative
+	// commit dies at the hook; the extension's own commits pass -c overrides
+	// above any local config, so the canary assertions are unaffected.
+	plainGit(["config", "user.email", "agent@example.test"]);
+	plainGit(["config", "user.name", "agent"]);
 	writeFileSync(path.join(store, "entries", "intruder.md"), "---\ntopic: intruder\n---\n", "utf8");
 	const add = plainGit(["add", "--", "entries/intruder.md"]);
 	assert.equal(add.status, 0, "staging is not what the hook guards");

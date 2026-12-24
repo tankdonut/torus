@@ -77,7 +77,10 @@ chmodSync(HEAD_ERROR_ENGINE, 0o755);
 const ALL_ERROR_ENGINE = path.join(ENGINE_DIR, "all-error-engine.sh");
 writeFileSync(
 	ALL_ERROR_ENGINE,
-	'#!/bin/sh\necho \'{"type":"error","error":"503 upstream drain\\nretry later"}\'\nexit 0\n',
+	// printf %s: echo's backslash handling varies by build (Debian dash turns
+	// the \\n into a real newline, splitting the JSON record across two lines),
+	// while %s keeps the escape literal in the emitted JSON everywhere.
+	'#!/bin/sh\nprintf \'%s\\n\' \'{"type":"error","error":"503 upstream drain\\nretry later"}\'\nexit 0\n',
 	"utf8",
 );
 chmodSync(ALL_ERROR_ENGINE, 0o755);

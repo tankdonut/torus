@@ -17,6 +17,30 @@ const siteRoot = fileURLToPath(new URL("../", import.meta.url));
 const repoRoot = resolve(siteRoot, "..");
 const outPath = resolve(siteRoot, "src", "stats", "repo.json");
 
+// A bind-mounted worktree checkout (the dev-container gate) carries a .git
+// file pointing at the host's gitdir, which does not exist in the container,
+// so the stats below cannot be re-derived there. Keep the previously
+// generated repo.json — the same checkout generated it where git resolves —
+// instead of zeroing the landing's numbers; without any prior file, fail
+// loudly rather than build a site of fabricated zeros.
+try {
+	execFileSync("git", ["rev-parse", "--show-toplevel"], {
+		cwd: repoRoot,
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+} catch {
+	if (existsSync(outPath)) {
+		console.error(
+			"site: repo-stats — git metadata not resolvable here; keeping the existing repo.json",
+		);
+		process.exit(0);
+	}
+	console.error(
+		"site: repo-stats — git metadata not resolvable and no prior repo.json; run where the checkout's git dir resolves",
+	);
+	process.exit(1);
+}
+
 const git = (args) => execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
 const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
 

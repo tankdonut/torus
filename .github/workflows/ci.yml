@@ -176,6 +176,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .tool-versions
@@ -198,6 +200,18 @@ jobs:
           cache-to: type=gha,mode=max,scope=torus-amd64
       - name: Container test suite
         run: ./make.sh image-test torus:ci
+      - name: Dev gate inside the image
+        run: |
+          docker run --rm \
+            --entrypoint bash \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp/torus-home \
+            -e CI=1 \
+            -e HUSKY=0 \
+            -v "$GITHUB_WORKSPACE":/workspace \
+            -w /workspace \
+            torus:ci \
+            -lc './make.sh dev-gate'
 
   # The kagent harness adapter: Go vet + tests, then a compile of the
   # builder stage only. The runtime stage's FROM has no default (the
@@ -239,6 +253,8 @@ jobs:
           echo "::error::publishing workflow copied to ${GITHUB_REPOSITORY}"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .tool-versions
@@ -282,6 +298,18 @@ jobs:
           docker tag "ghcr.io/tankdonut/torus@${{ steps.build.outputs.digest }}" torus:ci
       - name: Container test suite
         run: ./make.sh image-test torus:ci
+      - name: Dev gate inside the image
+        run: |
+          docker run --rm \
+            --entrypoint bash \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp/torus-home \
+            -e CI=1 \
+            -e HUSKY=0 \
+            -v "$GITHUB_WORKSPACE":/workspace \
+            -w /workspace \
+            torus:ci \
+            -lc './make.sh dev-gate'
 
   # Native arm64 runner (free for public repos) — no QEMU emulation tax. Runs
   # parallel with the amd64 job; its digest is only ever tagged by

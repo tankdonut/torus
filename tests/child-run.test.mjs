@@ -31,9 +31,12 @@ test("timeout: a child that dies on SIGTERM resolves quickly with status null", 
 
 test("timeout: a child that ignores SIGTERM gets SIGKILL after the grace period", async () => {
 	// trap "" TERM makes the shell refuse SIGTERM; only the SIGKILL escalation
-	// ends it, so the wall time proves the full ladder fired.
+	// ends it, so the wall time proves the full ladder fired. exec replaces the
+	// shell with the sleep so the TERM-ignoring process is the direct child:
+	// without it a bash /bin/sh forks a grandchild that inherits the ignored
+	// TERM and holds the stdio pipes for its full runtime after the shell dies.
 	const started = Date.now();
-	const run = await runChild("sh", ["-c", 'trap "" TERM; sleep 30'], { timeoutMs: 150 });
+	const run = await runChild("sh", ["-c", 'trap "" TERM; exec sleep 30'], { timeoutMs: 150 });
 	const elapsed = Date.now() - started;
 	assert.equal(run.status, null);
 	assert.ok(
