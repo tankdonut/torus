@@ -23,6 +23,7 @@ export const DOC_ROUTES = new Map([
 	["docs/efficiency.md", "/docs/efficiency/"],
 	["docs/instructions.md", "/docs/instructions/"],
 	["docs/skills.md", "/docs/skills/"],
+	["docs/skills-guide.md", "/docs/skills-guide/"],
 	["docs/efficiency.html", "/docs/efficiency.html"],
 	["docs/bench-records.json", "/docs/bench-records.json"],
 ]);

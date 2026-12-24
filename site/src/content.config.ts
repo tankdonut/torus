@@ -23,6 +23,7 @@ const docs = defineCollection({
 			"docs/efficiency.md",
 			"docs/instructions.md",
 			"docs/skills.md",
+			"docs/skills-guide.md",
 			"SECURITY.md",
 			"CHANGELOG.md",
 		],
