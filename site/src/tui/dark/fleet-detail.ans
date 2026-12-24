@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [3m[38;2;150;160;164mI need the remaining parts of registry.ts to summarize exports from lines 558-1520. Let me read the remaining chunks: 561-1000,
-[0m [3m[38;2;150;160;164m1000-1520.[0m
 
- Reading the remaining sections of registry.ts.
+[39m One more read for the truncated middle of fsutil.ts.
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215m~/torus/extensions/registry.ts[38;2;205;154;34m:561-1010[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/fsutil.ts[38;2;205;154;34m:190-519[39m
 
 
+[49m [3m[38;2;150;160;164mI now have everything. A couple of registry exports I should double-check details on: startDelegation (line 897), attachSessionId
+[0m [3m[38;2;150;160;164m(1000), updateDelegation (1021), finishDelegation (1072), registryShutdown (1561), normalizeHandle (has no doc comment — its behavior
+[0m [3m[38;2;150;160;164mis evident), sessionPersona/setSessionPersona (self-evident), TeamMemberRecord/TeamRecord (interfaces). Also [0m[38;2;167;152;215mattachControl[3m[38;2;150;160;164m doc. Let me
+[0m [3m[38;2;150;160;164mquickly read lines 281-460 and 880-1080 and 1541-1601 for accuracy? I have decent context already from the awk output. Let me check
+[0m [3m[38;2;150;160;164mstartDelegation/finishDelegation/attachSessionId/updateDelegation/registryShutdown doc comments quickly.[0m
 
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215m~/torus/extensions/registry.ts[38;2;205;154;34m:1011-1530[39m
-
-
-[49m [3m[38;2;150;160;164mI now have most of what I need. A few gaps in the middle (lines ~780-960 for TeamRecord/teams, repoRoot, listDelegations,
-[0m [3m[38;2;150;160;164mresetRegistryForTesting, DelegationStartOptions, startDelegation, and lines ~1214-1440 for rehydrate details, recoverRun,
-[0m [3m[38;2;150;160;164mrecoverSession). Let me quickly read lines 780-960 and 1214-1440 to confirm summaries for those exports.[0m
-
- Two gaps remain in the middle of registry.ts (teams/repoRoot/startDelegation section and recoverRun/recoverSession). Reading those
- ranges now.
+ Let me grab the remaining doc comments for a few registry functions I haven't seen fully.
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215m~/torus/extensions/registry.ts[38;2;205;154;34m:779-963[39m
+ [1m[38;2;222;224;225m$ awk 'NR>=885 && NR<=1080' extensions/registry.ts | grep -B8 "^export \(async \)\?function
+[0m[48;2;37;65;49m [1m[38;2;222;224;225m\(startDelegation\|attachSessionId\|updateDelegation\|finishDelegation\)" ; awk 'NR>=1541 && NR<=1601' extensions/registry.ts[0m[38;2;157;165;169m[48;2;37;65;49m (timeout
+[39m [38;2;157;165;169m15s)[39m
 
-
-
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215m~/torus/extensions/registry.ts[38;2;205;154;34m:1215-1409[39m
+ [38;2;157;165;169m... (94 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
+ [38;2;157;165;169m   for (const record of finished.slice(FINISHED_RECORDS_LIMIT)) {[39m
+ [38;2;157;165;169m      registry.delete(record.id);[39m
+ [38;2;157;165;169m      lastBeaconWrites.delete(record.id);[39m
+ [38;2;157;165;169m   }[39m
+ [38;2;157;165;169m}[39m
 
 
 [38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt4 · 38.4k→914 · $0.008 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt5 · 30.2k→711 · $0.007 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

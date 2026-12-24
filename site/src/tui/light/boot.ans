@@ -11,22 +11,22 @@
 
 [38;2;143;104;2m[Skills][39m
 [38;2;135;144;149m  agents-md, automode-setup, git-ops, lens-review, librarian-research, site-design, systematic-debugging, technical-writing,
-torus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-research, torus-retro, torus-roadmap,
-torus-tdd, torus-tracker, torus-triage[39m
+torus-domain-modeling, torus-execute, torus-lsp-setup, torus-plan, torus-plan-review, torus-prototype, torus-research, torus-retro,
+torus-roadmap, torus-tdd, torus-tracker, torus-triage[39m
 
 [38;2;143;104;2m[Extensions][39m
-[38;2;135;144;149m  acp, ask, astgrep, automode, browser, cc-safety-net, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards,
-handles, handoff, hashline, incognito, interactive, mcp, memory, monitor, notify, pathmask, prompts, providers, roster, sandbox,
+[38;2;135;144;149m  ask, astgrep, automode, browser, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards, handles, handoff,
+hashline, incognito, interactive, mcp, memory, model-fallback, monitor, notify, pathmask, prompts, providers, roster, sandbox,
 session-title, sessions, setup, team, todo, ui, vision, work, worktrees[39m
 
 
 
 
 
-[1m[38;2;116;89;180m◉ torus[0m[38;2;135;144;149m · [38;2;86;182;194mleader[38;2;135;144;149m · [38;2;86;182;194mglm-5.3-flash[38;2;135;144;149m · [38;2;86;182;194mhigh[38;2;135;144;149m · [1m[38;2;116;89;180mzai[0m[38;2;135;144;149m|opencode-go|radius · perm:default · [38;2;143;104;2mmcp:0[38;2;135;144;149m · [39msbx:off
+[1m[38;2;116;89;180m◉ torus[0m[38;2;135;144;149m · [38;2;86;182;194mleader[38;2;135;144;149m · [38;2;86;182;194mglm-5.3-flash[38;2;135;144;149m · [38;2;86;182;194mhigh[38;2;135;144;149m · zai|opencode-go|[1m[38;2;116;89;180mradius[0m[38;2;135;144;149m · perm:default · [38;2;143;104;2mmcp:0[38;2;135;144;149m · [39msbx:off
 
 [38;2;86;182;194m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [38;2;135;144;149m~/torus (main)[39m
-[38;2;135;144;149m0.0%/1.0M (auto)                                                                                              (zai) glm-5.3-flash • high
+[38;2;135;144;149m0.0%/1.0M (auto)                                                                                           (radius) glm-5.3-flash • high

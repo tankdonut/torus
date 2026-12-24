@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m[48;2;37;65;49m
 
-[49m [3m[38;2;150;160;164mI have fsutil.ts fully covered now. For registry.ts I need the remaining sections: lines 560-1560. Let me read those chunks.[0m
+[39m ┌──────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────────┐
+ │ [1mSymbol                              [0m │ [1mSummary                                                                              [0m │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mrepoRoot()[39m                           │ [38;2;167;152;215m$TORUS_ROOT[39m or the resolved repo root.                                                │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mparseLastTurnText(raw)[39m               │ Extracts the final assistant turn's text from a raw log.                              │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mreadFullRecordText(record)[39m           │ A record's complete final text read back from its delegation log; null if unreadable. │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mrehydrateFromLogs(currentSessionId?)[39m │ Rebuilds the registry from delegation logs when it's empty.                           │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mrecoverRun(id, sessionId?)[39m           │ Re-attaches a run by id, preferring a live record over the log.                       │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mrecoverSession(sessionId)[39m            │ Rehydrates all runs belonging to a resumed session.                                   │
+ ├──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [38;2;167;152;215mregistryShutdown(reason?)[39m            │ Session-shutdown hook: flushes late toasts and cleans up.                             │
+ └──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────────┘
 
-[48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:560-859[39m
+ </answer>
 
+ <next_steps>
+ Ready to proceed — no follow-up needed. If you plan to refactor either module, note that `registry.ts` is the largest extension
+ surface in the repo; `tests/` and the fleet/leader extensions consume most of these symbols, so grep a symbol name before changing its
+ signature.
+ </next_steps>
+ </results>
 
-
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:860-1159[39m
-
-
-[49m [3m[38;2;150;160;164mLet me read the last chunk of registry.ts (lines 1160-1560).[0m
-
-[48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1160-1559[39m
-
-
-[49m [3m[38;2;150;160;164mNow I have full coverage of both files. Let me also double-check the missing section of registry.ts between lines ~1366-1477
-[0m [3m[38;2;150;160;164m(recoverRun, recoverSession) since those were exported. Let me read lines 1366-1477 briefly to confirm the summaries for recoverRun
-[0m [3m[38;2;150;160;164mand recoverSession.[0m
-
- Let me verify the last two exported functions I haven't fully seen (recoverRun, recoverSession).
-
-[48;2;37;65;49m
- [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1366-1480[39m
-
-
-[38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt6 · 33.9k→858 · $0.009 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m3t · 16.9k→3.0k · $0.005 · 40s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a711-b3ea-7190-89[39m…
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
