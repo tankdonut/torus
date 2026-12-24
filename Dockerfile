@@ -28,6 +28,9 @@ ARG AST_GREP_SHA256_AARCH64=b39cfbc58da4b869a88b8a4bc57bd5deb0d24541e704cf7c257d
 ARG GH_VERSION=2.106.1
 ARG GH_SHA256_X86_64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
 ARG GH_SHA256_AARCH64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
+ARG ASDF_VERSION=0.20.2
+ARG ASDF_SHA256_X86_64=6d45e6fab12f50a259b5643adf06a2e77af30a87300b4402440eda09af467a6d
+ARG ASDF_SHA256_AARCH64=356e135a608bdfba34038c1f18c4b82434d7b6d546e30dbf372c61baaa2f442c
 
 FROM mirror.gcr.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
 
@@ -77,7 +80,7 @@ FROM mirror.gcr.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f66
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         tmux bubblewrap socat git ripgrep libnotify-bin ca-certificates curl unzip \
-        openssh-client procps jq tini \
+        openssh-client procps jq gawk gnupg tini \
     && rm -rf /var/lib/apt/lists/*
 
 # ARGs do not cross stages — re-declare.
@@ -88,6 +91,9 @@ ARG AST_GREP_SHA256_AARCH64
 ARG GH_VERSION
 ARG GH_SHA256_X86_64
 ARG GH_SHA256_AARCH64
+ARG ASDF_VERSION
+ARG ASDF_SHA256_X86_64
+ARG ASDF_SHA256_AARCH64
 
 # ast-grep publishes rust-triple zip assets per release tag (note: tags carry
 # no "v" prefix). Resolve the exact asset URL from the GitHub API so a rename
@@ -130,6 +136,23 @@ RUN set -eux; \
     rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${GH_ARCH}"; \
     gh --version
 
+# asdf ships one static binary per arch under a deterministic release URL, so
+# the download needs no API call. The tarball is verified against the recorded
+# sha256 for its arch before the binary is installed.
+RUN set -eux; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in \
+        amd64|x86_64) ASDF_ARCH="amd64"; ASDF_SHA256="${ASDF_SHA256_X86_64}" ;; \
+        arm64|aarch64) ASDF_ARCH="arm64"; ASDF_SHA256="${ASDF_SHA256_AARCH64}" ;; \
+        *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/asdf-vm/asdf/releases/download/v${ASDF_VERSION}/asdf-v${ASDF_VERSION}-linux-${ASDF_ARCH}.tar.gz" -o /tmp/asdf.tar.gz; \
+    echo "${ASDF_SHA256}  /tmp/asdf.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/asdf.tar.gz -C /tmp asdf; \
+    install -m 755 /tmp/asdf /usr/local/bin/asdf; \
+    rm -f /tmp/asdf /tmp/asdf.tar.gz; \
+    asdf version
+
 RUN npm i -g typescript-language-server@5.3.0 typescript@7.0.2
 
 # node images ship a `node` user at UID 1000 — free the uid for torus so
@@ -152,6 +175,59 @@ COPY --from=build --chown=torus:torus /build/dist/torus/bin/torus /usr/local/bin
 # (engine manually wiped, TORUS_ROOT overridden to a bad root) can still
 # npm-install in place.
 COPY --from=build --chown=torus:torus /out/torus /opt/torus
+
+# asdf's config: plugins come from the table below by URL, never from the
+# short-name repository, so neither a build nor a session fetches unpinned
+# asdf plugin code.
+USER torus
+RUN printf 'disable_plugin_short_name_repository = yes\nplugin_repository_last_check_duration = never\n' > /home/torus/.asdfrc
+
+# asdf plugin sources for the tools .tool-versions names, each pinned to a
+# commit: `asdf plugin add` takes no ref, so `plugin update` pins. A URL makes
+# the add skip the registry sync.
+RUN set -eux; \
+    asdf plugin add nodejs https://github.com/asdf-vm/asdf-nodejs.git && asdf plugin update nodejs 779c8dc84b3bdab38c2c80622d315c2c3267f74b; \
+    asdf plugin add bun https://github.com/cometkim/asdf-bun.git && asdf plugin update bun 804d9603c473ea616fa078f851fa8380246e2c7a; \
+    asdf plugin add golang https://github.com/asdf-community/asdf-golang.git && asdf plugin update golang a75b761963d8e6eda1a185c73476da8a75b8d300; \
+    asdf plugin add helm https://github.com/Antiarchitect/asdf-helm.git && asdf plugin update helm 3a6dcbba19ca2a7c4bd7c43eb0e2a35736e6bce7; \
+    asdf plugin add biome https://github.com/angellist/asdf-biome.git && asdf plugin update biome 7cbb9e0efb9dcb5b7788a44ba807e2fbd0b48bad; \
+    asdf plugin list --urls --refs
+
+# Seed: every toolchain .tool-versions names except nodejs, which the base
+# image provides at the same pin. The file is copied, never restated, so a pin
+# bump reaches the image with no Dockerfile edit. Each seeded executable is
+# linked into a staging directory.
+COPY .tool-versions /tmp/seed/.tool-versions
+RUN set -eux; \
+    mkdir -p /home/torus/seeded-bin; \
+    for entry in $(awk '$1 != "nodejs" && $1 !~ /^#/ && NF { print $1 "=" $2 }' /tmp/seed/.tool-versions); do \
+        plugin="${entry%%=*}"; version="${entry##*=}"; \
+        asdf install "$plugin" "$version"; \
+        install_dir="$(asdf where "$plugin" "$version")"; \
+        for rel in $(ASDF_INSTALL_PATH="$install_dir" ASDF_INSTALL_VERSION="$version" \
+            "$HOME/.asdf/plugins/$plugin/bin/list-bin-paths" 2>/dev/null || echo bin); do \
+            [ -d "$install_dir/$rel" ] || continue; \
+            for bin in "$install_dir/$rel"/*; do \
+                [ -f "$bin" ] && [ -x "$bin" ] && ln -sf "$bin" "/home/torus/seeded-bin/$(basename "$bin")"; \
+            done; \
+        done; \
+    done; \
+    ls -l /home/torus/seeded-bin
+
+# The seeded toolchains join the image's PATH through symlinks, so `docker run`
+# and the docker-gated tests in CI have them with no session. No asdf shim directory joins a PATH.
+USER root
+RUN set -eux; \
+    for bin in /home/torus/seeded-bin/*; do \
+        target="$(readlink -f "$bin")"; ln -sfn "$target" "/usr/local/bin/$(basename "$bin")"; \
+    done; \
+    rm -rf /home/torus/seeded-bin /tmp/seed; \
+    su torus -c 'go version && bun --version && biome --version && helm version --short'
+USER torus
+
+# The image is a development box: a session satisfies the checkout's own
+# .tool-versions. TORUS_TOOLCHAIN=0 turns that off for one session.
+ENV TORUS_TOOLCHAIN=1
 
 ENV TERM=xterm-256color
 ENV LANG=C.UTF-8

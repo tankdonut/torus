@@ -62,7 +62,7 @@ Not supported inside the container. `TORUS_SANDBOX` (and `TORUS_SANDBOX_DEFAULT`
 
 `.tool-versions` is the single source of truth for the node and bun versions. CI reads it (`setup-node` `node-version-file`, `setup-bun` `bun-version-file`); `./make.sh image` and the CI platform builds pass the bun pin as a build arg (the base image tag is digest-pinned in the Dockerfile and test-synced to the node pin here). Renovate's asdf updates move the container image versions with no separate bump.
 
-Three pins are renovate blind spots and must be bumped by hand. The Dockerfile `ARG AST_GREP_VERSION` is one. `ARG GH_VERSION` and its two per-arch checksum `ARG`s move together and are the second. The global npm pins for `typescript-language-server`/`typescript` are the third.
+Four pins are renovate blind spots and must be bumped by hand. The Dockerfile `ARG AST_GREP_VERSION` is one. `ARG GH_VERSION` and its two per-arch checksum `ARG`s move together and are the second. `ARG ASDF_VERSION` and its two checksum `ARG`s are the third. The global npm pins for `typescript-language-server`/`typescript` are the fourth. The asdf plugin commits in the plugin step are pinned beside them.
 
 Local build and test mechanics and the GHCR first-publish note live in [docs/contrib/internals.md](../contrib/internals.md).
 
@@ -79,4 +79,7 @@ Full-toolkit flavor:
 | typescript-language-server / typescript | global npm pins in the Dockerfile's `npm i -g` layer |
 | tmux, bubblewrap, socat, git, ripgrep, notify-send (libnotify), openssh-client, procps, jq, tini (PID 1) | apt (distro packages) |
 | git credential helper for github.com | baked `/home/torus/.gitconfig`: `gh auth git-credential` (the GitHub auth section) |
+| asdf | GitHub release pinned by the Dockerfile `ARG ASDF_VERSION`, each arch's tarball verified against a recorded sha256 |
+| go, bun, biome, helm | asdf installs seeded at build from this repository's `.tool-versions`, linked into `/usr/local/bin` |
+| asdf plugin sources (nodejs, bun, golang, helm, biome) | git commits pinned in the Dockerfile's plugin step |
 | bash, script, which | base image |

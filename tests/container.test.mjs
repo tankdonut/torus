@@ -36,6 +36,7 @@ function toolPin(plugin) {
 const nodePin = toolPin("nodejs");
 const astGrepPin = dockerfileArg("AST_GREP_VERSION");
 const ghPin = dockerfileArg("GH_VERSION");
+const asdfPin = dockerfileArg("ASDF_VERSION");
 
 test("container: bun version comes from .tool-versions; node base is a Dockerfile literal", () => {
 	const bunPin = toolPin("bun");
@@ -187,6 +188,83 @@ test("container: gh tarball is checksum-verified before extraction", () => {
 	assert.ok(
 		!step.includes("api.github.com"),
 		"the gh step must not resolve its asset through the GitHub API",
+	);
+});
+
+test("container: asdf tarball is checksum-verified before install", () => {
+	assert.ok(
+		asdfPin,
+		"Dockerfile must record ARG ASDF_VERSION — the asdf release tarball has no checksum",
+	);
+	for (const [name, arch] of [
+		["ASDF_SHA256_X86_64", "amd64"],
+		["ASDF_SHA256_AARCH64", "arm64"],
+	]) {
+		const recorded = dockerfileArg(name);
+		assert.ok(recorded, `Dockerfile must record ARG ${name} — the ${arch} tarball has no checksum`);
+		assert.match(recorded, /^[0-9a-f]{64}$/, `${name} must be a sha256 hex constant`);
+	}
+	// Slice from the asdf case arm on: the ast-grep and gh steps' own verify
+	// lines sit before it and cannot satisfy this guard.
+	const arm = /ASDF_SHA256="\$\{ASDF_SHA256_X86_64\}"/.exec(dockerfile);
+	assert.ok(
+		arm !== null,
+		"Dockerfile must keep the asdf x86_64 case arm, ASDF_SHA256 taken from the ASDF_SHA256_X86_64 ARG, on one line",
+	);
+	const step = dockerfile.slice(arm.index);
+	const verifyAt = step.indexOf("sha256sum -c -");
+	const installAt = step.indexOf("install -m 755 /tmp/asdf");
+	assert.ok(
+		verifyAt !== -1 && installAt !== -1 && verifyAt < installAt,
+		"the asdf tarball must pass sha256sum -c before install -m 755 /tmp/asdf",
+	);
+});
+
+test("container: every .tool-versions plugin has a URL-pinned asdf plugin row", () => {
+	const plugins = [...toolVersions.matchAll(/^([a-z][a-z0-9]*) (\S+)$/gm)].map((m) => m[1]);
+	assert.ok(plugins.length > 0, ".tool-versions must name at least one plugin");
+	for (const plugin of plugins) {
+		assert.ok(
+			new RegExp(`asdf plugin add ${plugin} https://github\\.com/\\S+\\.git`).test(dockerfile),
+			`Dockerfile must add the asdf plugin ${plugin} from an https://github.com/ URL`,
+		);
+		assert.ok(
+			new RegExp(`asdf plugin update ${plugin} [0-9a-f]{40}`).test(dockerfile),
+			`Dockerfile must pin the asdf plugin ${plugin} to a 40-hex commit with plugin update`,
+		);
+	}
+});
+
+test("container: the seed step seeds the .tool-versions toolchains but nodejs, with no shims on PATH", () => {
+	const seedAt = dockerfile.indexOf("COPY .tool-versions");
+	assert.ok(
+		seedAt !== -1,
+		"the seed step must copy .tool-versions into the image, never restate its pins",
+	);
+	const seedStep = dockerfile.slice(seedAt);
+	assert.ok(
+		seedStep.includes(`awk '$1 != "nodejs"`),
+		"the seed filter must exclude nodejs — the base image provides it at the same pin",
+	);
+	assert.ok(
+		seedStep.includes('asdf install "$plugin" "$version"'),
+		"the seed step must install every filtered toolchain with asdf install",
+	);
+	// The likeliest way a shim directory ever joins the image's PATH is an ENV
+	// (or ARG) PATH line; continuations are folded first so one cannot hide
+	// across lines.
+	const folded = dockerfile.replace(/\\\r?\n\s*/g, " ");
+	const pathLines = folded.split("\n").filter((line) => /(?:^|\s)PATH\s*=/.test(line));
+	assert.ok(
+		pathLines.length > 0,
+		"the Dockerfile must set PATH somewhere (the guard is not vacuous)",
+	);
+	for (const line of pathLines) {
+		assert.ok(!line.includes("shims"), `no PATH assignment may name asdf shims: ${line.trim()}`);
+	}
+	assert.ok(
+		/^ENV TORUS_TOOLCHAIN=1$/m.test(dockerfile),
+		"Dockerfile must bake ENV TORUS_TOOLCHAIN=1 so sessions started in the image seed on",
 	);
 });
 
@@ -768,6 +846,57 @@ done`;
 		"jq",
 	]) {
 		assert.ok(new RegExp(`found ${bin}(\\n|$)`).test(out), `${bin}: not found in container PATH`);
+	}
+});
+
+test("container: asdf and the seeded toolchains match their pins (docker-gated)", (t) => {
+	if (!gated(t)) return;
+	requireImage();
+	// The five plugin rows come from the Dockerfile's plugin step itself: a
+	// plugin row that drifts from .tool-versions, or a ref bumped in one place
+	// only, fails here rather than silently in a session.
+	const pluginRows = [
+		...dockerfile.matchAll(/asdf plugin add (\S+) (https:\/\/github\.com\/\S+\.git)/g),
+	];
+	assert.ok(pluginRows.length > 0, "Dockerfile must add asdf plugins by URL");
+	const refs = new Map();
+	for (const [, plugin] of pluginRows) {
+		const ref = new RegExp(`asdf plugin update ${plugin} ([0-9a-f]{40})`).exec(dockerfile)?.[1];
+		assert.ok(ref, `Dockerfile must pin the asdf plugin ${plugin} to a 40-hex commit`);
+		refs.set(plugin, ref);
+	}
+	// One version command per seeded asdf plugin, each asserted against the pin
+	// .tool-versions carries: a pin bumped without a rebuild fails here.
+	const toolchains = [
+		["golang", "go version", (pin) => `go${pin}`],
+		["bun", "bun --version", (pin) => pin],
+		["biome", "biome --version", (pin) => pin],
+		["helm", "helm version --short", (pin) => `v${pin}`],
+	];
+	const script = `set -u
+asdf version
+asdf plugin list --urls --refs
+${toolchains.map(([, cmd]) => cmd).join("\n")}`;
+	const run = dockerRun(["run", "--rm", "--entrypoint", "bash", IMAGE, "-c", script], 240_000);
+	assert.equal(run.status, 0, `asdf inventory probe failed: ${describeResult(run)}`);
+	const out = stdoutOf(run);
+	assert.ok(
+		out.includes(`v${asdfPin}`),
+		`asdf: version must match ARG ASDF_VERSION (v${asdfPin}), got: ${out}`,
+	);
+	for (const [plugin, ref] of refs) {
+		assert.ok(
+			out.includes(plugin) && out.includes(ref),
+			`asdf plugin list --urls --refs must show ${plugin} at ref ${ref}, got: ${out}`,
+		);
+	}
+	for (const [plugin, cmd, expected] of toolchains) {
+		const pin = toolPin(plugin);
+		assert.ok(pin, `.tool-versions must contain a ${plugin} pin`);
+		assert.ok(
+			out.includes(expected(pin)),
+			`${cmd}: version must include ${expected(pin)} (the .tool-versions ${plugin} pin), got: ${out}`,
+		);
 	}
 });
 
