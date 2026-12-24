@@ -1104,7 +1104,7 @@ test("a labeled fire with the needs-info label persists the applier login per is
 			"a re-label overwrites the persisted applier",
 		);
 		assert.equal(
-			readdirSync(ARGS_DIR).length,
+			readdirSync(GH_ARGS_DIR).length,
 			0,
 			"the labeled fire persists without firing the chain",
 		);
