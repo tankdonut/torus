@@ -137,11 +137,64 @@ bucket, `ate-snapshots`; each Harness takes a prefix under it.
 {{- end }}
 
 {{/*
+The commit identity as four env entries. An identity without its email (or
+the other way round) is refused here, so neither the serve Deployment nor
+the Harness can end up with half of one.
+*/}}
+{{- define "torus.gitIdentityEnv" -}}
+{{- $name := .Values.gitIdentity.name }}
+{{- $email := .Values.gitIdentity.email }}
+{{- if and $name $email }}
+- name: GIT_AUTHOR_NAME
+  value: {{ $name | quote }}
+- name: GIT_AUTHOR_EMAIL
+  value: {{ $email | quote }}
+- name: GIT_COMMITTER_NAME
+  value: {{ $name | quote }}
+- name: GIT_COMMITTER_EMAIL
+  value: {{ $email | quote }}
+{{- else if or $name $email }}
+{{- fail (printf "gitIdentity needs both name and email; %s is missing" (ternary "email" "name" (not $email))) }}
+{{- end }}
+{{- end }}
+
+{{/*
+The workspace bootstrap as one env entry. The JSON carries only the keys
+that are set; a ref or install without a url, or an install other than npm,
+is refused here.
+*/}}
+{{- define "torus.kagent.workspaceEnv" -}}
+{{- $ws := .Values.kagent.harness.workspace | default dict }}
+{{- if not $ws.url }}
+{{- if $ws.ref }}
+{{- fail "kagent.harness.workspace.ref requires url" }}
+{{- end }}
+{{- if $ws.install }}
+{{- fail "kagent.harness.workspace.install requires url" }}
+{{- end }}
+{{- else }}
+{{- $json := dict "url" $ws.url }}
+{{- if $ws.ref }}
+{{- $_ := set $json "ref" $ws.ref }}
+{{- end }}
+{{- if $ws.install }}
+{{- if ne $ws.install "npm" }}
+{{- fail (printf "kagent.harness.workspace.install must be npm, got %s" $ws.install) }}
+{{- end }}
+{{- $_ := set $json "install" $ws.install }}
+{{- end }}
+- name: KAGENT_TORUS_WORKSPACE_JSON
+  value: {{ $json | toPrettyJson | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
 Env of the sandboxed harness. Only /data survives a suspend, so torus state
 lives under it. A question waits for a person through kagent, so approval
 and automode dialogs wait a day rather than torus's two-minute default. The
 `config` values reach the sandbox as a merge patch over the config the harness
-binary renders, minus `serve`, which only the serve Deployment reads. Entries
+binary renders, minus `serve`, which only the serve Deployment reads. The git
+identity and the workspace bootstrap join the defaults beside them. Entries
 from values override a default of the same name.
 */}}
 {{- define "torus.kagent.harnessEnv" -}}
@@ -150,6 +203,14 @@ from values override a default of the same name.
 {{- $_ := unset $cfg "serve" }}
 {{- if not (empty $cfg) }}
 {{- $_ := set $env "KAGENT_TORUS_CONFIG_JSON" (toPrettyJson $cfg) }}
+{{- end }}
+{{- $git := include "torus.gitIdentityEnv" . | fromYamlArray }}
+{{- range $git }}
+{{- $_ := set $env .name .value }}
+{{- end }}
+{{- $ws := include "torus.kagent.workspaceEnv" . | fromYamlArray }}
+{{- range $ws }}
+{{- $_ := set $env .name .value }}
 {{- end }}
 {{- range .Values.kagent.harness.env }}
 {{- $_ := set $env .name .value }}

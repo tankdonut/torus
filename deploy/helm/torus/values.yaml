@@ -74,6 +74,13 @@ auth:
   # auth). Empty mounts nothing: pass provider keys through `extraEnv` instead.
   existingSecret: ""
 
+# Optional commit identity, rendered as the four GIT_AUTHOR_*/GIT_COMMITTER_*
+# env entries on the serve Deployment and, with kagent.enabled, the Harness.
+# Both keys or neither: one without the other fails at render.
+gitIdentity:
+  name: ""
+  email: ""
+
 persistence:
   home:
     enabled: true
@@ -149,6 +156,20 @@ kagent:
     # they do not append). Entries here override a default by name. The sandbox
     # allows 32 env vars in total.
     env: []
+    # Optional CPU and memory limits for each runtime started from the
+    # Harness (resources.cpu, resources.memory). Each key is independently
+    # optional; unset leaves kagent's controller defaults.
+    resources:
+      cpu: ""
+      memory: ""
+    # Optional workspace bootstrap, rendered as KAGENT_TORUS_WORKSPACE_JSON:
+    # {url, ref?, install?}. The adapter clones url on boot and installs when
+    # the lockfile changes. ref/install require url and install is npm only;
+    # other shapes fail at render.
+    workspace:
+      url: ""
+      ref: ""
+      install: ""
     # Snapshot prefix on the cluster's object store. Empty uses
     # s3://ate-snapshots/<harness name>/, a prefix in the bundled store's bucket.
     snapshotLocation: ""

@@ -56,6 +56,14 @@
 			"type": "object",
 			"properties": { "existingSecret": { "type": "string" } }
 		},
+		"gitIdentity": {
+			"type": "object",
+			"properties": {
+				"name": { "type": "string" },
+				"email": { "type": "string" }
+			},
+			"description": "Commit identity rendered as the four GIT_AUTHOR_*/GIT_COMMITTER_* env entries; both keys or neither."
+		},
 		"persistence": {
 			"type": "object",
 			"required": ["home", "workspace"],
@@ -114,6 +122,23 @@
 						"snapshotLocation": {
 							"type": "string",
 							"pattern": "^$|^[a-z][a-z0-9+.-]*://[A-Za-z0-9_.-]+(/[A-Za-z0-9_-]+)*/?$"
+						},
+						"resources": {
+							"type": "object",
+							"properties": {
+								"cpu": { "type": "string" },
+								"memory": { "type": "string" }
+							},
+							"description": "CPU and memory limits for runtimes started from the Harness; each key independently optional."
+						},
+						"workspace": {
+							"type": "object",
+							"properties": {
+								"url": { "type": "string" },
+								"ref": { "type": "string" },
+								"install": { "type": "string" }
+							},
+							"description": "Workspace bootstrap rendered as KAGENT_TORUS_WORKSPACE_JSON; ref/install require url and install is npm only — enforced at render."
 						}
 					}
 				},

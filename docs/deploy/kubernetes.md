@@ -66,6 +66,8 @@ kagent runs each agent as a sandboxed actor on Agent Substrate. A third-party ru
 
 The Harness env carries `TORUS_HOME=/data/torus` and `TORUS_PERMISSION_MODE` from `permissionMode`. It also carries `TORUS_TRUST_DIALOG_TIMEOUT_MS` and, when `config` is set, `KAGENT_TORUS_CONFIG_JSON`; both are described under [The published harness image](#the-published-harness-image). Entries in `kagent.harness.env` override a default of the same name. Snapshots land under `s3://ate-snapshots/<Harness name>/`, a prefix in the bucket of Substrate's bundled store; set `kagent.harness.snapshotLocation` when your store differs.
 
+The Harness env can also carry the repository to clone into the workspace and the git identity to commit with. `kagent.harness.workspace` renders `KAGENT_TORUS_WORKSPACE_JSON` (a `url`, an optional `ref`, and an optional `install: npm`), which the adapter clones on boot and installs when the lockfile changes; `ref` or `install` require `url`, and any other `install` value is refused at render. `gitIdentity.name` and `gitIdentity.email` render the four `GIT_AUTHOR_*` and `GIT_COMMITTER_*` entries on the Harness and the serve Deployment; both keys or neither, so an identity is never half-rendered. `kagent.harness.resources` sets the Harness container's CPU and memory; unset leaves kagent's defaults.
+
 ```yaml
 serve:
   enabled: false
@@ -143,7 +145,7 @@ The dialog bridge has two limitations:
 
 Env vars on the kagent Harness are literals (`name` and `value`). kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
 
-The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. This chart does not deliver a GitHub token to the sandbox. GitHub access from a sandbox follows the egress and credential rules below. Commit identity is not a secret: set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and `GIT_COMMITTER_EMAIL` as four `kagent.harness.env` entries.
+The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. This chart does not deliver a GitHub token to the sandbox. GitHub access from a sandbox follows the egress and credential rules below. Commit identity is not a secret: set `gitIdentity.name` and `gitIdentity.email`, which render the four `GIT_AUTHOR_*` and `GIT_COMMITTER_*` entries on both the Harness and the serve Deployment; `kagent.harness.env` stays available for any other literal env entry.
 
 ### Worker pool placement
 

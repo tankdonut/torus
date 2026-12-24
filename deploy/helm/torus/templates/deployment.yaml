@@ -55,6 +55,7 @@ spec:
           {{- end }}
           env:
             {{- include "torus.headlessEnv" . | nindent 12 }}
+            {{- include "torus.gitIdentityEnv" . | nindent 12 }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -329,6 +329,125 @@ test("helm chart: an empty config renders no merge patch env", { skip: skipHelm 
 	}
 });
 
+const GIT_IDENTITY = { name: "Torus Bot", email: "torus@example.com" };
+
+const IDENTITY_ENTRY_NAMES = [
+	"GIT_AUTHOR_NAME",
+	"GIT_AUTHOR_EMAIL",
+	"GIT_COMMITTER_NAME",
+	"GIT_COMMITTER_EMAIL",
+];
+
+function assertIdentity(env, subject) {
+	for (const [name, expected] of [
+		["GIT_AUTHOR_NAME", GIT_IDENTITY.name],
+		["GIT_AUTHOR_EMAIL", GIT_IDENTITY.email],
+		["GIT_COMMITTER_NAME", GIT_IDENTITY.name],
+		["GIT_COMMITTER_EMAIL", GIT_IDENTITY.email],
+	]) {
+		assert.equal(envValue(env, name), expected, `${subject} must carry ${name}`);
+	}
+}
+
+test("helm chart: gitIdentity renders the four entries on the Harness and the serve Deployment", {
+	skip: skipHelm,
+}, () => {
+	const documents = renderWith({
+		...kagentValues(),
+		serve: { enabled: true },
+		gitIdentity: GIT_IDENTITY,
+	});
+	assertIdentity(only(documents, "Harness").spec, "the Harness");
+	assertIdentity(container(only(documents, "Deployment")), "the serve Deployment");
+});
+
+test("helm chart: an unset gitIdentity renders no identity entries", { skip: skipHelm }, () => {
+	const documents = renderWith({
+		...kagentValues(),
+		serve: { enabled: true },
+	});
+	for (const spec of [only(documents, "Harness").spec, container(only(documents, "Deployment"))]) {
+		for (const name of IDENTITY_ENTRY_NAMES) {
+			assert.equal(envValue(spec, name), undefined, `${name} must be absent`);
+		}
+	}
+});
+
+test("helm chart: a half-set gitIdentity fails at render naming the missing half", {
+	skip: skipHelm,
+}, () => {
+	renderFails(
+		{ ...kagentValues(), gitIdentity: { name: GIT_IDENTITY.name, email: "" } },
+		/gitIdentity needs both name and email; email is missing/,
+	);
+	renderFails(
+		{ ...kagentValues(), gitIdentity: { name: "", email: GIT_IDENTITY.email } },
+		/gitIdentity needs both name and email; name is missing/,
+	);
+});
+
+test("helm chart: the workspace bootstrap renders KAGENT_TORUS_WORKSPACE_JSON with only the set keys", {
+	skip: skipHelm,
+}, () => {
+	const workspace = { url: "https://github.com/tankdonut/torus", ref: "main", install: "npm" };
+	const { harness } = harnessAndAgent(
+		renderWith(
+			kagentValues({ harness: { image: HARNESS_IMAGE, command: ["torus-harness"], workspace } }),
+		),
+	);
+	assert.deepEqual(JSON.parse(envValue(harness.spec, "KAGENT_TORUS_WORKSPACE_JSON")), workspace);
+
+	const bare = harnessAndAgent(
+		renderWith(
+			kagentValues({
+				harness: {
+					image: HARNESS_IMAGE,
+					command: ["torus-harness"],
+					workspace: { url: workspace.url },
+				},
+			}),
+		),
+	).harness;
+	assert.deepEqual(JSON.parse(envValue(bare.spec, "KAGENT_TORUS_WORKSPACE_JSON")), {
+		url: workspace.url,
+	});
+});
+
+test("helm chart: a malformed workspace bootstrap fails at render naming the key", {
+	skip: skipHelm,
+}, () => {
+	const harness = (workspace) =>
+		kagentValues({ harness: { image: HARNESS_IMAGE, command: ["torus-harness"], workspace } });
+	renderFails(harness({ ref: "main" }), /kagent\.harness\.workspace\.ref requires url/);
+	renderFails(harness({ install: "npm" }), /kagent\.harness\.workspace\.install requires url/);
+	renderFails(
+		harness({ url: "https://github.com/tankdonut/torus", install: "pip" }),
+		/kagent\.harness\.workspace\.install must be npm, got pip/,
+	);
+});
+
+test("helm chart: harness resources render per key or not at all", { skip: skipHelm }, () => {
+	const resources = { cpu: "500m", memory: "1Gi" };
+	const { harness } = harnessAndAgent(
+		renderWith(
+			kagentValues({ harness: { image: HARNESS_IMAGE, command: ["torus-harness"], resources } }),
+		),
+	);
+	assert.deepEqual(harness.spec.resources, resources);
+
+	const cpuOnly = harnessAndAgent(
+		renderWith(
+			kagentValues({
+				harness: { image: HARNESS_IMAGE, command: ["torus-harness"], resources: { cpu: "500m" } },
+			}),
+		),
+	).harness;
+	assert.deepEqual(cpuOnly.spec.resources, { cpu: "500m" });
+
+	const bare = harnessAndAgent(renderWith(kagentValues())).harness;
+	assert.equal(bare.spec.resources, undefined, "no resources values, no resources block");
+});
+
 test("helm chart: a dedicated WorkerPool carries kagent's placement labels and the Harness follows it", {
 	skip: skipHelm,
 }, () => {

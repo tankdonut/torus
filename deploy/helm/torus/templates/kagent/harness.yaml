@@ -31,6 +31,19 @@ spec:
     {{- end }}
   env:
     {{- include "torus.kagent.harnessEnv" . | trim | nindent 4 }}
+  {{- $resources := dict }}
+  {{- if $harness.resources }}
+  {{- if $harness.resources.cpu }}
+  {{- $_ := set $resources "cpu" $harness.resources.cpu }}
+  {{- end }}
+  {{- if $harness.resources.memory }}
+  {{- $_ := set $resources "memory" $harness.resources.memory }}
+  {{- end }}
+  {{- end }}
+  {{- with $resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   substrate:
     workerPoolRef:
       name: {{ include "torus.kagent.workerPoolName" . }}

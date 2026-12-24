@@ -37,6 +37,9 @@ The second command prints the bearer token the server minted on first start; eve
 | `kagent.harness.image` | `""` | Required with `kagent.enabled`: digest-pinned image implementing kagent's harness contract; `./make.sh harness-image` prints the reference of the published one |
 | `kagent.harness.command` | `[]` | Required with `kagent.enabled`: the kagent harness server's entrypoint, `["tini", "--", "/usr/local/bin/kagent-torus"]` in the published image |
 | `kagent.harness.env` | `[]` | Literal env for the sandboxed runtime; overrides `TORUS_HOME`, `TORUS_PERMISSION_MODE`, `TORUS_TRUST_DIALOG_TIMEOUT_MS` (default `86400000`), and `KAGENT_TORUS_CONFIG_JSON` by name |
+| `gitIdentity` | `{}` | Optional `name` and `email` rendered as the four `GIT_AUTHOR_*`/`GIT_COMMITTER_*` env entries on the serve Deployment and the Harness; both keys or neither: one without the other fails at render |
+| `kagent.harness.resources` | unset | Optional CPU and memory for the sandboxed Harness container (`resources.cpu`, `resources.memory`); unset leaves kagent's defaults |
+| `kagent.harness.workspace` | unset | Optional workspace bootstrap rendered as `KAGENT_TORUS_WORKSPACE_JSON`: `{url, ref?, install?}`; `ref`/`install` require `url` and `install` is `npm` only; other shapes fail at render |
 | `kagent.workerPool.create` | `false` | Create a dedicated `ate.dev` WorkerPool instead of referencing `kagent-default` |
 
 `values.yaml` documents every key. After editing templates, run `helm lint --strict --quiet deploy/helm/torus` and the chart's tests.
