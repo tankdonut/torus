@@ -642,7 +642,11 @@ test("engineBinLabel: repo-relative under root, bare basename outside, never abs
 test("committed bench artifacts carry no machine-local absolute home paths", () => {
 	const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 	const homePath = /(\/var\/home|\/home|\/Users)\/[A-Za-z0-9_.-]+\//;
-	for (const rel of ["docs/efficiency.md", "docs/efficiency.html", "docs/bench-records.json"]) {
+	for (const rel of [
+		"docs/bench/efficiency.md",
+		"docs/bench/efficiency.html",
+		"docs/bench/bench-records.json",
+	]) {
 		const content = readFileSync(path.join(root, rel), "utf8");
 		assert.ok(
 			!homePath.test(content),

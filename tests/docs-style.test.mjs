@@ -11,7 +11,7 @@ const FILLER = /\b(easy|simple|quick|just|very|really|simply)\b/i;
 const EMDASH = /—/;
 
 // CHANGELOG.md is release-please output; everything else under test is
-// hand-written. docs/efficiency.md is hand-maintained (numbers pasted from
+// hand-written. docs/bench/efficiency.md is hand-maintained (numbers pasted from
 // bench runs), so its prose follows the rubric like any other page.
 const GENERATED = new Set(["CHANGELOG.md"]);
 
@@ -192,7 +192,7 @@ test("node floor stays in sync with package.json engines", () => {
 });
 
 test("coverage-sliced headings in the extension reference exist exactly once", () => {
-	const doc = readFileSync(path.join(root, "docs", "extensions.md"), "utf8");
+	const doc = readFileSync(path.join(root, "docs", "reference", "extensions.md"), "utf8");
 	const guarded = [
 		"### `mcp`",
 		"### `providers`",
@@ -207,13 +207,13 @@ test("coverage-sliced headings in the extension reference exist exactly once", (
 		assert.equal(
 			count,
 			1,
-			`docs/extensions.md heading "${heading}" must appear exactly once (got ${count})`,
+			`docs/reference/extensions.md heading "${heading}" must appear exactly once (got ${count})`,
 		);
 	}
-	const serve = readFileSync(path.join(root, "docs", "serve.md"), "utf8");
+	const serve = readFileSync(path.join(root, "docs", "reference", "serve.md"), "utf8");
 	assert.equal(
 		serve.split("\n").filter((line) => line === "## ACP agent (`torus acp-agent`)").length,
 		1,
-		'docs/serve.md heading "## ACP agent (`torus acp-agent`)" must appear exactly once',
+		'docs/reference/serve.md heading "## ACP agent (`torus acp-agent`)" must appear exactly once',
 	);
 });

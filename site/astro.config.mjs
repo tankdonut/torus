@@ -18,6 +18,27 @@ export default defineConfig({
 	base: siteBase,
 	output: "static",
 	integrations: [sitemap()],
+	// The 2026-12 docs restructure moved every rendered page under a category
+	// directory; these meta-refresh pages keep the old flat URLs alive. Astro
+	// does not prepend the base to redirect destinations, so each carries it.
+	redirects: Object.fromEntries(
+		Object.entries({
+			"getting-started": "guides/getting-started",
+			"pi-packages": "guides/pi-packages",
+			updating: "guides/updating",
+			troubleshooting: "guides/troubleshooting",
+			instructions: "guides/instructions",
+			"skills-guide": "guides/skills-guide",
+			extensions: "reference/extensions",
+			configuration: "reference/configuration",
+			"writing-agents": "reference/writing-agents",
+			serve: "reference/serve",
+			skills: "reference/skills",
+			container: "deploy/container",
+			kubernetes: "deploy/kubernetes",
+			efficiency: "bench/efficiency",
+		}).map(([from, to]) => [`/docs/${from}`, `${siteBase}/docs/${to}`]),
+	),
 	markdown: {
 		// Dual shiki themes: the dark palette is the inline default (the site
 		// defaults dark, so fences need no override there) and light ships as

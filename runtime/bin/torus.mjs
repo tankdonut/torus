@@ -246,7 +246,7 @@ function serveHelp() {
 		"route requires the bearer token. The process is the server, never an",
 		"engine session, and it never starts implicitly.",
 		"",
-		"See docs/serve.md for routes, webhooks, and the trust boundary.",
+		"See docs/reference/serve.md for routes, webhooks, and the trust boundary.",
 		"",
 	].join("\n");
 }
@@ -264,7 +264,7 @@ function acpHelp() {
 		"stderr. EOF on stdin stops all engine children and exits 0. The process",
 		"is the agent, never an engine session.",
 		"",
-		"See docs/serve.md (ACP agent section).",
+		"See docs/reference/serve.md (ACP agent section).",
 		"",
 	].join("\n");
 }
@@ -296,12 +296,12 @@ function autoHelp() {
 		"the driver never lands in the current directory by default. ",
 		"PLAN runs as a delegation; GATE, EXECUTE and LENS run as root one-shots",
 		"(node torus.mjs -a --mode json -p …). Every stage gates on a machine signal",
-		"(docs/machine-contracts.md) and races --stage-timeout-ms (default",
+		"(docs/contrib/machine-contracts.md) and races --stage-timeout-ms (default",
 		"600000); on timeout the delegation is stopped or the child killed and",
 		"the stage fails named. The report prints per-stage lines plus JSON;",
 		"exit 0 all-pass, 1 named failure, 2 refusal.",
 		"",
-		"See docs/auto.md.",
+		"See docs/guides/auto.md.",
 		"",
 	].join("\n");
 }
@@ -327,10 +327,10 @@ function torusHelp(versionLine) {
 		"  serve        HTTP server over the delegation core: POST /run spawns",
 		"               session-free, fleet-visible delegations; bearer-token auth,",
 		"               loopback bind by default, TORUS_SERVE=0 is a kill switch.",
-		"               See docs/serve.md. `torus serve --help` for details.",
+		"               See docs/reference/serve.md. `torus serve --help` for details.",
 		"  acp-agent    Agent Client Protocol v1 over stdio so ACP editors (Zed,",
 		"               JetBrains) can drive torus; stdout is protocol-only.",
-		"               See docs/serve.md. `torus acp-agent --help` for details.",
+		"               See docs/reference/serve.md. `torus acp-agent --help` for details.",
 		"  auto         Unattended stage chain — plan → gate → execute → lens —",
 		"               gated on machine signals with per-stage timeouts and a",
 		"               structured report; --cwd REQUIRED (never the live",

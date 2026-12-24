@@ -1,6 +1,6 @@
 # torus chart
 
-Helm chart for torus: the `torus serve` HTTP deployment, plus an optional kagent Harness that lets kagent run torus inside Agent Substrate sandboxes. The walkthrough, the Harness image contract, and the egress model are in [docs/kubernetes.md](../../../docs/kubernetes.md).
+Helm chart for torus: the `torus serve` HTTP deployment, plus an optional kagent Harness that lets kagent run torus inside Agent Substrate sandboxes. The walkthrough, the Harness image contract, and the egress model are in [docs/deploy/kubernetes.md](../../../docs/deploy/kubernetes.md).
 
 ## Install
 
@@ -43,7 +43,7 @@ The second command prints the bearer token the server minted on first start; eve
 
 ## kagent Harness
 
-With `kagent.enabled=true` the chart registers a `byo` kagent Harness; the walkthrough is in [docs/kubernetes.md](../../../docs/kubernetes.md#register-torus-as-a-kagent-harness). The chart is bring-your-own-image, so `kagent.harness.image` and `kagent.harness.command` are required. `./make.sh harness-image` prints the digest-pinned reference of the published `ghcr.io/tankdonut/torus-kagent`, whose entrypoint is `tini -- /usr/local/bin/kagent-torus`:
+With `kagent.enabled=true` the chart registers a `byo` kagent Harness; the walkthrough is in [docs/deploy/kubernetes.md](../../../docs/deploy/kubernetes.md#register-torus-as-a-kagent-harness). The chart is bring-your-own-image, so `kagent.harness.image` and `kagent.harness.command` are required. `./make.sh harness-image` prints the digest-pinned reference of the published `ghcr.io/tankdonut/torus-kagent`, whose entrypoint is `tini -- /usr/local/bin/kagent-torus`:
 
 ```sh
 helm install torus deploy/helm/torus --namespace kagent \

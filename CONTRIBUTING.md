@@ -23,14 +23,14 @@ Squash-merge is the rule, and **your PR title becomes the release commit verbati
 
 The scope is optional and never changes the bump: `fix(extensions/hashline):` names one item, `fix(agents):` the whole area, no scope for cross-cutting changes. Copy scope names from the repo's directory segments. Since your PR title becomes the commit verbatim, the scope belongs in the title.
 
-Details, rationale, and the full subject-to-effect table: [docs/release-workflow.md](docs/release-workflow.md).
+Details, rationale, and the full subject-to-effect table: [docs/contrib/release-workflow.md](docs/contrib/release-workflow.md).
 
 ## Gotchas
 
 - A new extension loads only after it is added to the `pi.extensions` array in `package.json`. The registry holds no extension list.
-- [docs/extensions.md](docs/extensions.md) is coverage-tested (`tests/docs-coverage.test.mjs`). Document new tools, commands, and env vars in the same PR.
-- All hand-written docs follow [docs/style.md](docs/style.md); `tests/docs-style.test.mjs` and markdownlint (via `npm run lint`) enforce its rules.
-- `agents/*.md` and `skills/*/SKILL.md` are contract-tested (`tests/agents-contract.test.mjs`, `tests/skills-spec.test.mjs`); the contracts live in [docs/agents.md](docs/agents.md) and [docs/skills.md](docs/skills.md).
+- [docs/reference/extensions.md](docs/reference/extensions.md) is coverage-tested (`tests/docs-coverage.test.mjs`). Document new tools, commands, and env vars in the same PR.
+- All hand-written docs follow [docs/contrib/style.md](docs/contrib/style.md); `tests/docs-style.test.mjs` and markdownlint (via `npm run lint`) enforce its rules.
+- `agents/*.md` and `skills/*/SKILL.md` are contract-tested (`tests/agents-contract.test.mjs`, `tests/skills-spec.test.mjs`); the contracts live in [docs/reference/agents.md](docs/reference/agents.md) and [docs/reference/skills.md](docs/reference/skills.md).
 
 ## Everything else
 

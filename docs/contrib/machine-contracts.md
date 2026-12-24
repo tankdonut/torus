@@ -1,6 +1,6 @@
 # Machine contracts for the planning loop
 
-External drivers can steer a torus planning loop without reading extension source: every stage emits a signal a script can consume. This page (docs/machine-contracts.md) inventories one signal per stage of the roadmap, plan, gate, and execute loop, plus the two verdict surfaces (lens review and delegation runs). Paths use the spelling the runtime exports: `$TORUS_STATE_DIR` for this project's state root, and `TORUS_HOME` (default `~/.torus`) for user-level state; both are defined in [docs/configuration.md](configuration.md).
+External drivers can steer a torus planning loop without reading extension source: every stage emits a signal a script can consume. This page (docs/contrib/machine-contracts.md) inventories one signal per stage of the roadmap, plan, gate, and execute loop, plus the two verdict surfaces (lens review and delegation runs). Paths use the spelling the runtime exports: `$TORUS_STATE_DIR` for this project's state root, and `TORUS_HOME` (default `~/.torus`) for user-level state; both are defined in [docs/reference/configuration.md](../reference/configuration.md).
 
 ## Stage signals
 
@@ -15,7 +15,7 @@ External drivers can steer a torus planning loop without reading extension sourc
 
 The plan stage adds a second signal at bind time: `work_start` refuses to bind a plan that fails the lint, before the approval gate, with `REFUSED — plan lint: …` naming up to 5 violations (`… + N more` past the cap). `assumeApproved` bypasses the approval gate only, so a plan the lint rejects stays unbound under every flag.
 
-This page inventories signals only; how stages compose into a full loop lives in the plan skill ([skills/torus-plan/SKILL.md](../skills/torus-plan/SKILL.md)). The tools behind each signal are documented in [docs/extensions.md](extensions.md).
+This page inventories signals only; how stages compose into a full loop lives in the plan skill ([skills/torus-plan/SKILL.md](../../skills/torus-plan/SKILL.md)). The tools behind each signal are documented in [docs/reference/extensions.md](../reference/extensions.md).
 
 ## Backward compatibility
 

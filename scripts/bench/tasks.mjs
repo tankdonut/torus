@@ -26,7 +26,8 @@ export const TASKS = [
 	{
 		id: "agents-doc-headings",
 		tier: "trivial",
-		prompt: "Open docs/agents.md and list its section headings verbatim. Do not modify any files.",
+		prompt:
+			"Open docs/reference/agents.md and list its section headings verbatim. Do not modify any files.",
 	},
 	{
 		id: "startup-ping",
@@ -49,7 +50,7 @@ export const TASKS = [
 		id: "extension-registration",
 		tier: "reason",
 		prompt:
-			"Read extensions/registry.ts and docs/extensions.md. In at most three bullets, explain what a new extension must do to get loaded. Do not modify any files.",
+			"Read extensions/registry.ts and docs/reference/extensions.md. In at most three bullets, explain what a new extension must do to get loaded. Do not modify any files.",
 	},
 	{
 		id: "engine-pin-report",

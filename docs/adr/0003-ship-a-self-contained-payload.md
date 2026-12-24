@@ -10,4 +10,4 @@ A binary or image embeds one payload: the `extensions/`, `agents/`, and `skills/
 
 ## Consequences
 
-A new extension, agent, or skill reaches users only by living in one of the three directories. The container test suite guards the baked payload wiring, per [docs/internals.md](../internals.md).
+A new extension, agent, or skill reaches users only by living in one of the three directories. The container test suite guards the baked payload wiring, per [docs/internals.md](../contrib/internals.md).

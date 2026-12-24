@@ -33,11 +33,17 @@ test("the known-section set still carries the anchor sections", () => {
 });
 
 // Every fenced json block in README.md, docs pages, and packaged skills.
-function collectJsonBlocks() {
-	const files = [path.join(root, "README.md")];
-	for (const entry of readdirSync(path.join(root, "docs"), { withFileTypes: true })) {
-		if (entry.name.endsWith(".md")) files.push(path.join(root, "docs", entry.name));
+function collectMarkdownFiles(dir) {
+	const found = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		if (entry.isDirectory()) found.push(...collectMarkdownFiles(path.join(dir, entry.name)));
+		else if (entry.name.endsWith(".md")) found.push(path.join(dir, entry.name));
 	}
+	return found;
+}
+
+function collectJsonBlocks() {
+	const files = [path.join(root, "README.md"), ...collectMarkdownFiles(path.join(root, "docs"))];
 	for (const entry of readdirSync(path.join(root, "skills"), { withFileTypes: true })) {
 		const skill = path.join(root, "skills", entry.name, "SKILL.md");
 		if (

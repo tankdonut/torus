@@ -58,7 +58,7 @@ serve:
   bind: 0.0.0.0
   # Overrides the token file; empty means <home>/serve/auth.json.
   tokenPath: ""
-  # Scheduled and webhook triggers of the serve section (docs/serve.md); torus
+  # Scheduled and webhook triggers of the serve section (docs/reference/serve.md); torus
   # validates them at startup.
   triggers: []
 
@@ -70,7 +70,7 @@ config: {}
 
 auth:
   # Secret holding the pi credential file under the key `auth.json`; it is
-  # mounted read-only at ~/.pi/agent/auth.json (docs/container.md, Provider
+  # mounted read-only at ~/.pi/agent/auth.json (docs/deploy/container.md, Provider
   # auth). Empty mounts nothing: pass provider keys through `extraEnv` instead.
   existingSecret: ""
 
@@ -126,7 +126,7 @@ extraVolumeMounts: []
 # ate.dev WorkerPool). kagent dials the Harness image over gRPC, which the
 # stock torus image does not serve: kagent.harness.image must implement the
 # harness contract (`./make.sh harness-image` prints the digest-pinned
-# reference of the published harness image; docs/kubernetes.md).
+# reference of the published harness image; docs/deploy/kubernetes.md).
 kagent:
   enabled: false
   harness:

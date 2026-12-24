@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 // A skill's CLI decides whether it is the main module by comparing its own
 // URL with the path it was run by. Through a symlinked skill directory (how
-// docs/serve.md tells a serve run to expose a skill to pi) that comparison
+// docs/reference/serve.md tells a serve run to expose a skill to pi) that comparison
 // fails and the script exits silently, printing nothing. The comparison must
 // resolve the run-by path first.
 

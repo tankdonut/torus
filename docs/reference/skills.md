@@ -48,4 +48,4 @@ Skills forward to delegated children via the delegation `skills` parameter (see 
 
 ## Per-skill guidance
 
-For when to reach for each packaged skill and what its workflow produces on disk, see the [packaged skills guide](skills-guide.md).
+For when to reach for each packaged skill and what its workflow produces on disk, see the [packaged skills guide](../guides/skills-guide.md).

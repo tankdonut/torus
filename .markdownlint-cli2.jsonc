@@ -1,6 +1,6 @@
 {
 	// Structural markdown hygiene for the docs surface; prose rules live in
-	// docs/style.md and are enforced by tests/docs-style.test.mjs.
+	// docs/contrib/style.md and are enforced by tests/docs-style.test.mjs.
 	"config": {
 		"default": true,
 		// Paragraphs are single long source lines by repo convention.

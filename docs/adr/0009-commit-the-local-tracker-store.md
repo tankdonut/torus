@@ -10,4 +10,4 @@ With the local backend, the tracker lives as markdown under `.torus/issues/` in 
 
 ## Consequences
 
-`tracker.kind` selects the backend per repository or through `TORUS_TRACKER`, per [docs/configuration.md](../configuration.md).
+`tracker.kind` selects the backend per repository or through `TORUS_TRACKER`, per [docs/configuration.md](../reference/configuration.md).

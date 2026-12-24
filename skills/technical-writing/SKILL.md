@@ -18,7 +18,7 @@ Rules for producing and auditing technical prose, adapted from the Vercel writin
 
 Before writing or reviewing in a repository, look for its own style rules. Local rules win wherever they conflict with this skill:
 
-- Style guides: a `docs/style.md` or equivalent, or style pointers in `AGENTS.md`, `CONTRIBUTING.md`, or the README
+- Style guides: a `docs/contrib/style.md` or equivalent, or style pointers in `AGENTS.md`, `CONTRIBUTING.md`, or the README
 - Lint configs: `.markdownlint*`, `vale.ini`, `.textlintrc*`; enforced conventions reveal the house style even where no guide exists
 - Existing pages: match the terminology, heading depth, and table conventions the repo already uses
 
@@ -104,13 +104,13 @@ Generated-sounding prose shares tells; strip them:
 Read the target file(s) in full before writing any finding. Check every rule above, then output findings grouped by file, one per line, `file:line` format, terse: name the rule and quote the minimal span. Skip explanation unless the fix is non-obvious. Close with the highest-impact fixes ranked, at most five.
 
 ```text
-docs/getting-started.md
+docs/guides/getting-started.md
 
-docs/getting-started.md:3 - opening paragraph is a recap of the README; replace with a one-paragraph summary of this page
-docs/getting-started.md:21 - filler "simply"; delete
-docs/getting-started.md:34 - passive voice ("the config is written..."); name the actor
-docs/getting-started.md:52 - em dash as punctuation; colon or split
-docs/getting-started.md:71 - code block missing language tag; `sh`
+docs/guides/getting-started.md:3 - opening paragraph is a recap of the README; replace with a one-paragraph summary of this page
+docs/guides/getting-started.md:21 - filler "simply"; delete
+docs/guides/getting-started.md:34 - passive voice ("the config is written..."); name the actor
+docs/guides/getting-started.md:52 - em dash as punctuation; colon or split
+docs/guides/getting-started.md:71 - code block missing language tag; `sh`
 
 docs/overview.md
 

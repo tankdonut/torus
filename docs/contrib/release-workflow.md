@@ -53,7 +53,7 @@ The full subject-to-effect mapping:
 
 **Engine-pin env audit (`env-hygiene`).** Every engine-pin bump re-runs `tests/env-hygiene.test.mjs` and re-verifies the launcher→child environment chain against the new engine's `.env` autoload behavior before merge. torus itself passes the environment through untouched (`runtime/bin/torus.mjs` spawn, `extensions/engine-child.ts` `engineChildEnv()`); the engine is the risk: 1.0.4 standalone binaries autoload launch-dir `.env*`, and upstream main (commit `1ffb6bd6`) removes that, so a bump can silently flip what environment a torus session starts with.
 
-**Engine-pin MCP audit (`mcp-audit`).** Every engine-pin bump also runs `tests/mcp-stateless.test.mjs` before merge: a stateless stdio MCP fixture server (newline-delimited JSON-RPC, no session state) registered in a project `.pi/mcp.json`, connected through a real engine session, with a model-driven tool round-trip and a clean-timeout check for an unresponsive server. A failing run means the new pin's MCP client (protocol revision, stdio framing, `mcp.json` semantics) drifted from what torus documents: re-verify the `MCP spec status` note in `docs/extensions.md` against the new engine's `docs/mcp.md` and adjust the test fixture with the protocol changes.
+**Engine-pin MCP audit (`mcp-audit`).** Every engine-pin bump also runs `tests/mcp-stateless.test.mjs` before merge: a stateless stdio MCP fixture server (newline-delimited JSON-RPC, no session state) registered in a project `.pi/mcp.json`, connected through a real engine session, with a model-driven tool round-trip and a clean-timeout check for an unresponsive server. A failing run means the new pin's MCP client (protocol revision, stdio framing, `mcp.json` semantics) drifted from what torus documents: re-verify the `MCP spec status` note in `docs/reference/extensions.md` against the new engine's `docs/mcp.md` and adjust the test fixture with the protocol changes.
 
 **What counts as breaking (the public API surface):** CLI flags/commands and exit codes of `torus` itself; the extension load surface (`pi.extensions` entries and extension-module contracts); agent roster and skill file formats; payload bootstrap behavior (`~/.torus/runtime` layout, resolution order, first-run semantics); container entrypoint/`TORUS_ROOT` contract. Changes to any of these during 0.x → minor (post-1.0: major).
 
@@ -94,7 +94,7 @@ Inside that tag-ref run, one new job completes it, gated `if: startsWith(github.
 ## 6. Channels
 
 - **Binary: GitHub Releases only.** Install = download from the Release for your platform, make it executable. Upgrade = replace the file (payload hash change self-heals the runtime). No install script for 0.x; revisit at 1.0 if third-party demand shows up.
-- **Image: GHCR, already live.** `X.Y.Z` and `X.Y` tags are immutable once pushed (never re-point them; rollback = older tag). **[DECISION] `latest` keeps tracking `main`** (today's documented behavior in `docs/container.md:3`) as the dev channel through 0.x: it's the maintainer's own dogfood channel and CI-built either way. Stable consumers pin `X.Y` or `X.Y.Z`. Flip `latest` to track releases at 1.0, when "latest stable" starts meaning something.
+- **Image: GHCR, already live.** `X.Y.Z` and `X.Y` tags are immutable once pushed (never re-point them; rollback = older tag). **[DECISION] `latest` keeps tracking `main`** (today's documented behavior in `docs/deploy/container.md:3`) as the dev channel through 0.x: it's the maintainer's own dogfood channel and CI-built either way. Stable consumers pin `X.Y` or `X.Y.Z`. Flip `latest` to track releases at 1.0, when "latest stable" starts meaning something.
 - **pi package (git-source): live at v0.1.0, zero maintenance.** `pi install git:github.com/tankdonut/torus@vX.Y.Z` loads torus's extensions, skills, and roster into a stock pi: the extension-pack consumption model, distinct from running the harness itself. Git sources are ref-pinned and reconciled on update; the channel activates the moment the tag exists. No publish step, nothing to maintain.
 - **npm: not a channel. [DECISION]** The unscoped name `torus` is taken on the registry by another owner, and the shipped artifact is a compiled binary, not a node package. Set `"private": true` in `package.json` so `npm publish` can never fire by accident. Revisit `@tankdonut/torus` only if extension-pack consumers materialize and the [pi package gallery](https://pi.dev/packages) matters (the `pi-package` keyword already makes it eligible); mechanically cheap via release-please, but it adds `publishConfig`/`files`/`repository` metadata, an npm token, and another version-consistency surface.
 
@@ -119,7 +119,7 @@ Everything below shipped. Each row points at the file that enforces it.
 | release-please config (`bump-minor-pre-major`, the Helm chart's `appVersion` as an `extra-files` target) plus the Release PR workflow whose final step dispatches `ci.yml` at `ref: vX.Y.Z` | `release-please-config.json`, `.github/workflows/release-please.yml` |
 | Version stamping: the payload manifest carries the version, the launcher intercepts `--version`, `/doctor` reports the torus version | `scripts/payload-manifest.mjs`, `runtime/bin/torus.mjs` |
 | `workflow_dispatch` trigger plus the tag-gated release job (§5): attach binaries, checksums, version-consistency assertion, attestation | `.github/workflows/ci.yml` |
-| Release/install docs and the image tag policy | `README.md`, `docs/container.md` |
+| Release/install docs and the image tag policy | `README.md`, `docs/deploy/container.md` |
 | Engine-pin PR titles mapped to `feat(deps):` via `packageRules` → `commitMessagePrefix` | `renovate.json` |
 
 The bootstrap reset (`0.3.0` → `0.1.0`) happened at the first release; the version now moves only via Release PRs.
@@ -127,7 +127,7 @@ The bootstrap reset (`0.3.0` → `0.1.0`) happened at the first release; the ver
 ## 10. Settled questions
 
 1. **release-please vs hand-rolled cut**: settled on release-please (§4); the design stays tool-agnostic if a `make.sh release` target is ever wanted.
-2. **`latest` image tag policy**: settled (§6); tag semantics are documented in [docs/container.md](container.md).
+2. **`latest` image tag policy**: settled (§6); tag semantics are documented in [docs/deploy/container.md](../deploy/container.md).
 3. **Attestation now vs at 1.0**: settled, attestation has shipped since the first release (§5).
 4. **Add darwin/windows CI smoke runners?** Still open: deferred, cross-compile-only until an external user base justifies it (§8).
 5. **npm as non-goal**: settled, `"private": true` in `package.json` blocks accidental publishes (§6).

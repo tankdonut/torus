@@ -94,7 +94,7 @@ user — must not regress); (d) the repo reviewer reading the PR.
 | 4 | TORUS_PERMISSION_MODE=bypass together with the profile is refused loudly; bypass is never active under ci; no silent precedence | No interaction defined; bypass disables all guard registration (extensions/automode/index.ts startupOnce; tests/bypass-guards.test.mjs) |
 | 5 | Interactive sessions (profile unset) behave exactly as today — fail-open default, sandbox opt-in, degrade-with-notice, no baseline floor (the reviewed interactive contract stays frozen) | Already true; the risk is regression, the guard is the existing suites |
 | 6 | Unknown TORUS_AUTOMODE_PROFILE values fail loud at startup naming the value; a typo'd CI env can never silently run unprotected | No such env var exists |
-| 7 | The knob ships documented in the same PR: docs/configuration.md env row, docs/extensions.md env bullet + fail-open paragraph note, skills/automode-setup ci-bot pointer covering the baseline floor and how user rules compose with it | Absent |
+| 7 | The knob ships documented in the same PR: docs/reference/configuration.md env row, docs/reference/extensions.md env bullet + fail-open paragraph note, skills/automode-setup ci-bot pointer covering the baseline floor and how user rules compose with it | Absent |
 | 8 | Under ci a baked baseline deny floor is active: egress/exfil verbs (curl, wget, nc, netcat, socat, ssh, scp, sftp, rsync, ftp, tftp, telnet), \`git push *\`, and package-publish verbs (\`npm publish *\`, \`pnpm publish *\`, \`yarn publish *\`) are denied before the judge; user deny/ask rules add on top; user allow rules CANNOT override baseline denials; everything not baseline-denied flows through the existing rules/judge pipeline unchanged | No baseline exists; only user rules and the critical-op floor |
 
 ## Constraints
@@ -182,15 +182,15 @@ and the runner smoke workflow (task 6) green on ubuntu-24.04 with sandbox active
 ### Wave 3 — documentation + runner proof
 
 - [x] 5. Document the profile and baseline across the doc surfaces
-  Files: /var/home/white/Development/github.com/tankdonut/torus/docs/configuration.md (new env row beside TORUS_SANDBOX rows L26-34: TORUS_AUTOMODE_PROFILE — off(unset)/ci; ci = fail-closed judge, forced sandbox, fatal degrade, bypass refused, baseline deny floor (egress/exfil, git push, package publish) that user allow rules cannot override; env-only, no config key; unknown values refuse startup), /var/home/white/Development/github.com/tankdonut/torus/docs/extensions.md (automode Env bullet L356 append; fail-open paragraph L373 extend with the ci sentence; baseline floor named beside the critical-op floor), /var/home/white/Development/github.com/tankdonut/torus/skills/automode-setup/SKILL.md (ci-bot section L66-72: profile makes asks/failures job-fatal by design; baseline floor is active — user config extends deny/ask and adds allow for command families the pipeline runs, but allow cannot override baseline denials; egress needs live in the sandbox allowlist instead).
-  References: docs/configuration.md L26-34, L34; docs/extensions.md L351, L356, L373; skills/automode-setup/SKILL.md L66-72.
-  Acceptance: \`npx biome check docs/configuration.md docs/extensions.md skills/automode-setup/SKILL.md\` exit 0 AND \`npm run lint\` exit 0 AND \`grep -c "TORUS_AUTOMODE_PROFILE" docs/configuration.md\` ≥ 1.
+  Files: /var/home/white/Development/github.com/tankdonut/torus/docs/reference/configuration.md (new env row beside TORUS_SANDBOX rows L26-34: TORUS_AUTOMODE_PROFILE — off(unset)/ci; ci = fail-closed judge, forced sandbox, fatal degrade, bypass refused, baseline deny floor (egress/exfil, git push, package publish) that user allow rules cannot override; env-only, no config key; unknown values refuse startup), /var/home/white/Development/github.com/tankdonut/torus/docs/reference/extensions.md (automode Env bullet L356 append; fail-open paragraph L373 extend with the ci sentence; baseline floor named beside the critical-op floor), /var/home/white/Development/github.com/tankdonut/torus/skills/automode-setup/SKILL.md (ci-bot section L66-72: profile makes asks/failures job-fatal by design; baseline floor is active — user config extends deny/ask and adds allow for command families the pipeline runs, but allow cannot override baseline denials; egress needs live in the sandbox allowlist instead).
+  References: docs/reference/configuration.md L26-34, L34; docs/reference/extensions.md L351, L356, L373; skills/automode-setup/SKILL.md L66-72.
+  Acceptance: \`npx biome check docs/reference/configuration.md docs/reference/extensions.md skills/automode-setup/SKILL.md\` exit 0 AND \`npm run lint\` exit 0 AND \`grep -c "TORUS_AUTOMODE_PROFILE" docs/reference/configuration.md\` ≥ 1.
   QA: happy — grep hits; failure — npm run lint catches docs-style violations; evidence: lint output.
   Executor: builder
   Closes: GAP-7
 - [x] 6. Runner smoke workflow: prove the profile on a real ubuntu-24.04 VM
   Files: /var/home/white/Development/github.com/tankdonut/torus/.github/workflows/ci-profile-smoke.yml (NEW; workflow_dispatch ONLY — no pull_request/push triggers, zero attack surface; refuse-outside-tankdonut/torus guard like every publish workflow; runs-on: ubuntu-24.04 PINNED; steps: checkout, setup node, npm ci, \`sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap socat\`, \`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\` with a comment naming the 24.04 AppArmor restriction and the alternative /etc/apparmor.d/bwrap profile, then \`TORUS_SANDBOX=full TORUS_AUTOMODE_PROFILE=ci ./runtime/bin/torus.mjs --mode json -p "..."\` asserting in the task text: sandbox activated (startup banner), a benign command runs sandboxed, and a \`curl\`-shaped command is denied by the baseline floor; job summary captures the transcript lines).
-  References: anthropics/claude-code-action action.yml L240-251 (the production bwrap+socat+sysctl recipe on GH-hosted runners); .github/workflows/renovate-auto-approve.yaml (repo guard + dispatch patterns); docs/serve.md print/json invocation shapes; Constraints runner-facts paragraph.
+  References: anthropics/claude-code-action action.yml L240-251 (the production bwrap+socat+sysctl recipe on GH-hosted runners); .github/workflows/renovate-auto-approve.yaml (repo guard + dispatch patterns); docs/reference/serve.md print/json invocation shapes; Constraints runner-facts paragraph.
   Acceptance: \`act\`-less — merge is gated on ONE manual dispatch run green on ubuntu-24.04 (workflow_dispatch from the PR branch is fine; the run URL is the evidence). Plus \`npm run lint\` on the yml (yamllint if configured — else actionlint if available; at minimum YAML parse via node).
   QA: happy — dispatch run shows sandbox-active + baseline-denied lines in the job summary; failure — if sandbox cannot init on the runner, the ci profile's fatal degrade BLOCKS bash and the job fails loudly (that IS the correct observable — the spike exists to prove the recipe prevents it); evidence: run URL + summary.
   Executor: builder
@@ -279,7 +279,7 @@ change; (d) the repo reviewer reading the PR.
 | 3 | Each fenced field is byte-capped (default 32 KiB) with an explicit \`[truncated: N chars dropped]\` marker; the existing depth cap and missing-field behavior are unchanged | No size cap on rendered values (depth-capped only, serve/index.ts:89,351-364) |
 | 4 | \`node runtime/bin/fence.mjs\` reads a JSON event on stdin and emits the fenced block on stdout (exit 0; malformed input → exit 1 with a named error) — CI composes prompts via file/stdin, immune to ARG_MAX | No such CLI |
 | 5 | Profile-unset sessions, /run body.task, ACP task text, and pi-web-access are byte-identical to today (scope: Option A) | — (regression-guard row) |
-| 6 | docs/extensions.md describes the webhook fence and the CLI in proportionate sentences | Absent |
+| 6 | docs/reference/extensions.md describes the webhook fence and the CLI in proportionate sentences | Absent |
 
 ## Constraints
 
@@ -298,7 +298,7 @@ change; (d) the repo reviewer reading the PR.
   comparison (delegation overhead structurally unchanged; no new engine loads, no
   canonical-extension-set growth).
 - Env-free module and CLI (no TORUS_* reads) → zero docs-coverage/env-hygiene
-  obligations; docs ride as one editorial sentence-set in docs/extensions.md.
+  obligations; docs ride as one editorial sentence-set in docs/reference/extensions.md.
 - Option A scope (owner-settled): /run body.task verbatim (bearer-gated operator
   input), ACP out (external-process path), pi-web-access tool_result fencing out
   (roadmap-noted future item; ci profile's sandbox covers the CI case).
@@ -348,9 +348,9 @@ surface.
 ### Wave 3 — documentation
 
 - [x] 4. Document the fence and the CLI
-  Files: /var/home/white/Development/github.com/tankdonut/torus/docs/extensions.md (serve section: one-two sentences — webhook-rendered payload values are wrapped in a labeled \`[untrusted: …]\` data fence (stripped, byte-capped, collision-proofed) before reaching the delegation task; a short pointer that runtime/bin/fence.mjs is the same fence for external workflows (R3's reviewer). Match surrounding density per docs/style.md).
-  References: docs/extensions.md (serve + webhooks section, find the trigger/webhook prose); docs/style.md (mechanical prose rules); the wave-1 module header (authoritative behavior description).
-  Acceptance: \`npm run lint\` exit 0; \`grep -c "untrusted" docs/extensions.md\` ≥ 1.
+  Files: /var/home/white/Development/github.com/tankdonut/torus/docs/reference/extensions.md (serve section: one-two sentences — webhook-rendered payload values are wrapped in a labeled \`[untrusted: …]\` data fence (stripped, byte-capped, collision-proofed) before reaching the delegation task; a short pointer that runtime/bin/fence.mjs is the same fence for external workflows (R3's reviewer). Match surrounding density per docs/contrib/style.md).
+  References: docs/reference/extensions.md (serve + webhooks section, find the trigger/webhook prose); docs/contrib/style.md (mechanical prose rules); the wave-1 module header (authoritative behavior description).
+  Acceptance: \`npm run lint\` exit 0; \`grep -c "untrusted" docs/reference/extensions.md\` ≥ 1.
   QA: happy — grep hits + lint green; failure — docs-style violations surface in npm run lint; evidence: lint output.
   Executor: builder
   Closes: GAP-6

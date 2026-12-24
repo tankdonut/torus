@@ -2,7 +2,7 @@
 
 torus docs follow one rubric, adapted from the Vercel writing handbook and Google's technical-writing courses and developer documentation style guide. The shipped `technical-writing` skill carries the universal core of these rules for prose work in any project; this page extends it with torus-specific contracts. `tests/docs-style.test.mjs` enforces the mechanical rules below; `markdownlint` (part of `npm run lint`) enforces the structural ones. This page is the source of truth for both. Deviations on purpose: straight quotes (git and code context), plain markdown (no frontmatter), no non-breaking spaces, and no em dashes in prose (Google permits them; we ban them for scanning consistency and to avoid generated-text tells).
 
-Generated files are exempt where the machine owns the bytes: `CHANGELOG.md` (release-please) and, outside markdown entirely, `docs/efficiency.html` and `docs/bench-records.json` (bench renderer output). `docs/efficiency.md` is hand-maintained: its pasted bench numbers are exempt from the repo's no-hand-written-numbers rule, but its prose follows this rubric like any other page.
+Generated files are exempt where the machine owns the bytes: `CHANGELOG.md` (release-please) and, outside markdown entirely, `docs/bench/efficiency.html` and `docs/bench/bench-records.json` (bench renderer output). `docs/bench/efficiency.md` is hand-maintained: its pasted bench numbers are exempt from the repo's no-hand-written-numbers rule, but its prose follows this rubric like any other page.
 
 ## Voice
 
@@ -16,7 +16,7 @@ Generated files are exempt where the machine owns the bytes: `CHANGELOG.md` (rel
 ## Terminology
 
 - One concept, one name. Once you've named a component, do not rename it mid-document; renaming a term halfway through breaks the reader the way renaming a variable breaks the compiler. Introduce a short form once ("the catalog") and stick to it.
-- Define unfamiliar terms at first use: link to an existing explanation if one exists, define inline if this page is introducing the term, collect many new definitions into a glossary. The repository's own vocabulary is [GLOSSARY.md](../GLOSSARY.md): link to it instead of redefining a repository term.
+- Define unfamiliar terms at first use: link to an existing explanation if one exists, define inline if this page is introducing the term, collect many new definitions into a glossary. The repository's own vocabulary is [GLOSSARY.md](../../GLOSSARY.md): link to it instead of redefining a repository term.
 - Spell out an acronym on first use, with the acronym in parentheses. Only do this for acronyms that are much shorter and appear many times; never cycle between the full term and the acronym.
 - Replace ambiguous pronouns (it, they, this, that) with the noun, or put a noun directly after "this"/"that". If the referent is more than a handful of words away, repeat the noun.
 
@@ -53,7 +53,7 @@ Generated files are exempt where the machine owns the bytes: `CHANGELOG.md` (rel
 - Every page opens with a one-paragraph summary of what it covers.
 - Headings sentence case and descriptive enough to guess the content ("Caveats when self-hosting", not "Notes").
 - A `skills/*/SKILL.md` H1 equals its skill's directory name. (test-enforced)
-- The `##` headings the coverage test slices in `docs/extensions.md`, plus `docs/serve.md`'s ACP heading, appear exactly once per page. (test-enforced)
+- The `##` headings the coverage test slices in `docs/reference/extensions.md`, plus `docs/reference/serve.md`'s ACP heading, appear exactly once per page. (test-enforced)
 - Paragraphs 2 to 4 sentences, one idea per paragraph.
 - Reference docs organized by surface; task docs by reader task.
 - Three or more list-shaped items in prose: convert to a list. Introduce lists with a colon.

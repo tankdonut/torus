@@ -16,7 +16,7 @@ torus is installed as the authenticated HTTP server `torus serve`.
        curl -s http://127.0.0.1:{{ .Values.serve.port }}/health
 
 Every route except /health needs `Authorization: Bearer <token>`; whoever holds
-the token can spend the account's models. See docs/serve.md.
+the token can spend the account's models. See docs/reference/serve.md.
 {{- if .Values.kagent.enabled }}
 
 kagent Harness: the chart registered Harness/{{ include "torus.kagent.harnessName" . }} and

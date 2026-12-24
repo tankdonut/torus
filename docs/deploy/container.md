@@ -64,7 +64,7 @@ Not supported inside the container. `TORUS_SANDBOX` (and `TORUS_SANDBOX_DEFAULT`
 
 Three pins are renovate blind spots and must be bumped by hand. The Dockerfile `ARG AST_GREP_VERSION` is one. `ARG GH_VERSION` and its two per-arch checksum `ARG`s move together and are the second. The global npm pins for `typescript-language-server`/`typescript` are the third.
 
-Local build and test mechanics and the GHCR first-publish note live in [docs/internals.md](internals.md).
+Local build and test mechanics and the GHCR first-publish note live in [docs/contrib/internals.md](../contrib/internals.md).
 
 ## What's inside
 

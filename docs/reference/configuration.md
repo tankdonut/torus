@@ -106,8 +106,8 @@ The remaining files are behavior side-effects, state rather than config: torus w
 
 | Path | Holds |
 | --- | --- |
-| `~/.torus/serve/auth.json` | The serve bearer token, minted at first start ([docs/serve.md](serve.md)) |
-| `~/.torus/serve/triggers-state.json` | Per-trigger `lastFired` times, webhook secrets, and driver-class last-plan artifacts ([docs/serve.md](serve.md)) |
+| `~/.torus/serve/auth.json` | The serve bearer token, minted at first start ([docs/reference/serve.md](serve.md)) |
+| `~/.torus/serve/triggers-state.json` | Per-trigger `lastFired` times, webhook secrets, and driver-class last-plan artifacts ([docs/reference/serve.md](serve.md)) |
 | `$TORUS_STATE_DIR/sandbox-hosts.json` | Hosts approved "Always allow (this project)" in the sandbox trust dialog (`$TORUS_STATE_DIR` is the per-project state root under `~/.torus/state/`) |
 | `~/.torus/teams.json` | The global team index: team id to project key |
 | `~/.torus/memory/` | The git-backed memory store |
@@ -118,7 +118,7 @@ The remaining files are behavior side-effects, state rather than config: torus w
 
 A project-level `.torus/config.json` in the session's working directory is read with the same tolerance and may set exactly the knob sections `ui`, `sessionTitle`, `guards`, `hashline`, `interactive`, `monitor`, `notify`, `commentChecker`, `team`, `reflection`, and `tracker`, plus the automode section's `deny` and `ask` keys. `approval` is a knob section but deliberately not project-readable: a checked-in repo must not be able to silence the trust dialog. Knob precedence is env over the user file over the project file over default; the automode contribution is a tightening-only union (project `deny`/`ask` entries add to the user's rules, never replace them). Every other top-level key in the project file, and any widening automode key (`allow`, `environment`, `hardDeny`, `softDeny`, `softDenyExceptions`, `classifyAllShell`), is refused with one warning: a checked-in repo must not be able to widen its own permissions, redirect model traffic, inject prompt keywords, or opt sessions into automode. `torus config status` reports the project file's readable sections and refused keys. The local tracker backend keeps its store in `.torus/issues/` in the host repo, beside `.torus/config.json`, shared through normal commits.
 
-Instructions and skills are project-level too: torus reads the `AGENTS.override.md` / `AGENTS.md` / `CLAUDE.md` chain per directory (see [docs/instructions.md](instructions.md)), and project skills drop into `.agents/skills/` (see [docs/skills.md](skills.md)).
+Instructions and skills are project-level too: torus reads the `AGENTS.override.md` / `AGENTS.md` / `CLAUDE.md` chain per directory (see [docs/guides/instructions.md](../guides/instructions.md)), and project skills drop into `.agents/skills/` (see [docs/reference/skills.md](skills.md)).
 
 ## The `torus.sandbox` file policy
 
@@ -159,8 +159,8 @@ The launcher owns these surfaces and intercepts each before the pi passthrough: 
 
 | Surface | Purpose |
 | --- | --- |
-| `torus serve` | Authenticated HTTP server over the delegation core; routes and auth live in [docs/serve.md](serve.md) |
-| `torus acp-agent` | ACP v1 agent over stdio for editors; see the [ACP agent section](serve.md#acp-agent-torus-acp-agent) of docs/serve.md |
+| `torus serve` | Authenticated HTTP server over the delegation core; routes and auth live in [docs/reference/serve.md](serve.md) |
+| `torus acp-agent` | ACP v1 agent over stdio for editors; see the [ACP agent section](serve.md#acp-agent-torus-acp-agent) of docs/reference/serve.md |
 | `torus config status` | Reports the unified config's effective state (below) |
 | `torus --permission-mode auto\|default\|bypass` | Sets `TORUS_PERMISSION_MODE` for one session; bypass disables every permission guard and is startup-only |
 | `torus --version` (`-v`) | Prints torus and engine versions |
@@ -169,4 +169,4 @@ The launcher owns these surfaces and intercepts each before the pi passthrough: 
 
 In session, slash commands inspect the same surfaces: [`/doctor`](extensions.md#doctor) for extension health, [`/automode`](extensions.md#automode) for the live permission mode and rules, [`/login`](extensions.md#providers) for provider authentication, and [`/mcp`](extensions.md#mcp) for MCP server status, including file-configured overrides.
 
-Schemas for what you can extend live next to their surfaces: agent frontmatter in [docs/agents.md](agents.md), skill manifests in [docs/skills.md](skills.md), and the pi-package manifest in [docs/pi-packages.md](pi-packages.md).
+Schemas for what you can extend live next to their surfaces: agent frontmatter in [docs/reference/agents.md](agents.md), skill manifests in [docs/reference/skills.md](skills.md), and the pi-package manifest in [docs/guides/pi-packages.md](../guides/pi-packages.md).

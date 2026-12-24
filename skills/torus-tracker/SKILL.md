@@ -85,7 +85,7 @@ The commands this skill runs itself, `publish-spec`, `publish-tickets`, `block`,
 }
 ```
 
-A group present in the user file wins whole over the project file. A `state`, `category`, or `decision` override may name a subset of its roles, and the roles it leaves out keep their defaults; a `kind` or `execution` override must name each role of its group. A `kind` or `execution` group with a role missing, or any group with an empty, leading-dash, or duplicated name, falls back to the defaults with a warning on stderr. `docs/configuration.md` in the torus checkout holds the full table.
+A group present in the user file wins whole over the project file. A `state`, `category`, or `decision` override may name a subset of its roles, and the roles it leaves out keep their defaults; a `kind` or `execution` override must name each role of its group. A `kind` or `execution` group with a role missing, or any group with an empty, leading-dash, or duplicated name, falls back to the defaults with a warning on stderr. `docs/reference/configuration.md` in the torus checkout holds the full table.
 
 ## Commands
 
@@ -128,7 +128,7 @@ The `--issue <n>` form addresses a raw issue or pull request on GitHub; the loca
 - **GitHub** (`github`): every operation is one `gh` command. `gh` must be installed at 2.104.0 or newer, for the sub-issue and dependency flags, and authenticated (`gh auth login`). The spec is a parent issue, tickets are its sub-issues, edges are native blocked-by relationships, and writes are spaced to stay inside GitHub's rate limits. A run killed mid-publish leaves its `torus-tracker-*` body directory under the system temp directory; it holds plan text, evidence-file content, and gap reasons, and it can be deleted.
 - **Local** (`local`): committed markdown under `.torus/issues/<stem>/` in the repository, `spec.md` and one `NN-<slug>.md` per ticket; the ticket file's header carries `Plan:`, `Task:`, and `Wave:`, so its body block opens on `Delivers:` without them, and a published plan ticket's file opens with `State: ready-for-agent` after `Assignee:`; readable and editable by hand. Commit the directory with the work.
 
-The smoke checklist (`docs/smoke-checklist.md`, row 18) exercises the GitHub path against a disposable private repository.
+The smoke checklist (`docs/contrib/smoke-checklist.md`, row 18) exercises the GitHub path against a disposable private repository.
 
 ## Flow
 

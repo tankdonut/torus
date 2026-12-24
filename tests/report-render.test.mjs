@@ -317,7 +317,7 @@ test("sources ledger: chips anchor to an inlined appendix, local paths stay reda
 		"# Sources ledger",
 		"",
 		"[S3] github.com/example/repo — the main repo",
-		"[S7] /home/u/secret/state/research/x/docs/extensions.md — internal catalog",
+		"[S7] /home/u/secret/state/research/x/docs/reference/extensions.md — internal catalog",
 		"[S9] arXiv:2504.06017 — framework paper",
 		"[S12] https://example.com/page — a full url",
 	].join("\n");
@@ -344,7 +344,7 @@ test("sources ledger: chips anchor to an inlined appendix, local paths stay reda
 	);
 	assert.ok(main.includes('<a href="https://arxiv.org/abs/2504.06017">arXiv:2504.06017</a>'));
 	assert.ok(main.includes('<a href="https://example.com/page">https://example.com/page</a>'));
-	assert.ok(main.includes("docs/extensions.md — internal catalog"));
+	assert.ok(main.includes("reference/extensions.md — internal catalog"));
 	assert.ok(!html.includes("/home/u"));
 
 	const nav = /<nav class="toc"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";

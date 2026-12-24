@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 // so an edit that drops a rule fails loudly.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const serve = readFileSync(path.join(root, "docs", "serve.md"), "utf8");
+const serve = readFileSync(path.join(root, "docs", "reference", "serve.md"), "utf8");
 const workflow = readFileSync(path.join(root, ".github", "workflows", "pr-review.yml"), "utf8");
 
 test("the pick-flow recipe implements a ticket test-first and keeps the failing run", () => {

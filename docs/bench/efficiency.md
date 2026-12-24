@@ -45,7 +45,7 @@ movement within run-to-run noise.
   plus the default `childExtensionArgs` list and `TORUS_ENGINE_CHILD=1`;
   byte-for-byte the spawn a delegation whose persona's tools reach neither
   external pack receives (`builder` and `librarian` delegations add
-  `pi-web-access`; see [Child set](extensions.md#child-set)).
+  `pi-web-access`; see [Child set](../reference/extensions.md#child-set)).
 - **Warmup discarded.** One warmup run per task × config executes first and is
   excluded from statistics, so measured runs start from a steady-state prompt
   cache and warm extension load path.
@@ -102,9 +102,9 @@ npm run bench:overhead -- --model zai/glm-5.3-flash,zai/glm-5.3
 Exit status is 0 when every run (warmups included) completed, 1 otherwise;
 failures are reported and the bench keeps going.
 
-Artifacts in this repo: [`docs/efficiency.html`](efficiency.html) (generated
+Artifacts in this repo: [`docs/bench/efficiency.html`](efficiency.html) (generated
 report with distribution charts and a run-history table) and
-[`docs/bench-records.json`](bench-records.json) (raw per-run records; the
+[`docs/bench/bench-records.json`](bench-records.json) (raw per-run records; the
 sidecar carries one entry per run across releases, and single-run
 files migrate on first append).
 
@@ -400,7 +400,7 @@ Cells are medians; `±` is half the interquartile range across measured runs. Ve
 - Cost deltas are small but above noise on glm-5.3; on flash pricing they sit closer to the noise floor.
 - Wall-clock overhead per run is dominated by extension loading at spawn; amortized in real sessions that run many turns.
 - Ambient roles (dream/reflect, session-title) resolve via the fast tier, so a fast-tier override in the config's `chains` section pointing at a local model moves all ambient work to it.
-- Consumed ACP agents bypass the chain machinery entirely (they run their own models), so their usage/cost figures are best-effort zeros; see the acp section in `docs/extensions.md`.
+- Consumed ACP agents bypass the chain machinery entirely (they run their own models), so their usage/cost figures are best-effort zeros; see the acp section in `docs/reference/extensions.md`.
 - Compare models only within their own section; pricing and token behavior differ.
 - For release gating, cache read and cost deltas are the dependable signals.
   Each run compares torus with stock on the same engine pin, so the overhead

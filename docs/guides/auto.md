@@ -1,6 +1,6 @@
 # torus auto
 
-`torus auto` drives the whole planning loop unattended: one invocation chains plan → gate → execute → lens, every stage gates on a machine signal from [docs/machine-contracts.md](machine-contracts.md), and the process exits with a structured report. The launcher intercepts `auto` before the engine passthrough (the same rule as `torus serve`): the process is the surface, so the chain runs to completion without a session attached. The source lives in `extensions/auto/index.ts`.
+`torus auto` drives the whole planning loop unattended: one invocation chains plan → gate → execute → lens, every stage gates on a machine signal from [docs/contrib/machine-contracts.md](../contrib/machine-contracts.md), and the process exits with a structured report. The launcher intercepts `auto` before the engine passthrough (the same rule as `torus serve`): the process is the surface, so the chain runs to completion without a session attached. The source lives in `extensions/auto/index.ts`.
 
 ## Setup
 
@@ -72,4 +72,4 @@ The author identity is whatever holds the driven repository's push credentials. 
 
 The stage fails named on: no `origin` remote, a push failure, or a `gh pr create` failure. A clean tree (the execute stage left nothing uncommitted) still pushes the branch, with no commit made. A blocked gate or a failed execute never opens a PR.
 
-For the raw signals behind each stage, the signal inventory in [docs/machine-contracts.md](machine-contracts.md) is the reference this page summarizes.
+For the raw signals behind each stage, the signal inventory in [docs/contrib/machine-contracts.md](../contrib/machine-contracts.md) is the reference this page summarizes.

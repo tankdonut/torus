@@ -208,7 +208,7 @@ function assertPointerShape(text) {
 		assert.ok(!text.includes(label), `the pointer does not list the label ${label}`);
 	}
 	assert.ok(!text.includes("|"), "the pointer carries no table");
-	// A repository may be the torus checkout, where docs/style.md's rules apply to the file.
+	// A repository may be the torus checkout, where docs/contrib/style.md's rules apply to the file.
 	const prose = text.replace(/`[^`\n]*`/g, "");
 	assert.doesNotMatch(
 		prose,

@@ -1,7 +1,7 @@
 {{- if .Values.kagent.enabled }}
 {{- $harness := .Values.kagent.harness }}
 {{- if not $harness.image }}
-{{- fail "kagent.harness.image is required when kagent.enabled is true: the digest-pinned reference of an image implementing kagent's harness contract (docs/kubernetes.md)" }}
+{{- fail "kagent.harness.image is required when kagent.enabled is true: the digest-pinned reference of an image implementing kagent's harness contract (docs/deploy/kubernetes.md)" }}
 {{- end }}
 {{- if not $harness.command }}
 {{- fail "kagent.harness.command is required when kagent.enabled is true: kagent starts the harness image with this command" }}

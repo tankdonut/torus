@@ -29,7 +29,7 @@ A plan with no work ledger has no retro: say so and stop.
 Four kinds of change, each named by its surface:
 
 - **Check**: a machine gate that fails when the mistake recurs: a `test(...)` block, a lint or coverage rule, a hook, a bench comparison. Name the file it lands in and the input that must fail it.
-- **Standard**: a written rule a reviewer or a lens enforces: a clause of `docs/style.md`, a convention in `AGENTS.md`, a sentence of a skill. Quote the sentence you would add.
+- **Standard**: a written rule a reviewer or a lens enforces: a clause of `docs/contrib/style.md`, a convention in `AGENTS.md`, a sentence of a skill. Quote the sentence you would add.
 - **Removal**: a rule or check the incident proved harmful or obsolete, deleted with the evidence that retires it.
 - **Steering edit**: a change to what directs the work: a roadmap `Note:` or decision-log row, a glossary entry, a scope bar clause, a plan line. Name the file and the line.
 

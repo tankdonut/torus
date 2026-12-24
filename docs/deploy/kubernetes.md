@@ -33,7 +33,7 @@ Set `persistence.workspace.enabled=true` to give the working tree at `/workspace
 
 ## Reach the server
 
-`torus serve` binds `0.0.0.0` in the pod and mints its bearer token into the home volume on first start ([serve.md](serve.md)). Read the token, then port-forward:
+`torus serve` binds `0.0.0.0` in the pod and mints its bearer token into the home volume on first start ([serve.md](../reference/serve.md)). Read the token, then port-forward:
 
 ```sh
 kubectl --namespace torus logs deployment/torus | grep '^serve token:'
@@ -50,7 +50,7 @@ Two ways, both described for the container in [container.md](container.md):
 - Mount a Secret that holds the pi credential file under the key `auth.json` and name it in `auth.existingSecret`; the chart mounts it read-only at `~/.pi/agent/auth.json`.
 - Pass provider env vars such as `ZAI_API_KEY`, or `RADIUS_API_KEY` for a Radius service account, through `extraEnv`, pointing each at a Secret with `valueFrom.secretKeyRef`.
 
-Every session the server spawns runs unattended, so the chart sets `TORUS_PERMISSION_MODE=auto` (see [Permission modes](getting-started.md#permission-modes)). Set `permissionMode: default` to keep the built-in gate, under which a headless session cannot approve a tool call that needs a prompt. Automode's residual risks are in [SECURITY.md](../SECURITY.md).
+Every session the server spawns runs unattended, so the chart sets `TORUS_PERMISSION_MODE=auto` (see [Permission modes](../guides/getting-started.md#permission-modes)). Set `permissionMode: default` to keep the built-in gate, under which a headless session cannot approve a tool call that needs a prompt. Automode's residual risks are in [SECURITY.md](../../SECURITY.md).
 
 ## Register torus as a kagent Harness
 
@@ -110,7 +110,7 @@ The contract is kagent's, documented in [Bring your own agent](https://kagent.de
 
 ### The published harness image
 
-`ghcr.io/tankdonut/torus-kagent` implements the contract: the torus image plus `kagent-torus`, the adapter built from [`adapters/kagent`](../adapters/kagent/Dockerfile). Every torus release publishes it, and `./make.sh harness-image` resolves a tag to the digest-pinned reference the Harness needs. The tag defaults to the package.json version of your checkout; pass `latest` for the tip of main. The chart stays bring-your-own-image, so `kagent.harness.image` has no default and `kagent.harness.command` is required:
+`ghcr.io/tankdonut/torus-kagent` implements the contract: the torus image plus `kagent-torus`, the adapter built from [`adapters/kagent`](../../adapters/kagent/Dockerfile). Every torus release publishes it, and `./make.sh harness-image` resolves a tag to the digest-pinned reference the Harness needs. The tag defaults to the package.json version of your checkout; pass `latest` for the tip of main. The chart stays bring-your-own-image, so `kagent.harness.image` has no default and `kagent.harness.command` is required:
 
 ```sh
 helm install torus deploy/helm/torus --namespace kagent \
@@ -134,7 +134,7 @@ A `base_url` on the ModelConfig replaces the default. The model runs as the toru
 
 The `config` values reach the sandbox too. When they hold any key other than `serve`, the chart renders them as `KAGENT_TORUS_CONFIG_JSON`. The adapter applies that value as a JSON merge patch (RFC 7386) over the config it writes for the kagent model: objects merge key by key, arrays and scalars replace, and `null` deletes. A list you set is the whole list: a merge patch replaces `automode.ask` wholesale rather than appending to it, so name every pattern you want allowed.
 
-`TORUS_TRUST_DIALOG_TIMEOUT_MS` bounds how long automode and sandbox approval dialogs wait before auto-denying ([configuration.md](configuration.md)). torus defaults to 120000 (two minutes); the chart sets 86400000 (24 hours) for the sandbox, because a question waits for a person through kagent. Override it through `kagent.harness.env` by name.
+`TORUS_TRUST_DIALOG_TIMEOUT_MS` bounds how long automode and sandbox approval dialogs wait before auto-denying ([configuration.md](../reference/configuration.md)). torus defaults to 120000 (two minutes); the chart sets 86400000 (24 hours) for the sandbox, because a question waits for a person through kagent. Override it through `kagent.harness.env` by name.
 
 The dialog bridge has two limitations:
 

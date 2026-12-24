@@ -6,7 +6,7 @@ This page covers every entry's purpose, tools (exact names), slash commands, sho
 
 ## Reading this file
 
-Each catalog section follows one shape: a purpose line, a tools table, then labeled lines for commands, shortcuts, hooks, env, and interactions. Two cross-cutting guides live elsewhere: [docs/serve.md](serve.md) for the HTTP server and the ACP agent role, and [Child set](#child-set) for what delegated children load.
+Each catalog section follows one shape: a purpose line, a tools table, then labeled lines for commands, shortcuts, hooks, env, and interactions. Two cross-cutting guides live elsewhere: [docs/reference/serve.md](serve.md) for the HTTP server and the ACP agent role, and [Child set](#child-set) for what delegated children load.
 
 The cast, defined once so the catalog stays terse:
 
@@ -207,7 +207,7 @@ A non-entry module: it is not in the `pi.extensions` manifest and registers noth
 
 #### Consume: external agents as children
 
-`acp.json` under `TORUS_HOME` (default `~/.torus`) declares them; the full shape, entry defaults, malformed-entry behavior, and name-resolution override semantics live in [docs/configuration.md](configuration.md).
+`acp.json` under `TORUS_HOME` (default `~/.torus`) declares them; the full shape, entry defaults, malformed-entry behavior, and name-resolution override semantics live in [docs/reference/configuration.md](configuration.md).
 
 One delegation spawns a fresh child speaking Agent Client Protocol v1 (stable) over stdio. Spec pin: github.com/agentclientprotocol/agent-client-protocol, docs/protocol/v1/ (repo formerly zed-industries), accessed 2026-10-09; initialization.mdx blob ea16b093. No `@agentclientprotocol/sdk` dependency: node primitives mirroring `rpc.ts`'s line-buffered stdio handling.
 
@@ -227,7 +227,7 @@ ACP agents skip model chains entirely (they run their own models): usage/cost fi
 
 #### Serve: torus as an ACP agent
 
-`torus acp-agent` answers the same protocol as the AGENT over stdio so editors (Zed, JetBrains) can drive torus: the launcher intercepts the subcommand before the pi passthrough (serve pattern) and runs `runAcpAgentRole()` from this module; the agent process is the surface (never an engine session), and stdout is protocol-only (logs to stderr). Each `session/new` spawns a fresh headless engine child whose events stream back as `session/update` (`text_delta` → `agent_message_chunk`, tool events → `tool_call`/`tool_call_update`); unimplemented methods (`session/load`, `fs/*`, `terminal/*`) answer `-32601` method-not-found, and stdin EOF or SIGINT/SIGTERM kills all engine children and exits 0. Method table, event mapping, and shutdown semantics live in [the ACP agent section of docs/serve.md](serve.md#acp-agent-torus-acp-agent).
+`torus acp-agent` answers the same protocol as the AGENT over stdio so editors (Zed, JetBrains) can drive torus: the launcher intercepts the subcommand before the pi passthrough (serve pattern) and runs `runAcpAgentRole()` from this module; the agent process is the surface (never an engine session), and stdout is protocol-only (logs to stderr). Each `session/new` spawns a fresh headless engine child whose events stream back as `session/update` (`text_delta` → `agent_message_chunk`, tool events → `tool_call`/`tool_call_update`); unimplemented methods (`session/load`, `fs/*`, `terminal/*`) answer `-32601` method-not-found, and stdin EOF or SIGINT/SIGTERM kills all engine children and exits 0. Method table, event mapping, and shutdown semantics live in [the ACP agent section of docs/reference/serve.md](serve.md#acp-agent-torus-acp-agent).
 
 ### `prompts`
 
@@ -374,17 +374,17 @@ With `TORUS_SANDBOX` in the on family, every bash tool call is rewritten through
 
 `interactive_bash` and user `!` commands are never wrapped. Fail-closed: a wrap failure blocks the call with an actionable reason. Missing bwrap/socat or init failure degrades to unsandboxed with a one-time stderr notice (`TORUS_SANDBOX=off` silences). `fs`-only mode is not expressible with srt (network restriction is schema-coupled), and unknown `TORUS_SANDBOX` values fall back to the effective default (`TORUS_SANDBOX_DEFAULT`, else off) with a one-time notice.
 
-Activation pre-creates a per-session private scratch dir under `/tmp` and points the wrapped `TMPDIR` at it, so concurrent sandboxes never share scratch. The writable set also includes the canonical scratch root (`$TORUS_SCRATCH_DIR`, durable agent scratch; see the fsutil rows in [docs/configuration.md](configuration.md)), pre-created at activation so it cannot be dropped from `allowWrite`. With `TORUS_SANDBOX_DEFAULT=full` set in the environment, new sessions start sandboxed while the shipped default stays off; an explicit `TORUS_SANDBOX=off` still wins.
+Activation pre-creates a per-session private scratch dir under `/tmp` and points the wrapped `TMPDIR` at it, so concurrent sandboxes never share scratch. The writable set also includes the canonical scratch root (`$TORUS_SCRATCH_DIR`, durable agent scratch; see the fsutil rows in [docs/reference/configuration.md](configuration.md)), pre-created at activation so it cannot be dropped from `allowWrite`. With `TORUS_SANDBOX_DEFAULT=full` set in the environment, new sessions start sandboxed while the shipped default stays off; an explicit `TORUS_SANDBOX=off` still wins.
 
 #### Network trust dialog
 
 The trust-on-denial UX for the allowlist is folded into this extension (the former `approval` extension; config: `approval.enabled`, env: `TORUS_APPROVAL=0`). When a sandboxed command contacts a non-allowlisted host, an interactive dialog offers Allow once / Always allow (this project) / Deny / Custom… (typed `host` or `*.domain` ⇒ allowed this session). "Always" persists to `$TORUS_STATE_DIR/sandbox-hosts.json`, outside the sandbox's writable roots, so the agent cannot self-escalate. It applies live (`updateConfig`) plus in fresh sessions (persisted hosts allow silently).
 
-Headless sessions and delegated children auto-deny: an unlisted host fails in about 12 s with `CONNECT tunnel failed, response 403` and no dialog; dialog timeout 120 s ⇒ deny; in-flight dedup + per-session cache (denies sticky). The `approval` knob section stays user-level only: a checked-in repo must not be able to silence the trust dialog (see [docs/configuration.md](configuration.md)).
+Headless sessions and delegated children auto-deny: an unlisted host fails in about 12 s with `CONNECT tunnel failed, response 403` and no dialog; dialog timeout 120 s ⇒ deny; in-flight dedup + per-session cache (denies sticky). The `approval` knob section stays user-level only: a checked-in repo must not be able to silence the trust dialog (see [docs/reference/configuration.md](configuration.md)).
 
 #### srt behavior notes
 
-The upstream ledgers live in [docs/internals.md](internals.md).
+The upstream ledgers live in [docs/contrib/internals.md](../contrib/internals.md).
 
 - **git over SSH:** Pushes and fetches over SSH need the ssh-agent socket, a Unix socket the sandbox blocks; on Linux such sockets cannot be allowlisted by path. Use https remotes with the gh CLI.
 
@@ -698,7 +698,7 @@ Plan-execution state: binds a torus-plan plan file to a session so execution sur
 
 State at `$TORUS_STATE_DIR/work/<slug>.json` (plan↔session binding, status, elapsed); evidence in an append-only `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`. Progress is never cached: it is parsed live from the plan's column-zero checkbox rows (`- [ ]` / `- [x]` / `- [~]`), so the plan file stays the single source of truth; closed-with-gap rows (`- [~]`) count as done for the gate, are skipped by next-task selection, and are named in the completion report. While active, every turn injects a work block (plan path, done/total, the plan's frontier, ledger tail).
 
-The [frontier](../GLOSSARY.md) is the open tasks that can run now. It takes the earliest wave with open work and skips tasks whose `Blocked by:` ids name open tasks.
+The [frontier](../../GLOSSARY.md) is the open tasks that can run now. It takes the earliest wave with open work and skips tasks whose `Blocked by:` ids name open tasks.
 
 The block prints the first as `Next:` and each further task as `Frontier:`, ten `Frontier:` lines at most. The tenth line counts the rest instead of naming a task. Rows of the final verification wave get no `Frontier:` line. When every open task waits on an open blocker, a `Blocked:` line stands in for `Next:` and counts them.
 
@@ -817,7 +817,7 @@ The descriptors are the single source of truth for platform support. `/doctor` r
 - `torus serve` and `torus acp-agent` run outside the manifest. `serve` applies the same gate at startup and exits when unsupported.
 - Shared modules stay cross-platform. Their platform-sensitive behavior surfaces as optional deps on the owning extension, `tmux` under `roster` for example.
 
-The shared-modules consumer map lives in [docs/internals.md](internals.md).
+The shared-modules consumer map lives in [docs/contrib/internals.md](../contrib/internals.md).
 
 ## Child set
 
@@ -870,7 +870,7 @@ LSP tools over a shared server pool (lazy spawn, refcount, idle reaping, crash r
 
 ## `torus serve`
 
-`torus serve` (`extensions/serve/index.ts`) is an authenticated HTTP surface over the delegation core: session-free `runDelegation()` calls that land in the shared registry, fleet-visible like any other delegation, carrying `srv-` handles. The server binds loopback by default, never starts implicitly (the launcher intercepts the subcommand before the pi passthrough), and `TORUS_SERVE=0` refuses startup with exit 1. It exposes `GET /health`, the bearer-authenticated `POST /run` and `GET /runs`, scheduled `triggers`, and secret-authenticated webhook routes. The `Bearer` token is minted at first start into `~/.torus/serve/auth.json` (mode 0600), and per-trigger `lastFired` state persists to `~/.torus/serve/triggers-state.json` so a restart within the interval does not re-fire; `port`, `bind`, `tokenPath`, and `triggers` resolve from the unified config's `serve` section. Webhook payload values are untrusted input: each rendered `{{payload.*}}` value reaches the delegation task wrapped in a labeled untrusted-input fence, stripped of control and invisible characters, byte-capped with an explicit `[truncated: N chars dropped]` marker, and collision-proofed so payload text cannot close the fence or forge markers. External workflows composing prompts from untrusted payloads (a CI reviewer over PR data, say) apply the same fence through the `runtime/bin/fence.mjs` CLI: stdin JSON, stdout carries only the fenced block. GitHub-class webhook triggers verify `X-Hub-Signature-256` (HMAC over the raw body, before parsing), route on event/action/repository filters, and drive either a single reviewer delegation or the unattended stage chain via `driver: "auto"` (serialized process-wide, crash-resumable from the persisted plan artifact). The full route table, auth lifecycle (constant-time `timingSafeEqual` comparison over sha256 digests), trigger caps (`everyMinutes` minimum 5 for scheduled triggers, max 8 triggers, `everyMinutes` optional for event-driven github triggers), and webhook handling live in [docs/serve.md](serve.md), the canonical guide.
+`torus serve` (`extensions/serve/index.ts`) is an authenticated HTTP surface over the delegation core: session-free `runDelegation()` calls that land in the shared registry, fleet-visible like any other delegation, carrying `srv-` handles. The server binds loopback by default, never starts implicitly (the launcher intercepts the subcommand before the pi passthrough), and `TORUS_SERVE=0` refuses startup with exit 1. It exposes `GET /health`, the bearer-authenticated `POST /run` and `GET /runs`, scheduled `triggers`, and secret-authenticated webhook routes. The `Bearer` token is minted at first start into `~/.torus/serve/auth.json` (mode 0600), and per-trigger `lastFired` state persists to `~/.torus/serve/triggers-state.json` so a restart within the interval does not re-fire; `port`, `bind`, `tokenPath`, and `triggers` resolve from the unified config's `serve` section. Webhook payload values are untrusted input: each rendered `{{payload.*}}` value reaches the delegation task wrapped in a labeled untrusted-input fence, stripped of control and invisible characters, byte-capped with an explicit `[truncated: N chars dropped]` marker, and collision-proofed so payload text cannot close the fence or forge markers. External workflows composing prompts from untrusted payloads (a CI reviewer over PR data, say) apply the same fence through the `runtime/bin/fence.mjs` CLI: stdin JSON, stdout carries only the fenced block. GitHub-class webhook triggers verify `X-Hub-Signature-256` (HMAC over the raw body, before parsing), route on event/action/repository filters, and drive either a single reviewer delegation or the unattended stage chain via `driver: "auto"` (serialized process-wide, crash-resumable from the persisted plan artifact). The full route table, auth lifecycle (constant-time `timingSafeEqual` comparison over sha256 digests), trigger caps (`everyMinutes` minimum 5 for scheduled triggers, max 8 triggers, `everyMinutes` optional for event-driven github triggers), and webhook handling live in [docs/reference/serve.md](serve.md), the canonical guide.
 
 ## Ambient model calls
 
@@ -889,4 +889,4 @@ Decision: no-op. No ambient call site is a genuine classification, so `TORUS_CLA
 
 ## Configuration
 
-torus reads configuration from three layers: the user's `~/.torus/config.json` (registered sections plus single-value knob sections), engine-owned pi settings under `~/.pi/agent/` and project `.pi/` files, and per-session env vars and launcher flags. The registered-section table, the full environment-variables table mapping every `TORUS_*` var to its config key, the project-level `.torus/config.json` rules, the `torus.sandbox` file policy, and the `torus config status` inspector live in [docs/configuration.md](configuration.md), the canonical guide.
+torus reads configuration from three layers: the user's `~/.torus/config.json` (registered sections plus single-value knob sections), engine-owned pi settings under `~/.pi/agent/` and project `.pi/` files, and per-session env vars and launcher flags. The registered-section table, the full environment-variables table mapping every `TORUS_*` var to its config key, the project-level `.torus/config.json` rules, the `torus.sandbox` file policy, and the `torus config status` inspector live in [docs/reference/configuration.md](configuration.md), the canonical guide.

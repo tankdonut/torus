@@ -1464,7 +1464,7 @@ test("core: redactPathLines drops line, range, and column suffixes from path tok
 		["a.ts:1-2", "a.ts"],
 		["a.ts:12.", "a.ts."],
 		["(a.ts:12)", "(a.ts)"],
-		["docs/style.md:3", "docs/style.md"],
+		["docs/contrib/style.md:3", "docs/contrib/style.md"],
 		["package.json:3", "package.json"],
 		["example.com:8080/tracker", "example.com:8080/tracker"],
 		["staging.example.com:8443", "staging.example.com:8443"],

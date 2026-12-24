@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 // Pins the pinned engine's MCP client against a stateless-agnostic stdio server
-// (docs/smoke-checklist.md row 15, the manual smoke; this is its automated
+// (docs/contrib/smoke-checklist.md row 15, the manual smoke; this is its automated
 // engine-side half). A real engine session — fake OpenAI-compatible model
 // endpoint, isolated PI_CODING_AGENT_DIR + cwd, project .pi/mcp.json —
 // connects the fixture through the engine's own stdio transport (newline-
@@ -22,7 +22,7 @@ const deadLogPath = path.join(cwd, "fixture-dead.log");
 
 // Stateless stdio MCP fixture: every response is computed from the received
 // message alone — no session state, no per-connection memory, the default
-// posture the 2026-07-28 revision makes standard (docs/extensions.md, MCP
+// posture the 2026-07-28 revision makes standard (docs/reference/extensions.md, MCP
 // spec status). Framing matches the engine's StdioTransport exactly: one
 // JSON-RPC message per newline on stdin/stdout.
 const FIXTURE_SERVER = `

@@ -21,7 +21,7 @@ const ciWorkflow = readFileSync(path.join(root, ".github", "workflows", "ci.yml"
 const makeSh = readFileSync(path.join(root, "make.sh"), "utf8");
 const chartReadme = readFileSync(path.join(root, "deploy", "helm", "torus", "README.md"), "utf8");
 const chartValues = readFileSync(path.join(root, "deploy", "helm", "torus", "values.yaml"), "utf8");
-const kubernetesDoc = readFileSync(path.join(root, "docs", "kubernetes.md"), "utf8");
+const kubernetesDoc = readFileSync(path.join(root, "docs", "deploy", "kubernetes.md"), "utf8");
 
 function dockerfileArg(name) {
 	const match = dockerfile.match(new RegExp(`^ARG ${name}=(\\S+)$`, "m"));
@@ -303,7 +303,7 @@ test("container: the chart documents the harness command through tini", () => {
 	for (const [name, text] of [
 		["deploy/helm/torus/README.md", chartReadme],
 		["deploy/helm/torus/values.yaml", chartValues],
-		["docs/kubernetes.md", kubernetesDoc],
+		["docs/deploy/kubernetes.md", kubernetesDoc],
 	]) {
 		assert.ok(text.includes(command), `${name} must document the harness command as ${command}`);
 	}
@@ -454,7 +454,7 @@ test("container: ci.yml builds each platform once, tests the pushed digest, merg
 	);
 	assert.ok(
 		ciWorkflow.includes("type=raw,value=latest,enable={{is_default_branch}}"),
-		"latest must stay on the default branch (docs/container.md tag policy)",
+		"latest must stay on the default branch (docs/deploy/container.md tag policy)",
 	);
 	assert.ok(
 		/release:\n[\s\S]*?\n {4}needs: \[audit, lint-typecheck, smoke, build, container-publish, harness\]/.test(

@@ -74,7 +74,7 @@ test("torus serve --help prints surface help without starting the server", (t) =
 	const run = runLauncher(["serve", "--help"], { TORUS_PI_BIN: sentinel });
 	assert.equal(run.status, 0, `serve --help failed: ${run.stderr}`);
 	assert.ok(run.stdout.includes("torus serve"), "serve --help must name the surface");
-	assert.ok(run.stdout.includes("docs/serve.md"), "serve --help must point at the docs");
+	assert.ok(run.stdout.includes("docs/reference/serve.md"), "serve --help must point at the docs");
 	assert.ok(!existsSync(marker), "serve --help must never spawn the engine or start the server");
 	assert.ok(!run.stdout.includes("serve token:"), "serve --help must not mint a token");
 });
@@ -94,7 +94,10 @@ test("torus acp-agent --help prints surface help without entering the agent loop
 	const run = runLauncher(["acp-agent", "--help"], { TORUS_PI_BIN: sentinel });
 	assert.equal(run.status, 0, `acp-agent --help failed: ${run.stderr}`);
 	assert.ok(run.stdout.includes("torus acp-agent"), "acp-agent --help must name the surface");
-	assert.ok(run.stdout.includes("docs/serve.md"), "acp-agent --help must point at the docs");
+	assert.ok(
+		run.stdout.includes("docs/reference/serve.md"),
+		"acp-agent --help must point at the docs",
+	);
 	assert.ok(!existsSync(marker), "acp-agent --help must never spawn the engine");
 });
 

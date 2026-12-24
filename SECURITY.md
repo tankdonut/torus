@@ -1,6 +1,6 @@
 # Security policy
 
-torus is a coding-agent harness: it runs a language model with tool access (files, shell, network) on your machine. This page states what torus defends against, what it does not, and how to report problems. The full tool, command, and environment-variable catalog is [docs/extensions.md](docs/extensions.md).
+torus is a coding-agent harness: it runs a language model with tool access (files, shell, network) on your machine. This page states what torus defends against, what it does not, and how to report problems. The full tool, command, and environment-variable catalog is [docs/reference/extensions.md](docs/reference/extensions.md).
 
 ## Threat model
 
@@ -22,7 +22,7 @@ torus is a coding-agent harness: it runs a language model with tool access (file
 - **cc-safety-net**: the bundled npm package `cc-safety-net`, registered in main sessions by [extensions/automode/index.ts](extensions/automode/index.ts). Always-on `tool_call` guard: posix-shell secret analysis and `.npmrc` agent-blocking. Delegated children load the raw package directly ([extensions/engine-child.ts](extensions/engine-child.ts)); policy is configurable under `.cc-safety-net/`; registration is skipped in bypass mode.
 - **Sandbox**: [extensions/sandbox/index.ts](extensions/sandbox/index.ts). Opt-in (`TORUS_SANDBOX=full`, or `TORUS_SANDBOX_DEFAULT=full` to run an environment default-on), off by default. Per-command isolation of agent bash calls built on `@anthropic-ai/sandbox-runtime`: writes confined to the workspace (plus tmp and worktree/git plumbing), network restricted to a curated exact-host allowlist plus user additions. Degrades to unsandboxed (with a one-time notice) when the runtime is missing or init fails; bash is never bricked.
 - **Approval**: [extensions/sandbox/approval.ts](extensions/sandbox/approval.ts), folded into the sandbox extension. Trust-on-denial dialogs for the sandbox network allowlist: when sandboxed bash hits a non-allowlisted host, the user chooses Allow once / Always allow (this project) / Deny / Custom host. "Always" decisions persist under `~/.torus/state/--<project>--/sandbox-hosts.json`, outside the sandbox's writable roots, so an agent cannot self-escalate by editing them. Headless sessions auto-deny.
-- **Automode**: [extensions/automode/index.ts](extensions/automode/index.ts). Opt-in auto-approval for unattended runs (`TORUS_PERMISSION_MODE=auto` or the `--permission-mode auto` launcher flag); in default mode the extension is inert and no decision model is called. A decision model classifies each bash command, with deterministic layers first: `deny`/`ask`/`allow` prefix rules from the user config, then a critical-operation floor (`sudo`/`su`, recursive forced `rm` on root or home paths, force pushes, recursive `chmod`/`chown` on root paths) that no allow rule, fast path, or cache entry can shortcut. Interactive sessions ask through a dialog, headless sessions block, and every decision appends one JSON line to `automode.log`. The layer only tightens: guards, cc-safety-net, sandbox, and approval denials still win, and a project-level `.torus/config.json` may add `deny` and `ask` entries while its widening keys are refused at load. Residual risks: the judge is a language model reading the same injectable context as the agent, and when every decision-model path fails an ordinary command still runs unjudged (its tool result carries an `[automode]` annotation); a critical-floor command restores the ask instead. The full pipeline and judge tiers: [docs/extensions.md#automode](docs/extensions.md#automode).
+- **Automode**: [extensions/automode/index.ts](extensions/automode/index.ts). Opt-in auto-approval for unattended runs (`TORUS_PERMISSION_MODE=auto` or the `--permission-mode auto` launcher flag); in default mode the extension is inert and no decision model is called. A decision model classifies each bash command, with deterministic layers first: `deny`/`ask`/`allow` prefix rules from the user config, then a critical-operation floor (`sudo`/`su`, recursive forced `rm` on root or home paths, force pushes, recursive `chmod`/`chown` on root paths) that no allow rule, fast path, or cache entry can shortcut. Interactive sessions ask through a dialog, headless sessions block, and every decision appends one JSON line to `automode.log`. The layer only tightens: guards, cc-safety-net, sandbox, and approval denials still win, and a project-level `.torus/config.json` may add `deny` and `ask` entries while its widening keys are refused at load. Residual risks: the judge is a language model reading the same injectable context as the agent, and when every decision-model path fails an ordinary command still runs unjudged (its tool result carries an `[automode]` annotation); a critical-floor command restores the ask instead. The full pipeline and judge tiers: [docs/reference/extensions.md#automode](docs/reference/extensions.md#automode).
 
 `torus --permission-mode bypass` (a startup-only flag, not settable mid-session) skips every control listed above for the session: guards, cc-safety-net, sandbox, approval, and the automode classifier.
 
@@ -40,7 +40,7 @@ Agent-writable files that trusted processes consume:
 
 ## Serve (headless listener)
 
-`torus serve` exposes delegations over HTTP ([docs/serve.md](docs/serve.md)). Threats specific to the listener:
+`torus serve` exposes delegations over HTTP ([docs/reference/serve.md](docs/reference/serve.md)). Threats specific to the listener:
 
 - **Unauthenticated access to `/run`.** Anyone reaching the port can spend the account's models. Mitigation: a bearer token (32 random bytes, 0600 file, constant-time compare) guards every route except `GET /health`, and the default bind is loopback. Reaching the port at all requires local access. `TORUS_SERVE=0` is a kill switch.
 - **Webhook secret leak = arbitrary task fires.** Each webhook's `X-Torus-Secret` is that endpoint's entire trust boundary: holding it lets a caller fire the trigger's task on demand, and the templated task is still acted on by an agent with the process's credentials. Payload fields render JSON-stringified into the task (`{{payload.x}}`), so bodies stay data rather than free-form task text. That limits the blast radius; it does not eliminate it.
@@ -55,7 +55,7 @@ torus does **not** provide:
 - **Secret storage.** API keys live in environment variables and engine config files readable by any process the agent spawns. Nothing vaults or redacts them at rest.
 - **Network egress control beyond the opt-in sandbox.** Provider traffic, engine fetches, and MCP connections are not filtered by torus; the allowlist applies to sandboxed bash commands only.
 
-Process isolation, credential protection, and filesystem permissions belong to the host OS; which tools exist and how the model reaches its provider belong to the pinned pi engine (pin in `package.json`, drift-checked at spawn by `runtime/bin/torus.mjs`). For genuinely hostile input, run torus inside a VM or a container you control. The shipped image runs non-root with a self-contained payload ([docs/container.md](docs/container.md)).
+Process isolation, credential protection, and filesystem permissions belong to the host OS; which tools exist and how the model reaches its provider belong to the pinned pi engine (pin in `package.json`, drift-checked at spawn by `runtime/bin/torus.mjs`). For genuinely hostile input, run torus inside a VM or a container you control. The shipped image runs non-root with a self-contained payload ([docs/deploy/container.md](docs/deploy/container.md)).
 
 ## Disclosure
 
@@ -80,4 +80,4 @@ gh attestation verify torus-<os>-<arch> --repo tankdonut/torus
 
 The full walkthrough, image included, is in the [verifying artifacts section](README.md#verifying-artifacts) of the README.
 
-Supported versions: the latest release only, through 0.x; the versioning contract is in [docs/updating.md](docs/updating.md).
+Supported versions: the latest release only, through 0.x; the versioning contract is in [docs/guides/updating.md](docs/guides/updating.md).

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 // its 1.0.4 standalone binaries autoload launch-dir .env*, and upstream main
 // (commit 1ffb6bd6) removes that — so the behavior flips on an engine-pin
 // bump. The docs coupling test pins the re-audit step into
-// docs/release-workflow.md so every bump re-runs this suite.
+// docs/contrib/release-workflow.md so every bump re-runs this suite.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -56,9 +56,9 @@ test("torus source never references dotenv or launch-dir .env files", () => {
 });
 
 test("release workflow carries the engine-pin env audit step", () => {
-	const doc = readFileSync(path.join(root, "docs", "release-workflow.md"), "utf8");
+	const doc = readFileSync(path.join(root, "docs", "contrib", "release-workflow.md"), "utf8");
 	assert.ok(
 		doc.includes("env-hygiene"),
-		"docs/release-workflow.md lost the env-hygiene audit step — every engine-pin bump must re-run tests/env-hygiene.test.mjs and re-verify the new engine's .env autoload behavior",
+		"docs/contrib/release-workflow.md lost the env-hygiene audit step — every engine-pin bump must re-run tests/env-hygiene.test.mjs and re-verify the new engine's .env autoload behavior",
 	);
 });

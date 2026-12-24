@@ -10,12 +10,12 @@ torus versions as `0.MINOR.PATCH`, and the number tells you what an upgrade may 
 - **A patch bump is fixes only**: a patch release changes no public surface.
 - **1.0.0 is a deliberate commitment** to API stability, made by hand when the time comes; no automation tool decides it.
 
-Read the changelog before taking a minor bump. Take patches as they arrive. The current version lives in [`package.json`](../package.json).
+Read the changelog before taking a minor bump. Take patches as they arrive. The current version lives in [`package.json`](../../package.json).
 
 ## Channels
 
 - **Binary**: GitHub Releases only. Install by downloading `torus-<os>-<arch>` for your platform and making it executable; see [getting-started.md](getting-started.md). Upgrade by replacing the file.
-- **Image**: GHCR. The `X.Y.Z` and `X.Y` tags are immutable once pushed, so rollback means pinning an older tag. `latest` tracks `main` as the development channel through 0.x; stable consumers pin `X.Y` or `X.Y.Z`. The tag policy detail is in [container.md](container.md#versions-updating).
+- **Image**: GHCR. The `X.Y.Z` and `X.Y` tags are immutable once pushed, so rollback means pinning an older tag. `latest` tracks `main` as the development channel through 0.x; stable consumers pin `X.Y` or `X.Y.Z`. The tag policy detail is in [container.md](../deploy/container.md#versions-updating).
 - **pi package**: git source. The install pins a tag, and `pi update --extensions` reconciles the checkout to that tag without moving it. Upgrading means installing the new tag; see [pi-packages.md](pi-packages.md).
 
 ## Checking which version you run

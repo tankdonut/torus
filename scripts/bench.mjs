@@ -3,7 +3,7 @@
 // top of the stock pi engine. Identical, read-only, repo-local prompts run
 // through two engine spawns: stock (bare engine, JSON mode) and torus (same
 // argv plus the canonical child extension set — exactly what delegations get).
-// See docs/efficiency.md for method and caveats, scripts/bench/ for the
+// See docs/bench/efficiency.md for method and caveats, scripts/bench/ for the
 // framework modules.
 //
 // The extension sources are TypeScript with .js import specifiers, so this

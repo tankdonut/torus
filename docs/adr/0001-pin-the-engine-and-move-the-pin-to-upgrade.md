@@ -9,4 +9,4 @@ torus runs on one engine version, pinned exactly in `package.json` and shipped i
 
 ## Consequences
 
-An engine bump lands as a `feat(deps):` subject with the environment audit and the MCP audit before merge, per [docs/release-workflow.md](../release-workflow.md). `TORUS_PI_BIN` overrides the binary path for development without touching the pin.
+An engine bump lands as a `feat(deps):` subject with the environment audit and the MCP audit before merge, per [docs/release-workflow.md](../contrib/release-workflow.md). `TORUS_PI_BIN` overrides the binary path for development without touching the pin.

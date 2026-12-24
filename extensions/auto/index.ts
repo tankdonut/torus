@@ -3,7 +3,7 @@
  *
  * Chains plan → gate → execute → lens with per-stage timeouts and a
  * structured report. Every stage gates on a machine signal from
- * docs/machine-contracts.md — no prose parsing:
+ * docs/contrib/machine-contracts.md — no prose parsing:
  *
  * - PLAN: a `runDelegation` child (agent `builder`, task a DIRECTIVE that
  *   orders the child to author a work plan per
@@ -53,7 +53,7 @@
  *   one-shot exits with no ledger rows (an unbound session lands verdicts in
  *   the final answer instead), the captured stdout's last
  *   `VERDICT: OKAY|REJECT` line decides — the second signal is documented in
- *   docs/machine-contracts.md.
+ *   docs/contrib/machine-contracts.md.
  *
  * torusMjsPath resolution: the launcher exports TORUS_ROOT before importing
  * this module, and repoRoot() (extensions/registry.ts) reads TORUS_ROOT
@@ -1022,7 +1022,7 @@ export async function runAutoCli(argv: string[]): Promise<number> {
 	const words: string[] = [];
 	// The parse loop sits inside the try: autoUsageError throws AutoRefusal,
 	// and a parse refusal must flow through the same exit-2 path as a
-	// startup refusal (docs/auto.md), not escape to the launcher's catch.
+	// startup refusal (docs/guides/auto.md), not escape to the launcher's catch.
 	try {
 		for (let i = 0; i < argv.length; i += 1) {
 			const arg = argv[i];
@@ -1121,12 +1121,12 @@ function autoHelp() {
 		"the driver never lands in the current directory by default. ",
 		"PLAN runs as a delegation; GATE, EXECUTE and LENS run as root one-shots",
 		"(node torus.mjs -a --mode json -p …). Every stage gates on a machine signal",
-		"(docs/machine-contracts.md) and races --stage-timeout-ms (default",
+		"(docs/contrib/machine-contracts.md) and races --stage-timeout-ms (default",
 		"600000); on timeout the delegation is stopped or the child killed and",
 		"the stage fails named. The report prints per-stage lines plus JSON;",
 		"exit 0 all-pass, 1 named failure, 2 refusal.",
 		"",
-		"See docs/auto.md.",
+		"See docs/guides/auto.md.",
 		"",
 	].join("\n");
 }

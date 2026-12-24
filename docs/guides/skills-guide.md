@@ -1,6 +1,6 @@
 # Packaged skills guide
 
-Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a plan flows into execution, execution ends in a retro, and the tracker carries the tickets between sessions.
+Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a plan flows into execution, execution ends in a retro, and the tracker carries the tickets between sessions.
 
 ## agents-md
 

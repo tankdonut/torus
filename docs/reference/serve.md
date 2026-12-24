@@ -142,7 +142,7 @@ Webhooks are explicit events: **every request fires a new delegation**, even if 
 
 ### Security posture
 
-The per-trigger secret is the trust boundary: anyone holding it can make the trigger's agent run its (payload-templated) task with your models. The payload is rendered as data, but the templated task itself is still acted on; see the serve section of [SECURITY.md](../SECURITY.md) for the full picture (bearer boundary, prompt-injection residual, bind exposure). Bind stays loopback by default; exposing webhooks beyond localhost means putting secrets on a network; prefer a TLS-terminating reverse proxy if you must.
+The per-trigger secret is the trust boundary: anyone holding it can make the trigger's agent run its (payload-templated) task with your models. The payload is rendered as data, but the templated task itself is still acted on; see the serve section of [SECURITY.md](../../SECURITY.md) for the full picture (bearer boundary, prompt-injection residual, bind exposure). Bind stays loopback by default; exposing webhooks beyond localhost means putting secrets on a network; prefer a TLS-terminating reverse proxy if you must.
 
 ### GitHub webhook triggers
 
@@ -166,7 +166,7 @@ A github trigger requires a `webhook.path` (the endpoint it answers at). `repo` 
 
 **Event routing.** The `X-GitHub-Event` header must be in the trigger's `events`, the payload's `action` (when present) in its `actions`, and the repository must match; any miss answers 404 (`no-matching-event`) with zero engine spawn. A match renders the templated task through the same untrusted-input fence as every other webhook and fires it.
 
-**Driver mode.** With `"driver": "auto"`, the rendered task becomes the objective of the unattended stage chain ([docs/auto.md](auto.md)) run in-process with the configured `cwd` as the driven checkout: plan, gate, execute, and lens chain on the machine signals, and the produced plan artifact persists to `triggers-state.json` the moment the plan stage lands, so a re-fire after a crash resumes from the last plan (a crash loses one stage, not the chain). The configured checkout must be a clone whose primary checkout is on `main`: the execute stage's worktree tools merge into it, so any other branch fails that stage named `execute-not-on-main`. An optional `pr: { title: }` block opens the pull request after a fully passing chain, `title` overriding the plan's H1 ([docs/auto.md](auto.md)). Without `driver`, the trigger fires a single reviewer-class delegation like any other webhook.
+**Driver mode.** With `"driver": "auto"`, the rendered task becomes the objective of the unattended stage chain ([docs/guides/auto.md](../guides/auto.md)) run in-process with the configured `cwd` as the driven checkout: plan, gate, execute, and lens chain on the machine signals, and the produced plan artifact persists to `triggers-state.json` the moment the plan stage lands, so a re-fire after a crash resumes from the last plan (a crash loses one stage, not the chain). The configured checkout must be a clone whose primary checkout is on `main`: the execute stage's worktree tools merge into it, so any other branch fails that stage named `execute-not-on-main`. An optional `pr: { title: }` block opens the pull request after a fully passing chain, `title` overriding the plan's H1 ([docs/guides/auto.md](../guides/auto.md)). Without `driver`, the trigger fires a single reviewer-class delegation like any other webhook.
 
 **Serialization.** The auto chain pins a process-global state root (one per serve process, shared by every trigger), so a second fire while any chain is in flight answers 409 (`auto-already-running`) and the sender re-fires later. Chains serialize process-wide; per-repo concurrency is future scope with per-repo state roots.
 
@@ -191,11 +191,11 @@ A complete unattended loop wires three shipped pieces together: this trigger cla
 }
 ```
 
-The label applied to the issue is the operator's opt-in signal (write-actors only can label); the chain plans, gates, executes in the driven clone, and reviews; the trigger's `pr` block opens the pull request; the auto-merge workflow takes it from there when the author identity satisfies its lane. See [docs/auto.md](auto.md) for the pull request stage and [docs/machine-contracts.md](machine-contracts.md) for the signals each stage consumes.
+The label applied to the issue is the operator's opt-in signal (write-actors only can label); the chain plans, gates, executes in the driven clone, and reviews; the trigger's `pr` block opens the pull request; the auto-merge workflow takes it from there when the author identity satisfies its lane. See [docs/guides/auto.md](../guides/auto.md) for the pull request stage and [docs/contrib/machine-contracts.md](../contrib/machine-contracts.md) for the signals each stage consumes.
 
 ### The tracker pick-flow recipe
 
-A scheduled trigger can start unattended work from the tracker instead of a webhook: its static `task` text drives a tracker-literate agent through the pick flow, with no payload and no `github` block. Tracker-literate means the agent's pi session finds the `torus-tracker` skill on its own. A trigger has no `skills` field, so the skill must sit where pi discovers it natively ([docs/skills.md](skills.md)); the skill's `bin/tracker.mjs` is the tracker CLI. One entry of the `triggers` array:
+A scheduled trigger can start unattended work from the tracker instead of a webhook: its static `task` text drives a tracker-literate agent through the pick flow, with no payload and no `github` block. Tracker-literate means the agent's pi session finds the `torus-tracker` skill on its own. A trigger has no `skills` field, so the skill must sit where pi discovers it natively ([docs/reference/skills.md](skills.md)); the skill's `bin/tracker.mjs` is the tracker CLI. One entry of the `triggers` array:
 
 ```json
 {
@@ -212,7 +212,7 @@ Each tick runs the pick flow once. The agent resolves the tracker CLI against th
 
 The unattended flow has no approval gate, so its trust boundary is the frontier itself: `frontier` lists any issue wearing the ticket label, and on GitHub a triage role can apply that label without push access, while comments on a public issue are open to any account (which is why the fire reads the body only). Run the scheduled recipe only on a repository whose labels you trust (a repository where triage is restricted to the publishers, or the local store, where a ticket is a committed file). The recipe's task text can also name a stem (`frontier --stem <stem>`), which narrows the fire to one plan's tickets but does not authenticate them: on GitHub the stem is matched against the issue body's `Plan:` line, which the issue's author writes, so the label precondition still governs. When the frontier is empty (`frontier: none`) or the repository's tracker is `off` (`tracker: off`), the agent reports that and stops. Both outcomes exit 0, which makes `off` a clean no-op and the recipe safe on repositories without a tracker. A tick skips while the previous run is still active, so one run picks one ticket and runs do not stack.
 
-The webhook variant starts from the triage side instead: a trigger with a `webhook` block and a `github` block (`events: ["issues"]`, `actions: ["labeled"]`) accepts a POST of GitHub's `labeled` event payload at its `/hook/<slug>` endpoint, signed with the trigger's secret, the label string reaching the task only through the rendered body (the task's `{{payload.label.name}}` reference, per `renderTaskTemplate`), and when that string is the label that resolves to `ready-for-agent` in that repository's vocabulary (every label name is user-overridable through `tracker.labels`, documented in [docs/configuration.md](configuration.md)), the run feeds the labeled issue's brief (title, body, and brief comment) to the plan/execute chain, closing the triage-to-serve loop. Published plan tickets carry the same label from their create, so a repository running both the scheduled and webhook recipes may see a `labeled` fire for each ticket a publish creates; run one recipe per repository.
+The webhook variant starts from the triage side instead: a trigger with a `webhook` block and a `github` block (`events: ["issues"]`, `actions: ["labeled"]`) accepts a POST of GitHub's `labeled` event payload at its `/hook/<slug>` endpoint, signed with the trigger's secret, the label string reaching the task only through the rendered body (the task's `{{payload.label.name}}` reference, per `renderTaskTemplate`), and when that string is the label that resolves to `ready-for-agent` in that repository's vocabulary (every label name is user-overridable through `tracker.labels`, documented in [docs/reference/configuration.md](configuration.md)), the run feeds the labeled issue's brief (title, body, and brief comment) to the plan/execute chain, closing the triage-to-serve loop. Published plan tickets carry the same label from their create, so a repository running both the scheduled and webhook recipes may see a `labeled` fire for each ticket a publish creates; run one recipe per repository.
 
 Both variants hand off through task text. A scheduled fire is a plain delegation on the `POST /run` path; the `driver: "auto"` stage chain starts only from a `github` webhook fire.
 
@@ -236,7 +236,7 @@ A needs-info issue whose answer arrives as a comment should not wait in the queu
 }
 ```
 
-The `needsInfoLabel` string is the operator-configured label that marks the needs-info role: `torus serve` holds no tracker vocabulary of its own, so the recipe keys on the name the repository actually wears. Resolve it with the tracker CLI's `labels` command (the `tracker.labels` config section renames every label, per [docs/configuration.md](configuration.md)) and paste the resolved name into the trigger. `validateTriggers` refuses startup when `events` includes `issue_comment` without `needsInfoLabel` naming the trigger and the field. The `issues` event carries the labeling as its `labeled` action: that fire persists the applier, and only `created` comments fire the chain (a reporter editing their comment does not).
+The `needsInfoLabel` string is the operator-configured label that marks the needs-info role: `torus serve` holds no tracker vocabulary of its own, so the recipe keys on the name the repository actually wears. Resolve it with the tracker CLI's `labels` command (the `tracker.labels` config section renames every label, per [docs/reference/configuration.md](configuration.md)) and paste the resolved name into the trigger. `validateTriggers` refuses startup when `events` includes `issue_comment` without `needsInfoLabel` naming the trigger and the field. The `issues` event carries the labeling as its `labeled` action: that fire persists the applier, and only `created` comments fire the chain (a reporter editing their comment does not).
 
 **The provenance model.** The needs-info labeler's identity anchors trust; the issue's reporter is the only trigger; strangers and stale entries are refused. All three conditions are enforced in code at the routing gate, before any chain fire, and each miss answers the same named 404 as any other routing mismatch:
 
@@ -246,7 +246,7 @@ The `needsInfoLabel` string is the operator-configured label that marks the need
 
 **What fires and what only records.** The `issues` fire where the needs-info label lands persists the applier and answers 200 without starting a chain: the re-triage decision is not undone at label time, and no other `issues` action (opened, edited, unlabeled, closed, or a different label) is served at all. Only the reporter's `created` comment on an issue that still wears the label fires the chain.
 
-**What the chain runs under.** The unattended driver-auto stage chain runs under the CI trust profile: start the serve process with `TORUS_AUTOMODE_PROFILE=ci` (the full posture in [docs/configuration.md](configuration.md)). The profile keeps every guard registered and bash judged even when the environment carries `TORUS_PERMISSION_MODE=bypass`, so the `tracker state` call in the driven checkout runs with the same egress and exfil deny floor an unattended CI job would have.
+**What the chain runs under.** The unattended driver-auto stage chain runs under the CI trust profile: start the serve process with `TORUS_AUTOMODE_PROFILE=ci` (the full posture in [docs/reference/configuration.md](configuration.md)). The profile keeps every guard registered and bash judged even when the environment carries `TORUS_PERMISSION_MODE=bypass`, so the `tracker state` call in the driven checkout runs with the same egress and exfil deny floor an unattended CI job would have.
 
 **The external pull request boundary.** The recipe carries no `pr` block and feeds no auto-merge workflow: a pull request the reply mentions is discovery-only, never auto-merged. The chain may read it as context; merging stays a human's action.
 
@@ -256,7 +256,7 @@ A software factory runs the same kinds of work unattended, each behind a brake. 
 
 **Brakes.** Every trigger is an accelerator, so each one needs a brake behind it:
 
-- Automated checks: the driven repository's own gate, which a run passes before it opens a pull request. The `torus auto` stages open a pull request only after the execute and lens stages pass ([docs/auto.md](auto.md#pull-request-stage)).
+- Automated checks: the driven repository's own gate, which a run passes before it opens a pull request. The `torus auto` stages open a pull request only after the execute and lens stages pass ([docs/guides/auto.md](../guides/auto.md#pull-request-stage)).
 - Automated review: a cold read of the diff by a session that did not write it. The `torus auto` lens stage and the `lens-review` skill are this brake.
 - Human review: a person reads the pull request before it merges. The auto-merge workflow decides which pull requests wait for one.
 
@@ -265,7 +265,7 @@ A software factory runs the same kinds of work unattended, each behind a brake. 
 **Loop caps.** Cap every loop of runs before it runs unattended. What ships today:
 
 - A run is one pass: the `torus auto` stages stop at their first failing stage and do not rework on their own.
-- Each stage races `--stage-timeout-ms` ([docs/auto.md](auto.md#flags-and-timeouts)); on timeout the stage fails and its work stops.
+- Each stage races `--stage-timeout-ms` ([docs/guides/auto.md](../guides/auto.md#flags-and-timeouts)); on timeout the stage fails and its work stops.
 - A loop of scheduled runs advances one run per tick, by the skip rule under [Scheduled triggers](#scheduled-triggers).
 - A trigger carries no run counter, so a loop over runs ends where its task text says it ends. Write the stop condition into the task text.
 
@@ -273,7 +273,7 @@ A software factory runs the same kinds of work unattended, each behind a brake. 
 
 | Task | Trigger | Does | In torus |
 | --- | --- | --- | --- |
-| Explore | a ticket is created or labeled | checks the ticket's claims against the code and sorts it | [torus-triage](../skills/torus-triage/SKILL.md), run by a session with the maintainer; no unattended trigger ships, because issue triage waits for the maintainer |
+| Explore | a ticket is created or labeled | checks the ticket's claims against the code and sorts it | [torus-triage](../../skills/torus-triage/SKILL.md), run by a session with the maintainer; no unattended trigger ships, because issue triage waits for the maintainer |
 | Implement | a ticket is ready | builds it until the checks pass and opens a draft pull request | the end-to-end loop recipe and the tracker pick-flow recipe above |
 | Review | a diff exists | reviews it cold against the repository's standards | the `torus auto` lens stage and the `lens-review` skill |
 | Rework | a review named defects | fixes only those and pushes | nothing shipped: the stages run one pass, so a person or a fresh `--plan` run reworks |
@@ -297,7 +297,7 @@ The entry inside the `serve` section, the shape the Setup block above shows:
 }
 ```
 
-A pull request a day stays small enough for a cheap human review, and every one tightens the check. The interval is the throttle; the exception list is the loop's cap, because the task ends when the list is empty. The retro runs by hand instead: the [torus-retro](../skills/torus-retro/SKILL.md) skill over one completed plan's work ledger, on the plans you pick.
+A pull request a day stays small enough for a cheap human review, and every one tightens the check. The interval is the throttle; the exception list is the loop's cap, because the task ends when the list is empty. The retro runs by hand instead: the [torus-retro](../../skills/torus-retro/SKILL.md) skill over one completed plan's work ledger, on the plans you pick.
 
 ## ACP agent (`torus acp-agent`)
 

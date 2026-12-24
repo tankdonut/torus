@@ -4,7 +4,7 @@ torus maintainer ledger: upstream issue tracking, build mechanics, and module wi
 
 ## srt upstream ledger
 
-These notes describe the pinned `@anthropic-ai/sandbox-runtime`; `package.json` carries the exact pin. The user-facing sandbox reference lives in [docs/extensions.md](extensions.md).
+These notes describe the pinned `@anthropic-ai/sandbox-runtime`; `package.json` carries the exact pin. The user-facing sandbox reference lives in [docs/reference/extensions.md](../reference/extensions.md).
 
 Known srt gaps: unreliable signal/exit-code propagation (upstream #602/#603/#635/#610), no SIGWINCH on Linux (#642), macOS raw-mode TUIs need `allowPty` (#480).
 
@@ -34,7 +34,7 @@ Known srt gaps: unreliable signal/exit-code propagation (upstream #602/#603/#635
 
 ## Container build mechanics
 
-The user-facing image reference lives in [docs/container.md](container.md).
+The user-facing image reference lives in [docs/deploy/container.md](../deploy/container.md).
 
 ```sh
 ./make.sh image        # builds the Dockerfile, tags torus:dev (pins from .tool-versions)

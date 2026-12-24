@@ -153,7 +153,7 @@ export interface ServeTrigger {
 		/**
 		 * Optional PR stage for driver-class chains: opens the pull
 		 * request after a fully passing lens stage, `title` overriding the
-		 * plan's H1 (docs/auto.md). Absent → the chain ends at lens,
+		 * plan's H1 (docs/guides/auto.md). Absent → the chain ends at lens,
 		 * unchanged.
 		 */
 		pr?: { title?: string };
@@ -494,7 +494,7 @@ interface WebhookSecretState {
 	/**
 	 * Needs-info label appliers for the issue_comment author gate, keyed
 	 * by repo and then by issue number — the record the labeled fire
-	 * writes and the comment fire reads back (docs/serve.md).
+	 * writes and the comment fire reads back (docs/reference/serve.md).
 	 */
 	labelers?: unknown;
 }
@@ -574,7 +574,7 @@ function signatureMatches(header: string, rawBody: string, secret: string): bool
  * when the request routes.
  *
  * A comment fire on a trigger listening for "issue_comment" carries the
- * author gate (docs/serve.md, the issue_comment re-triage recipe): all
+ * author gate (docs/reference/serve.md, the issue_comment re-triage recipe): all
  * three conditions must hold, else the same named 404 answers with no
  * chain fire —
  * 1. provenance: the issue's current labels in the payload still include

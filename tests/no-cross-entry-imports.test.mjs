@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 // Layering rule: a manifest entry imports modules and its own directory only;
 // shared code lives in non-entry modules (extensions/config/, extensions/models/,
 // extensions/automode-policy/, delegation.ts and siblings), never in another
-// entry's directory. See "The entry bar" in docs/extensions.md.
+// entry's directory. See "The entry bar" in docs/reference/extensions.md.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CROSS_ENTRY = /from "\.\.\/([a-z-]+)(\/[a-z.-]+)?"/g;
