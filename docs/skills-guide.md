@@ -54,6 +54,10 @@ Use it when the session asks for a plan, says "plan before implementing", or bef
 
 Use it when a plan needs a gate, when the session says gate or review the plan, or before executing a high-stakes plan. It's working if the sibling gate report sits at `$TORUS_STATE_DIR/plans/gates/<plan stem>.gate.md`, its rounds re-run until the lenses converge, and the plan's author session amends what they rejected.
 
+## torus-prototype
+
+Use it when you claim a `Type: prototype` decision item from the roadmap, or a design fork needs working behavior for the user to choose between two implementations. It's working if the answer sits as a dated `- D<n>` row in the roadmap's `## Decision log` (or in the plan's Decisions section when the prototype ran inside a plan), and the throwaway worktree or `$TORUS_SCRATCH_DIR` directory that produced it is deleted with nothing merged.
+
 ## torus-research
 
 Use it when the session explicitly asks for research, deep investigation, or a landscape survey: codebase, external, or both. It's working if the journal directory `$TORUS_STATE_DIR/research/<yyyy-mm-dd>-<slug>/` holds `brief.md`, `sources-ledger.md`, the wave digests, and a `REPORT.md` whose every claim carries an `[S<n>]` citation.
