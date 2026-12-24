@@ -74,6 +74,16 @@
  * chain's work state is not complete resumes from that plan (a crash
  * loses one stage, not the chain). An optional github.pr block passes
  * the PR stage's title override to the chain.
+ *
+ * The issue_comment recipe: a trigger whose events include
+ * "issue_comment" plus a github.needsInfoLabel string opts into the
+ * comment-fire author gate. A labeled fire whose label equals
+ * needsInfoLabel persists the applier's login per issue number
+ * (triggers-state.json, state[repo].labelers); a comment fire is then
+ * accepted only when the commenter is the issue's reporter, the issue's
+ * current labels still carry needsInfoLabel, and that persisted labeler
+ * exists — every other comment answers the routing gate's named 404
+ * with no spawn.
  */
 
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -147,6 +157,14 @@ export interface ServeTrigger {
 		 * unchanged.
 		 */
 		pr?: { title?: string };
+		/**
+		 * The label string this repository's vocabulary resolves to the
+		 * needs-info role (tracker.labels may rename every label). Required
+		 * when `events` includes "issue_comment": the comment-fire author
+		 * gate keys on it, both to persist label appliers at labeled fires
+		 * and to check the issue's current labels at comment fires.
+		 */
+		needsInfoLabel?: string;
 	};
 }
 
@@ -375,6 +393,26 @@ export function validateTriggers(raw: unknown): { triggers: ServeTrigger[]; erro
 					error: `serve section trigger "${name}": "github.actions" must be an array of strings (e.g. ["opened", "synchronize"])`,
 				};
 			}
+			const needsInfoLabel = github.needsInfoLabel;
+			if (
+				needsInfoLabel !== undefined &&
+				(typeof needsInfoLabel !== "string" || needsInfoLabel.length === 0)
+			) {
+				return {
+					triggers: [],
+					error: `serve section trigger "${name}": "github.needsInfoLabel" must be a non-empty string when present (the label your repository wears for the needs-info role)`,
+				};
+			}
+			if (
+				Array.isArray(events) &&
+				events.includes("issue_comment") &&
+				needsInfoLabel === undefined
+			) {
+				return {
+					triggers: [],
+					error: `serve section trigger "${name}": "github.needsInfoLabel" must be a non-empty string when "github.events" includes "issue_comment" — the comment-fire author gate keys on it`,
+				};
+			}
 			const driver = github.driver;
 			if (driver !== undefined && driver !== "auto") {
 				return {
@@ -412,6 +450,10 @@ export function validateTriggers(raw: unknown): { triggers: ServeTrigger[]; erro
 						secret: typeof github.secret === "string" ? github.secret : undefined,
 						events: github.events as string[],
 						actions: Array.isArray(github.actions) ? (github.actions as string[]) : undefined,
+						needsInfoLabel:
+							typeof github.needsInfoLabel === "string" && github.needsInfoLabel.length > 0
+								? github.needsInfoLabel
+								: undefined,
 						driver: github.driver === "auto" ? "auto" : undefined,
 						pr: isRecord(github.pr)
 							? { title: typeof github.pr.title === "string" ? github.pr.title : undefined }
@@ -449,6 +491,12 @@ interface WebhookSecretState {
 	webhookSecret?: unknown;
 	/** Last-known plan artifact for driver-class github triggers, keyed by repo. */
 	autoPlanPath?: unknown;
+	/**
+	 * Needs-info label appliers for the issue_comment author gate, keyed
+	 * by repo and then by issue number — the record the labeled fire
+	 * writes and the comment fire reads back (docs/serve.md).
+	 */
+	labelers?: unknown;
 }
 
 /**
@@ -524,14 +572,24 @@ function signatureMatches(header: string, rawBody: string, secret: string): bool
  * without spawning — the delegation's checkout comes from the trigger's
  * own `cwd`, never from the payload. Returns the refusal message, or null
  * when the request routes.
+ *
+ * A comment fire on a trigger listening for "issue_comment" carries the
+ * author gate (docs/serve.md, the issue_comment re-triage recipe): all
+ * three conditions must hold, else the same named 404 answers with no
+ * chain fire —
+ * 1. provenance: the issue's current labels in the payload still include
+ *    the trigger's needsInfoLabel (a label removed since the labeled fire
+ *    kills the stale entry for free — the payload carries issue.labels);
+ * 2. a persisted labeler exists for the issue number (the applier login
+ *    the labeled fire wrote, overwritten on re-label);
+ * 3. the commenter is the issue's reporter.
  */
 function githubRouteRefusal(
 	trigger: ServeTrigger,
 	github: NonNullable<ServeTrigger["github"]>,
-	eventHeader: unknown,
+	event: string,
 	payload: Record<string, unknown>,
 ): string | null {
-	const event = typeof eventHeader === "string" ? eventHeader : "";
 	if (event.length === 0) {
 		return `missing "X-GitHub-Event" header — GitHub always sends it`;
 	}
@@ -551,6 +609,73 @@ function githubRouteRefusal(
 		if (typeof action !== "string" || !github.actions.includes(action)) {
 			return `payload action ${JSON.stringify(action ?? null)} is not in trigger "${trigger.name}" actions [${github.actions.join(", ")}]`;
 		}
+	}
+	if (event === "issue_comment") {
+		return issueCommentGateRefusal(trigger, github, payload);
+	}
+	return null;
+}
+
+/** Read one string field of a payload object, null when absent or wrong-typed. */
+function payloadField(
+	payload: Record<string, unknown>,
+	field: string,
+): Record<string, unknown> | null {
+	const value = payload[field];
+	return isRecord(value) ? value : null;
+}
+
+/** Read one string field of a nested payload object, null when absent or wrong-typed. */
+function nestedString(record: Record<string, unknown> | null, field: string): string | null {
+	if (record === null) return null;
+	const value = record[field];
+	return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * The issue's current label names from the payload — GitHub sends label
+ * objects ({name}), older API shapes send bare strings; both count.
+ */
+function issueLabelNames(issue: Record<string, unknown> | null): string[] {
+	if (issue === null) return [];
+	const labels = issue["labels"];
+	if (!Array.isArray(labels)) return [];
+	const names: string[] = [];
+	for (const label of labels) {
+		if (typeof label === "string") names.push(label);
+		else if (isRecord(label) && typeof label["name"] === "string") names.push(label["name"]);
+	}
+	return names;
+}
+
+/**
+ * The issue_comment author gate: the comment-fire half of the re-triage
+ * recipe's trust model (conditions in githubRouteRefusal's doc). Every
+ * refusal reads as a named routing miss — 404, no chain fire.
+ */
+function issueCommentGateRefusal(
+	trigger: ServeTrigger,
+	github: NonNullable<ServeTrigger["github"]>,
+	payload: Record<string, unknown>,
+): string | null {
+	const issue = payloadField(payload, "issue");
+	const comment = payloadField(payload, "comment");
+	const commenter = nestedString(payloadField(comment ?? {}, "user"), "login");
+	const reporter = nestedString(payloadField(issue ?? {}, "user"), "login");
+	if (commenter === null || reporter === null || commenter !== reporter) {
+		return `issue_comment fire on trigger "${trigger.name}": the commenter ${JSON.stringify(commenter ?? null)} is not the issue's reporter ${JSON.stringify(reporter ?? null)} — the reporter is the only account whose comment fires the chain`;
+	}
+	const labelNames = issueLabelNames(issue);
+	if (!labelNames.includes(github.needsInfoLabel ?? "")) {
+		return `issue_comment fire on trigger "${trigger.name}": issue ${JSON.stringify(issue?.["number"] ?? null)} labels [${labelNames.join(", ")}] do not include the needs-info label ${JSON.stringify(github.needsInfoLabel ?? null)} — a label removed since the labeled fire leaves the entry stale`;
+	}
+	const issueNumber = issue?.["number"];
+	if (typeof issueNumber !== "number") {
+		return `issue_comment fire on trigger "${trigger.name}": the payload's issue.number ${JSON.stringify(issueNumber ?? null)} is not a number — no persisted labeler can match it`;
+	}
+	const labeler = readPersistedLabeler(github.repo, issueNumber);
+	if (labeler === null) {
+		return `issue_comment fire on trigger "${trigger.name}": no persisted needs-info labeler for issue ${issueNumber} — the applier of the needs-info label is the trust anchor, and only a labeled fire writes it`;
 	}
 	return null;
 }
@@ -672,6 +797,32 @@ function persistAutoPlan(repo: string, planPath: string): void {
 	// The file holds webhook secrets too — keep it owner-only like the
 	// secret minter does.
 	chmodSync(triggersStatePath(), 0o600);
+}
+
+/**
+ * Record the needs-info label applier for one issue in triggers-state.json
+ * (state[repo].labelers[issueNumber] = login). A re-label overwrites the
+ * entry — the last applier of the needs-info role label is the trust anchor.
+ */
+function persistLabeler(repo: string, issueNumber: number, login: string): void {
+	const state = readJson<Record<string, WebhookSecretState>>(triggersStatePath(), {});
+	const record = state[repo] ?? {};
+	const labelers = isRecord(record.labelers) ? record.labelers : {};
+	labelers[String(issueNumber)] = login;
+	state[repo] = { ...record, labelers };
+	writeJson(triggersStatePath(), state);
+	// The file holds webhook secrets too — keep it owner-only like the
+	// secret minter does.
+	chmodSync(triggersStatePath(), 0o600);
+}
+
+/** The persisted needs-info labeler for an issue, or null when none. */
+function readPersistedLabeler(repo: string, issueNumber: number): string | null {
+	const state = readJson<Record<string, WebhookSecretState>>(triggersStatePath(), {});
+	const labelers = state[repo]?.labelers;
+	if (!isRecord(labelers)) return null;
+	const login = labelers[String(issueNumber)];
+	return typeof login === "string" && login.length > 0 ? login : null;
 }
 
 /**
@@ -814,9 +965,30 @@ async function handleWebhookRequest(
 			message: err instanceof Error ? err.message : String(err),
 		});
 	}
-	const refusal = githubRouteRefusal(route.trigger, github, req.headers["x-github-event"], payload);
+	const event =
+		typeof req.headers["x-github-event"] === "string" ? req.headers["x-github-event"] : "";
+	const refusal = githubRouteRefusal(route.trigger, github, event, payload);
 	if (refusal !== null) {
 		return sendJson(res, 404, { ok: false, error: "no-matching-event", message: refusal });
+	}
+	// A labeled fire whose label is the trigger's needs-info role label
+	// persists the applier login keyed by issue number: the comment fire's
+	// author gate reads it back as the provenance anchor. A re-label
+	// overwrites the entry; removing the label kills nothing on disk, but
+	// the payload's own issue.labels check refuses the stale entry.
+	if (event === "labeled") {
+		const issue = payloadField(payload, "issue");
+		const issueNumber = issue?.["number"];
+		const label = nestedString(payloadField(payload, "label"), "name");
+		const applier = nestedString(payloadField(payload, "sender"), "login");
+		if (
+			typeof issueNumber === "number" &&
+			label !== null &&
+			label === github.needsInfoLabel &&
+			applier !== null
+		) {
+			persistLabeler(github.repo, issueNumber, applier);
+		}
 	}
 	if (github.driver === "auto") {
 		return fireAutoRun(res, route.trigger, github, payload);

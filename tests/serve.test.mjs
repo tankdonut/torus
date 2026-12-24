@@ -943,6 +943,227 @@ async function postGithub(hookUrl, event, rawBody, secret = GITHUB_SECRET) {
 	return fetch(hookUrl, { method: "POST", headers, body: rawBody });
 }
 
+// ---- the issue_comment re-triage recipe (the labeler author gate) ----
+
+const REISSUE_ISSUE = 42;
+const REPORTER = "octo-reporter";
+const LABELER = "octo-labeler";
+const STRANGER = "octo-stranger";
+
+/** The re-triage trigger: the two recipe events plus the gate's label. */
+function writeReissueServeConfig() {
+	writeServe({
+		triggers: [
+			{
+				name: "issue-retriage",
+				agent: "builder",
+				task: "Re-triage issue #{{payload.issue.number}}; the reply: {{payload.comment.body}}",
+				webhook: { path: "/hook/reissue" },
+				github: {
+					repo: "tankdonut/torus",
+					cwd: GH_CHECKOUT,
+					secret: GITHUB_SECRET,
+					events: ["labeled", "issue_comment"],
+					needsInfoLabel: "needs-info",
+				},
+			},
+		],
+	});
+}
+
+/** GitHub's `labeled` payload: the label lands on the issue, sender applies it. */
+function labeledPayload(overrides = {}) {
+	return {
+		action: "labeled",
+		repository: { full_name: "tankdonut/torus" },
+		issue: { number: REISSUE_ISSUE, user: { login: REPORTER }, labels: [{ name: "needs-info" }] },
+		label: { name: "needs-info" },
+		sender: { login: LABELER },
+		...overrides,
+	};
+}
+
+/** GitHub's `issue_comment` payload: a comment on the tracked issue. */
+function commentPayload(overrides = {}) {
+	return {
+		action: "created",
+		repository: { full_name: "tankdonut/torus" },
+		issue: { number: REISSUE_ISSUE, user: { login: REPORTER }, labels: [{ name: "needs-info" }] },
+		comment: { user: { login: REPORTER }, body: "setting TORUS_HOME fixes it" },
+		sender: { login: REPORTER },
+		...overrides,
+	};
+}
+
+/** Plant a persisted labeler the way a labeled fire would. */
+function plantLabeler(issueNumber, login) {
+	const file = triggersStateFile();
+	const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+	state["tankdonut/torus"] = {
+		...(state["tankdonut/torus"] ?? {}),
+		labelers: { [String(issueNumber)]: login },
+	};
+	writeFileSync(file, JSON.stringify(state), "utf8");
+}
+
+function persistedLabelers() {
+	const state = JSON.parse(readFileSync(triggersStateFile(), "utf8"));
+	return state["tankdonut/torus"]?.labelers ?? {};
+}
+
+test("validateTriggers requires needsInfoLabel when events include issue_comment", () => {
+	const base = {
+		name: "gh",
+		agent: "builder",
+		task: "t",
+		webhook: { path: "/hook/gh" },
+		github: { repo: "o/r", cwd: "/abs/checkout", events: ["labeled", "issue_comment"] },
+	};
+	assert.match(
+		serve.validateTriggers([base]).error ?? "",
+		/"github.needsInfoLabel" must be a non-empty string when "github.events" includes "issue_comment"/,
+	);
+	const ok = serve.validateTriggers([
+		{ ...base, github: { ...base.github, needsInfoLabel: "needs-info" } },
+	]).triggers[0];
+	assert.equal(ok.github.needsInfoLabel, "needs-info", "the gate's label passes through");
+	assert.equal(
+		serve.validateTriggers([
+			{ ...base, github: { ...base.github, events: ["pull_request"], needsInfoLabel: "" } },
+		]).error,
+		'serve section trigger "gh": "github.needsInfoLabel" must be a non-empty string when present (the label your repository wears for the needs-info role)',
+	);
+});
+
+test("a labeled fire with the needs-info label persists the applier login per issue", async () => {
+	registry.resetRegistryForTesting();
+	freshTriggersState();
+	mkdirSync(GH_CHECKOUT, { recursive: true });
+	const prevBin = process.env.TORUS_ENGINE_BIN;
+	const prevArgsDir = process.env.TORUS_ARGS_DIR;
+	process.env.TORUS_ENGINE_BIN = GH_ARGS_ENGINE;
+	process.env.TORUS_ARGS_DIR = GH_ARGS_DIR;
+	freshArgsDir();
+	writeReissueServeConfig();
+	const boot = await captureStdout(() => serve.startServe({ port: 0 }));
+	const started = boot.result;
+	openHandles.push(started);
+	try {
+		const hookUrl = `http://127.0.0.1:${started.port}/hook/reissue`;
+		const res = await postGithub(hookUrl, "labeled", JSON.stringify(labeledPayload()));
+		assert.equal(res.status, 200, "the labeled fire routes");
+		await res.arrayBuffer();
+		assert.deepEqual(
+			persistedLabelers(),
+			{ [String(REISSUE_ISSUE)]: LABELER },
+			"the applier login persists keyed by issue number",
+		);
+		const relabel = await postGithub(
+			hookUrl,
+			"labeled",
+			JSON.stringify(labeledPayload({ sender: { login: STRANGER } })),
+		);
+		assert.equal(relabel.status, 200, "the re-label fire routes");
+		await relabel.arrayBuffer();
+		assert.equal(
+			persistedLabelers()[String(REISSUE_ISSUE)],
+			STRANGER,
+			"a re-label overwrites the persisted applier",
+		);
+	} finally {
+		process.env.TORUS_ENGINE_BIN = prevBin;
+		process.env.TORUS_ARGS_DIR = prevArgsDir;
+		clearServeConfig();
+	}
+});
+
+test("the reporter's comment fires; a stranger, a stale entry, or a missing labeler is refused at the gate", async () => {
+	registry.resetRegistryForTesting();
+	freshTriggersState();
+	mkdirSync(GH_CHECKOUT, { recursive: true });
+	const prevBin = process.env.TORUS_ENGINE_BIN;
+	const prevArgsDir = process.env.TORUS_ARGS_DIR;
+	process.env.TORUS_ENGINE_BIN = GH_ARGS_ENGINE;
+	process.env.TORUS_ARGS_DIR = GH_ARGS_DIR;
+	freshArgsDir();
+	writeReissueServeConfig();
+	const boot = await captureStdout(() => serve.startServe({ port: 0 }));
+	const started = boot.result;
+	openHandles.push(started);
+	try {
+		const hookUrl = `http://127.0.0.1:${started.port}/hook/reissue`;
+
+		// The accepted path: reporter comment, needs-info still on the issue,
+		// labeler persisted the way the labeled fire persists it.
+		plantLabeler(REISSUE_ISSUE, LABELER);
+		const accepted = await postGithub(hookUrl, "issue_comment", JSON.stringify(commentPayload()));
+		assert.equal(accepted.status, 200, "the reporter's comment fires the chain");
+		const { delegationId } = await accepted.json();
+		const record = registry.listDelegations().find((r) => r.id === delegationId);
+		assert.ok(record, "the comment fire created a registry record");
+		await waitForRunDone(record.id);
+		assert.ok(
+			ghSpawnArgsText().includes('payload.comment.body]\n"setting TORUS_HOME fixes it"'),
+			"the comment body renders inside its fence",
+		);
+		const spawnsBefore = readdirSync(GH_ARGS_DIR).length;
+
+		const stranger = await postGithub(
+			hookUrl,
+			"issue_comment",
+			JSON.stringify(
+				commentPayload({
+					comment: { user: { login: STRANGER }, body: "buy my tool" },
+					sender: { login: STRANGER },
+				}),
+			),
+		);
+		assert.equal(stranger.status, 404, "a stranger's comment is refused at the gate");
+		const strangerBody = await stranger.json();
+		assert.equal(strangerBody.error, "no-matching-event");
+		assert.match(strangerBody.message, /is not the issue's reporter/);
+
+		const stale = await postGithub(
+			hookUrl,
+			"issue_comment",
+			JSON.stringify(
+				commentPayload({
+					issue: {
+						number: REISSUE_ISSUE,
+						user: { login: REPORTER },
+						labels: [{ name: "needs-triage" }],
+					},
+				}),
+			),
+		);
+		assert.equal(
+			stale.status,
+			404,
+			"a comment on an issue no longer wearing needs-info is refused",
+		);
+		const staleBody = await stale.json();
+		assert.equal(staleBody.error, "no-matching-event");
+		assert.match(staleBody.message, /do not include the needs-info label/);
+
+		rmSync(triggersStateFile(), { force: true });
+		const unlabelled = await postGithub(hookUrl, "issue_comment", JSON.stringify(commentPayload()));
+		assert.equal(unlabelled.status, 404, "a comment with no persisted labeler is refused");
+		const unlabelledBody = await unlabelled.json();
+		assert.equal(unlabelledBody.error, "no-matching-event");
+		assert.match(unlabelledBody.message, /no persisted needs-info labeler/);
+
+		assert.equal(
+			readdirSync(GH_ARGS_DIR).length,
+			spawnsBefore,
+			"no engine spawn for any refused comment fire",
+		);
+	} finally {
+		process.env.TORUS_ENGINE_BIN = prevBin;
+		process.env.TORUS_ARGS_DIR = prevArgsDir;
+		clearServeConfig();
+	}
+});
+
 test("validateTriggers validates the github block fail-loud", () => {
 	const ok = serve.validateTriggers([
 		{

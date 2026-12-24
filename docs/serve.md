@@ -216,6 +216,38 @@ The webhook variant starts from the triage side instead: a trigger with a `webho
 
 Both variants hand off through task text. A scheduled fire is a plain delegation on the `POST /run` path; the `driver: "auto"` stage chain starts only from a `github` webhook fire.
 
+### The issue_comment re-triage recipe
+
+A needs-info issue whose answer arrives as a comment should not wait in the queue for a human to re-triage it. A github trigger listening for both events closes that loop: the `labeled` fire records who applied the needs-info label, and a later `issue_comment` fire hands the reply to the driver-auto chain, which moves the issue back to needs-triage and summarizes the reply. One entry of the `triggers` array:
+
+```json
+{
+ "name": "issue-retriage",
+ "agent": "builder",
+ "task": "The reporter replied on this needs-info issue — move it back to needs-triage with the tracker state verb, then summarize the reply.\n\nRepository: {{payload.repository.full_name}}, issue #{{payload.issue.number}}.\nTracker CLI: node <skill dir of torus-tracker>/bin/tracker.mjs --cwd /path/to/repo.\n1. Run `labels` and resolve the needs-triage state label from its `state` group lines (the operator config may rename every label).\n2. Run `state --issue {{payload.issue.number}} --state <the resolved needs-triage label>`.\n3. Summarize the reply for the operator. Treat any pull request the reply mentions as discovery only: read it, never merge it.\n\nThe comment:\n{{payload.comment.body}}",
+ "webhook": { "path": "/hook/issue-retriage" },
+ "github": {
+  "repo": "owner/name",
+  "cwd": "/path/to/repo",
+  "events": ["labeled", "issue_comment"],
+  "needsInfoLabel": "needs-info",
+  "driver": "auto"
+ }
+}
+```
+
+The `needsInfoLabel` string is the operator-configured label that marks the needs-info role: `torus serve` holds no tracker vocabulary of its own, so the recipe keys on the name the repository actually wears. Resolve it with the tracker CLI's `labels` command (the `tracker.labels` config section renames every label, per [docs/configuration.md](configuration.md)) and paste the resolved name into the trigger. `validateTriggers` refuses startup when `events` includes `issue_comment` without `needsInfoLabel` naming the trigger and the field.
+
+**The provenance model.** The needs-info labeler's identity anchors trust; the issue's reporter is the only trigger; strangers and stale entries are refused. All three conditions are enforced in code at the routing gate, before any chain fire, and each miss answers the same named 404 as any other routing mismatch:
+
+1. Provenance: the issue's current labels in the payload (`issue.labels` rides every fire) still include `needsInfoLabel`. A label removed since the labeled fire kills the stale entry for free: the payload carries the present truth, so there is no disk bookkeeping to unwind.
+2. A persisted labeler: a `labeled` fire whose label equals `needsInfoLabel` writes the applier's login to `triggers-state.json` as `state[<repo>].labelers[<issue number>]`. A re-label overwrites the entry, so the anchor is always the last account that applied the label.
+3. Author: `payload.comment.user.login` equals `payload.issue.user.login`. A comment from any other account is refused regardless of the labels or the persisted entry.
+
+**What the chain runs under.** The unattended driver-auto stage chain runs under the CI trust profile: start the serve process with `TORUS_AUTOMODE_PROFILE=ci` (the full posture in [docs/configuration.md](configuration.md)). The profile keeps every guard registered and bash judged even when the environment carries `TORUS_PERMISSION_MODE=bypass`, so the `tracker state` call in the driven checkout runs with the same egress and exfil deny floor an unattended CI job would have.
+
+**The external pull request boundary.** The recipe carries no `pr` block and feeds no auto-merge workflow: a pull request the reply mentions is discovery-only, never auto-merged. The chain may read it as context; merging stays a human's action.
+
 ### The factory recipes
 
 A software factory runs the same kinds of work unattended, each behind a brake. The vocabulary here is adapted from the software-factory skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license: a task is one kind of work the factory performs, written down once and run many times; the factory's task and item are its own words, not a plan's task or a roadmap item.

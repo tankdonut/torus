@@ -30,3 +30,35 @@ test("the pull request review asks for the body's claims as a numbered list", ()
 		"the review workflow lost the claims list",
 	);
 });
+
+test("the issue_comment re-triage recipe keeps its load-bearing template sentence", () => {
+	assert.ok(
+		serve.includes(
+			"The reporter replied on this needs-info issue — move it back to needs-triage with the tracker state verb, then summarize the reply.",
+		),
+		"the re-triage recipe lost the reporter-replied instruction",
+	);
+});
+
+test("the issue_comment re-triage recipe pins the trust model", () => {
+	assert.ok(
+		serve.includes("The needs-info labeler's identity anchors trust"),
+		"the re-triage recipe lost the labeler-identity anchor",
+	);
+	assert.ok(
+		serve.includes("the issue's reporter is the only trigger"),
+		"the re-triage recipe lost the reporter-only trigger",
+	);
+	assert.ok(
+		serve.includes("strangers and stale entries are refused"),
+		"the re-triage recipe lost the refusal line",
+	);
+	assert.ok(
+		serve.includes("TORUS_AUTOMODE_PROFILE=ci"),
+		"the re-triage recipe lost the CI trust profile line",
+	);
+	assert.ok(
+		serve.includes("discovery-only, never auto-merged"),
+		"the re-triage recipe lost the external pull request boundary",
+	);
+});
