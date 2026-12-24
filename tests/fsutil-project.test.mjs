@@ -438,3 +438,12 @@ test("isInside: realpath failures are false, dotted names and siblings judged pr
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("splitList: whitespace-only entries are dropped, not kept as empty strings", () => {
+	assert.deepEqual(fsutil.splitList("a, ,b"), ["a", "b"]);
+	assert.deepEqual(fsutil.splitList(" a , , b ,"), ["a", "b"]);
+	assert.deepEqual(fsutil.splitList("   "), []);
+	assert.deepEqual(fsutil.splitList(",,"), []);
+	assert.deepEqual(fsutil.splitList("a"), ["a"]);
+	assert.deepEqual(fsutil.splitList(undefined), []);
+});
