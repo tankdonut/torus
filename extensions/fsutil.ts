@@ -526,8 +526,8 @@ export function splitList(raw: string | undefined): string[] {
 	if (!raw) return [];
 	return raw
 		.split(",")
-		.map((s) => s.trim())
-		.filter((s) => s.length > 0);
+		.filter((s) => s.length > 0)
+		.map((s) => s.trim());
 }
 
 /** True when a filesystem error carries the given code (Node sets `code` on every E-constant it throws). */
