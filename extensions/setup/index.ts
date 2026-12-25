@@ -43,6 +43,28 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 
 const TRACKER_REFERENCE = "@docs/agents/tracker.md";
 
+/**
+ * The default pull request template `/setup` offers: the `git-ops` PR Mode
+ * shape, so the repository's template and the agent's fallback body agree.
+ */
+export const PR_TEMPLATE_PATH = ".github/PULL_REQUEST_TEMPLATE.md";
+export const PR_TEMPLATE_BODY = [
+	"## Summary",
+	"",
+	"<the smallest view that makes the change clear>",
+	"",
+	"## Evidence",
+	"",
+	"- Before: <what a reader saw, or which command failed and what it printed>",
+	"- After: <the same command's output with the change applied>",
+	"",
+	"## Merge danger",
+	"",
+	"- Door: <one-way or two-way>",
+	"- Blast radius: <one phrase: what else this change can affect>",
+	"",
+].join("\n");
+
 /** Variables a git hook or a worktree session leaves behind that would redirect the lookup to another repository. */
 const GIT_REDIRECTS = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"] as const;
 
@@ -137,7 +159,7 @@ async function setupState(root: string | null, cwd: string): Promise<SetupState>
 	const { check: trackerLine, config: tracker, locationsAtDefaults } = await trackerCheck(root);
 	const off = tracker?.kind === "off";
 	checks.push(trackerLine, pointerCheck(root, off));
-	if (tracker?.kind === "github") checks.push(await ghCheck());
+	if (tracker?.kind === "github") checks.push(await ghCheck(), prTemplateCheck(root));
 	checks.push(
 		agentsCheck(root, off),
 		scopeBarCheck(root),
@@ -268,6 +290,20 @@ async function ghCheck(): Promise<CheckResult> {
 	}
 }
 
+/** The `pr template` line, github backend only: pull requests happen where the tracker's backend does. */
+function prTemplateCheck(root: string): CheckResult {
+	if (existsSync(path.join(root, PR_TEMPLATE_PATH))) {
+		return { name: "pr template", status: "ok", detail: `${PR_TEMPLATE_PATH} present` };
+	}
+	return {
+		name: "pr template",
+		status: "warn",
+		detail: "missing: pull request bodies fall back to the agent's shape",
+		next: "create the default PR template",
+		owner: "command",
+	};
+}
+
 function agentsCheck(root: string, off: boolean): CheckResult {
 	if (off) return { name: "AGENTS.md", status: "ok", detail: "off: nothing to reference" };
 	const file = path.join(root, "AGENTS.md");
@@ -373,6 +409,7 @@ function automodeRulesCheck(): CheckResult {
 const SETUP_TITLE = "torus setup: choose what to do";
 const INIT_WRITE = "run tracker init";
 const REFERENCE_WRITE = `add ${TRACKER_REFERENCE} to AGENTS.md`;
+const TEMPLATE_WRITE = "create the default PR template";
 const DRAFT_SCOPE = "Draft docs/SCOPE.md";
 const LOCATIONS = "Set the artifact locations";
 const LOCATIONS_TITLE = "torus setup: the two artifact locations";
@@ -403,6 +440,7 @@ function applyWrites(checks: CheckResult[], trackerOff: boolean): string[] {
 	const writes: string[] = [];
 	if (!trackerOff) writes.push(INIT_WRITE);
 	if (checkNamed(checks, "AGENTS.md")?.status === "warn") writes.push(REFERENCE_WRITE);
+	if (checkNamed(checks, "pr template")?.status === "warn") writes.push(TEMPLATE_WRITE);
 	return writes;
 }
 
@@ -474,6 +512,7 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 			// Anything else is the Apply option, which named exactly these writes.
 			if (writes.includes(INIT_WRITE)) await runTrackerInit(ctx, root);
 			if (writes.includes(REFERENCE_WRITE)) addReference(ctx, root, state.trackerOff);
+			if (writes.includes(TEMPLATE_WRITE)) createPrTemplate(ctx, root);
 			written = true;
 		}
 		if (!written) continue;
@@ -547,6 +586,58 @@ function addReference(ctx: ExtensionContext, root: string, trackerOff: boolean):
 		return;
 	}
 	ctx.ui.notify("AGENTS.md: reference added", "info");
+}
+
+/**
+ * The default pull request template, written under `wx` from
+ * `PR_TEMPLATE_BODY`: an existing template stays byte-identical, since the
+ * repository's own shape outranks the default. A symbolic link anywhere on
+ * the destination and a destination outside the work tree are refused at
+ * the dialog, and nothing is written.
+ */
+function createPrTemplate(ctx: ExtensionContext, root: string): void {
+	const file = path.join(root, ".github", "PULL_REQUEST_TEMPLATE.md");
+	if (hasSymlinkInPath(file)) {
+		ctx.ui.notify(
+			"setup: .github/PULL_REQUEST_TEMPLATE.md is a symbolic link — refused",
+			"warning",
+		);
+		return;
+	}
+	if (!isInside(root, file)) {
+		ctx.ui.notify(
+			"setup: .github/PULL_REQUEST_TEMPLATE.md could not be written: outside the work tree",
+			"warning",
+		);
+		return;
+	}
+	try {
+		mkdirSync(path.dirname(file), { recursive: true });
+	} catch (error) {
+		// .github cannot become a directory (it is a regular file).
+		if (!hasCode(error, "EEXIST")) {
+			ctx.ui.notify(
+				`setup: .github/PULL_REQUEST_TEMPLATE.md could not be written: ${errorText(error)}`,
+				"warning",
+			);
+			return;
+		}
+	}
+	try {
+		writeFileSync(file, PR_TEMPLATE_BODY, { flag: "wx" });
+	} catch (error) {
+		// Only the template itself can already be there: the directory exists.
+		if (!hasCode(error, "EEXIST")) {
+			ctx.ui.notify(
+				`setup: .github/PULL_REQUEST_TEMPLATE.md could not be written: ${errorText(error)}`,
+				"warning",
+			);
+			return;
+		}
+		ctx.ui.notify(".github/PULL_REQUEST_TEMPLATE.md exists; left as it is", "info");
+		return;
+	}
+	ctx.ui.notify(".github/PULL_REQUEST_TEMPLATE.md written", "info");
 }
 
 /**
@@ -729,7 +820,7 @@ function handOff(ctx: ExtensionContext, checks: CheckResult[]): void {
 export function registerSetup(pi: ExtensionAPI): void {
 	pi.registerCommand("setup", {
 		description:
-			"Check repository readiness for the torus workflow: tracker, gh, AGENTS.md, scope bar, project files, LSP, automode",
+			"Check repository readiness for the torus workflow: tracker, gh, PR template, AGENTS.md, scope bar, project files, LSP, automode",
 		handler: async (_args, ctx) => runSetupCommand(ctx),
 	});
 }

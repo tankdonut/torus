@@ -42,8 +42,12 @@ test("the PR entry of the Mode Gate, the blast radius, and the three sections ca
 		"git-ops lost the blast radius line of the template",
 	);
 	assert.ok(
-		skill.includes("The body has three sections, in this order:"),
+		skill.includes("Otherwise the body has three sections, in this order:"),
 		"git-ops lost the three-section rule",
+	);
+	assert.ok(
+		skill.includes("When the repository carries a pull request template"),
+		"git-ops lost the pull request template rule",
 	);
 	assert.ok(
 		skill.includes("## Summary\n\n<the smallest view that makes the change clear"),

@@ -43,7 +43,7 @@ When a PR body needs screenshots or terminal PNGs, the allowed hosting path is G
 
 ## PR Mode
 
-Write or check the body of a pull request the user asked for. This mode opens, edits, or merges nothing unless the user asked for that operation. The body has three sections, in this order:
+Write or check the body of a pull request the user asked for. This mode opens, edits, or merges nothing unless the user asked for that operation. When the repository carries a pull request template (`.github/PULL_REQUEST_TEMPLATE.md`), write the body into its sections; the shape below is the fallback and the guide for filling them. Otherwise the body has three sections, in this order:
 
 ```markdown
 ## Summary

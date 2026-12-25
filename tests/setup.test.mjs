@@ -35,7 +35,8 @@ process.env.TORUS_HOME = HOME;
 const { formatCheckReport } = await import("../extensions/checks.ts");
 const setup = await import("../extensions/setup/index.ts");
 const registry = await import("../extensions/registry.ts");
-const { addTrackerReference, collectSetupChecks, scopeDraft, workTreeRoot } = setup;
+const { PR_TEMPLATE_BODY, addTrackerReference, collectSetupChecks, scopeDraft, workTreeRoot } =
+	setup;
 
 // ---- fixture ----
 
@@ -153,6 +154,7 @@ function readyFixture() {
 	write(fx, "GLOSSARY.md");
 	write(fx, "docs/adr/0001-name-the-ts-file.md");
 	write(fx, "docs/adr/0002-share-the-checks.md");
+	write(fx, ".github/PULL_REQUEST_TEMPLATE.md");
 	projectConfig(fx, {});
 	write(fx, ".pi/lsp-client.json", "{}\n");
 	userConfig(fx, { automode: { allow: ["npm test", "npm run lint"] } });
@@ -192,7 +194,14 @@ async function withEnv(overrides, run) {
 /** `collectSetupChecks` on `cwd` under the fixture's environment; `extra` adds variables, or removes one as undefined. */
 const collect = (fx, cwd, extra) => withEnv(setupEnv(fx, extra), () => collectSetupChecks(cwd));
 
-/** The nine lines of the bare fixture as the contract writes them; only the root path comes from the fixture. */
+/** The `pr template` line once the default template sits at `.github/PULL_REQUEST_TEMPLATE.md`. */
+const prTemplateOk = {
+	name: "pr template",
+	status: "ok",
+	detail: ".github/PULL_REQUEST_TEMPLATE.md present",
+};
+
+/** The ten lines of the bare fixture as the contract writes them; only the root path comes from the fixture. */
 function bareChecks(repo) {
 	return [
 		{ name: "repository", status: "ok", detail: `work tree widgets at ${repo}` },
@@ -205,6 +214,13 @@ function bareChecks(repo) {
 			owner: "command",
 		},
 		{ name: "gh", status: "ok", detail: "gh 2.104.0, authenticated" },
+		{
+			name: "pr template",
+			status: "warn",
+			detail: "missing: pull request bodies fall back to the agent's shape",
+			next: "create the default PR template",
+			owner: "command",
+		},
 		{
 			name: "AGENTS.md",
 			status: "warn",
@@ -241,7 +257,7 @@ function bareChecks(repo) {
 	];
 }
 
-test("a bare repository reports nine checks in order, each line that is not ok with its next step and owner", async () => {
+test("a bare repository reports ten checks in order, each line that is not ok with its next step and owner", async () => {
 	const fx = fixture();
 	assert.deepEqual(await collect(fx, fx.repo), bareChecks(fx.repo));
 });
@@ -274,13 +290,14 @@ test("a tracker config warning is joined into the tracker line after the backend
 	);
 });
 
-test("a repository with every artifact in place reports nine ok lines", async () => {
+test("a repository with every artifact in place reports ten ok lines", async () => {
 	const fx = readyFixture();
 	assert.deepEqual(await collect(fx, fx.repo), [
 		{ name: "repository", status: "ok", detail: `work tree widgets at ${fx.repo}` },
 		{ name: "tracker", status: "ok", detail: "github (acme/widgets)" },
 		{ name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" },
 		{ name: "gh", status: "ok", detail: "gh 2.104.0, authenticated" },
+		prTemplateOk,
 		{ name: "AGENTS.md", status: "ok", detail: "references @docs/agents/tracker.md" },
 		{ name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" },
 		{
@@ -344,6 +361,10 @@ test("tracker.kind off reads off, needs no pointer, and asks for no reference", 
 			detail: "GLOSSARY.md absent, 0 ADRs, .torus/config.json present",
 		},
 	]);
+	assert.ok(
+		!checks.some((check) => check.name === "pr template"),
+		"the pr template line is absent with the tracker off",
+	);
 });
 
 test("tracker.kind github without a GitHub origin fails the tracker line and the rest still runs", async () => {
@@ -361,11 +382,11 @@ test("tracker.kind github without a GitHub origin fails the tracker line and the
 			owner: "you",
 		},
 		bare[2],
-		bare[4],
 		bare[5],
-		{ ...bare[6], detail: "GLOSSARY.md absent, 0 ADRs, .torus/config.json present" },
-		bare[7],
+		bare[6],
+		{ ...bare[7], detail: "GLOSSARY.md absent, 0 ADRs, .torus/config.json present" },
 		bare[8],
+		bare[9],
 	]);
 });
 
@@ -584,7 +605,7 @@ test("formatCheckReport carries next and owner on a line that is not ok, and not
 test("the setup report opens with the repository name and the counts", async () => {
 	const fx = fixture();
 	const report = formatCheckReport("torus setup: widgets", await collect(fx, fx.repo));
-	assert.ok(report.startsWith("torus setup: widgets — 9 checks: 1 fail, 4 warn\n"), report);
+	assert.ok(report.startsWith("torus setup: widgets — 10 checks: 1 fail, 5 warn\n"), report);
 });
 
 // ---- the command ----
@@ -743,8 +764,9 @@ test("scopeDraft is the heading, a blank line, and the paragraph, and nothing el
 // ---- the interactive flow ----
 
 const TITLE = "torus setup: choose what to do";
-const APPLY_BOTH = "Apply: run tracker init, add @docs/agents/tracker.md to AGENTS.md";
 const APPLY_INIT = "Apply: run tracker init";
+const APPLY_INIT_REFERENCE = `${APPLY_INIT}, add @docs/agents/tracker.md to AGENTS.md`;
+const APPLY_BOTH = `${APPLY_INIT_REFERENCE}, create the default PR template`;
 const DRAFT_SCOPE = "Draft docs/SCOPE.md";
 const LOCATIONS = "Set the artifact locations";
 const LOCATIONS_TITLE = "torus setup: the two artifact locations";
@@ -846,18 +868,19 @@ test("a repository with nothing left to do is information, and the dialog offers
 		["info"],
 	);
 	assert.ok(
-		notifications[0].message.startsWith("torus setup: widgets — 9 checks: 0 fail, 0 warn\n"),
+		notifications[0].message.startsWith("torus setup: widgets — 10 checks: 0 fail, 0 warn\n"),
 	);
 	assert.deepEqual(dialogs, [{ kind: "select", title: TITLE, shown: [LOCATIONS, DONE] }]);
 });
 
 // ---- Apply ----
 
-/** The nine lines once `Apply` ran on the bare fixture: the pointer is there, AGENTS.md references it, and the rest is as it was. */
+/** The ten lines once `Apply` ran on the bare fixture: the pointer is there, AGENTS.md references it, the template is written, and the rest is as it was. */
 function appliedChecks(repo) {
 	const after = bareChecks(repo);
 	after[2] = { name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" };
-	after[4] = { name: "AGENTS.md", status: "ok", detail: "references @docs/agents/tracker.md" };
+	after[4] = prTemplateOk;
+	after[5] = { name: "AGENTS.md", status: "ok", detail: "references @docs/agents/tracker.md" };
 	return after;
 }
 
@@ -886,10 +909,15 @@ test("Apply runs tracker init and appends the AGENTS.md reference behind one con
 		readFileSync(path.join(fx.repo, "AGENTS.md"), "utf8"),
 		`# widgets\n\nRun the tests before every commit.\n${REFERENCE}\n`,
 	);
+	assert.equal(
+		readFileSync(path.join(fx.repo, ".github", "PULL_REQUEST_TEMPLATE.md"), "utf8"),
+		PR_TEMPLATE_BODY,
+	);
 	assert.deepEqual(notifications, [
 		{ message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)), type: "warning" },
 		{ message: "tracker init: kind github; repo acme/widgets; labels ensured 15", type: "info" },
 		{ message: "AGENTS.md: reference added", type: "info" },
+		{ message: ".github/PULL_REQUEST_TEMPLATE.md written", type: "info" },
 		{ message: formatCheckReport("torus setup: widgets", appliedChecks(fx.repo)), type: "info" },
 	]);
 });
@@ -897,6 +925,9 @@ test("Apply runs tracker init and appends the AGENTS.md reference behind one con
 test("a symlinked AGENTS.md refuses the reference append, reports it at the dialog, and writes nothing through the link", async () => {
 	const fx = fixture();
 	write(fx, "docs/agents/tracker.md");
+	// The template sits already, so the Apply run writes nothing new anywhere
+	// and the snapshot stays clean.
+	write(fx, ".github/PULL_REQUEST_TEMPLATE.md", "# custom\n");
 	const target = path.join(fx.base, "agents-elsewhere.md");
 	writeFileSync(target, "# widgets, elsewhere\n");
 	rmSync(path.join(fx.repo, "AGENTS.md"));
@@ -904,6 +935,7 @@ test("a symlinked AGENTS.md refuses the reference append, reports it at the dial
 	const before = snapshot(fx.base);
 	const linked = bareChecks(fx.repo);
 	linked[2] = { name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" };
+	linked[4] = prTemplateOk;
 	const report = formatCheckReport("torus setup: widgets", linked);
 	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] });
 	assert.deepEqual(notifications, [
@@ -925,12 +957,61 @@ test("a symlinked AGENTS.md refuses the reference append, reports it at the dial
 	assert.deepEqual(snapshot(fx.base), before);
 });
 
-test("a second Apply names tracker init alone, and AGENTS.md and the pointer stay byte-identical", async () => {
+test("a symlinked .github/PULL_REQUEST_TEMPLATE.md refuses the write, reports it at the dialog, and writes nothing through the link", async () => {
+	// The check follows the link, so a target that is there reads ok and the
+	// write is never offered; a link with a missing target reads warn, and
+	// the write refuses on the symlink before it touches anything.
+	const fx = fixture();
+	write(fx, "docs/agents/tracker.md");
+	mkdirSync(path.join(fx.repo, ".github"));
+	const target = path.join(fx.base, "template-elsewhere.md");
+	symlinkSync(target, path.join(fx.repo, ".github", "PULL_REQUEST_TEMPLATE.md"));
+	const before = snapshot(fx.base);
+	const linked = bareChecks(fx.repo);
+	linked[2] = { name: "tracker pointer", status: "ok", detail: "docs/agents/tracker.md present" };
+	const report = formatCheckReport("torus setup: widgets", linked);
+	// The reference append succeeds here, so only the template line stays at warn.
+	const afterReference = [...linked];
+	afterReference[5] = {
+		name: "AGENTS.md",
+		status: "ok",
+		detail: "references @docs/agents/tracker.md",
+	};
+	const written = formatCheckReport("torus setup: widgets", afterReference);
+	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] });
+	assert.deepEqual(notifications, [
+		{ message: report, type: "info" },
+		{ message: "tracker init: kind github; repo acme/widgets; labels ensured 15", type: "info" },
+		{ message: "AGENTS.md: reference added", type: "info" },
+		{
+			message: "setup: .github/PULL_REQUEST_TEMPLATE.md is a symbolic link — refused",
+			type: "warning",
+		},
+		{ message: written, type: "info" },
+	]);
+	assert.deepEqual(
+		dialogs.map(({ kind }) => kind),
+		["select", "select"],
+		"the flow returns to the dialog",
+	);
+	assert.ok(!existsSync(target), "nothing was written through the link");
+	assert.equal(readlinkSync(path.join(fx.repo, ".github", "PULL_REQUEST_TEMPLATE.md")), target);
+	// The reference append is the one write that lands here; every other byte,
+	// above all the template link, is unchanged.
+	assert.deepEqual(
+		{ ...snapshot(fx.base), "widgets/AGENTS.md": before["widgets/AGENTS.md"] },
+		before,
+	);
+});
+
+test("a second Apply names tracker init alone, and AGENTS.md, the pointer, and the template stay byte-identical", async () => {
 	const fx = fixture();
 	const log = path.join(fx.base, "gh.log");
 	await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] }, { SETUP_GH_LOG: log });
 	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
 	const pointer = readFileSync(path.join(fx.repo, "docs", "agents", "tracker.md"));
+	const template = readFileSync(path.join(fx.repo, ".github", "PULL_REQUEST_TEMPLATE.md"), "utf8");
+	assert.equal(template, PR_TEMPLATE_BODY, "the first Apply wrote the default body");
 	const { notifications, dialogs } = await runFlow(
 		fx,
 		fx.repo,
@@ -950,14 +1031,21 @@ test("a second Apply names tracker init alone, and AGENTS.md and the pointer sta
 	]);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "docs", "agents", "tracker.md")), pointer);
+	assert.equal(
+		readFileSync(path.join(fx.repo, ".github", "PULL_REQUEST_TEMPLATE.md"), "utf8"),
+		template,
+	);
 });
 
 test("without gh on PATH, Apply reports the refused tracker init and skips the AGENTS.md reference", async () => {
 	const fx = fixture({ gh: null });
 	const agents = readFileSync(path.join(fx.repo, "AGENTS.md"));
-	const report = formatCheckReport(
+	const ghMissing = withGh(fx, ghFail("gh is not on PATH", "install gh"));
+	const report = formatCheckReport("torus setup: widgets", ghMissing);
+	// The template write still runs, so the second report reads it ok.
+	const written = formatCheckReport(
 		"torus setup: widgets",
-		withGh(fx, ghFail("gh is not on PATH", "install gh")),
+		ghMissing.map((check, index) => (index === 4 ? prTemplateOk : check)),
 	);
 	const { notifications, dialogs } = await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] });
 	assert.deepEqual(notifications, [
@@ -968,9 +1056,16 @@ test("without gh on PATH, Apply reports the refused tracker init and skips the A
 			type: "error",
 		},
 		{ message: "AGENTS.md: reference skipped, no tracker pointer", type: "warning" },
-		{ message: report, type: "warning" },
+		{ message: ".github/PULL_REQUEST_TEMPLATE.md written", type: "info" },
+		{ message: written, type: "warning" },
 	]);
-	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE]);
+	assert.deepEqual(dialogs[1].shown, [
+		APPLY_INIT_REFERENCE,
+		DRAFT_SCOPE,
+		LOCATIONS,
+		HAND_OFF,
+		DONE,
+	]);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
 	assert.ok(!existsSync(path.join(fx.repo, "docs")), "no pointer was written");
 });
@@ -996,11 +1091,23 @@ test("an init failure that is not a refusal reports tracker init failed, skips t
 	assert.equal(notifications[1].type, "error");
 	assert.equal(notifications[2].message, "AGENTS.md: reference skipped, no tracker pointer");
 	assert.equal(notifications[2].type, "warning");
-	assert.deepEqual(notifications[3], {
-		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
+	assert.equal(notifications[3].message, ".github/PULL_REQUEST_TEMPLATE.md written");
+	assert.equal(notifications[3].type, "info");
+	// The template write still runs, so the second report reads it ok.
+	const afterTemplate = bareChecks(fx.repo).map((check, index) =>
+		index === 4 ? prTemplateOk : check,
+	);
+	assert.deepEqual(notifications[4], {
+		message: formatCheckReport("torus setup: widgets", afterTemplate),
 		type: "warning",
 	});
-	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE]);
+	assert.deepEqual(dialogs[1].shown, [
+		APPLY_INIT_REFERENCE,
+		DRAFT_SCOPE,
+		LOCATIONS,
+		HAND_OFF,
+		DONE,
+	]);
 	const created = readFileSync(log, "utf8")
 		.split("\n")
 		.filter((line) => line.startsWith("label create "));
@@ -1026,11 +1133,23 @@ test("a successful init without a pointer skips the reference: the decision re-r
 	});
 	assert.equal(notifications[2].message, "AGENTS.md: reference skipped, no tracker pointer");
 	assert.equal(notifications[2].type, "warning");
-	assert.deepEqual(notifications[3], {
-		message: formatCheckReport("torus setup: widgets", bareChecks(fx.repo)),
+	assert.equal(notifications[3].message, ".github/PULL_REQUEST_TEMPLATE.md written");
+	assert.equal(notifications[3].type, "info");
+	// The template write still runs, so the second report reads it ok.
+	const afterTemplate = bareChecks(fx.repo).map((check, index) =>
+		index === 4 ? prTemplateOk : check,
+	);
+	assert.deepEqual(notifications[4], {
+		message: formatCheckReport("torus setup: widgets", afterTemplate),
 		type: "warning",
 	});
-	assert.deepEqual(dialogs[1].shown, [APPLY_BOTH, DRAFT_SCOPE, LOCATIONS, HAND_OFF, DONE]);
+	assert.deepEqual(dialogs[1].shown, [
+		APPLY_INIT_REFERENCE,
+		DRAFT_SCOPE,
+		LOCATIONS,
+		HAND_OFF,
+		DONE,
+	]);
 	assert.deepEqual(readFileSync(path.join(fx.repo, "AGENTS.md")), agents);
 	assert.ok(
 		statSync(path.join(fx.repo, "docs")).isFile(),
@@ -1050,10 +1169,10 @@ test("with the tracker off, Apply names no write for it: the scope bar and the s
 
 // ---- Draft docs/SCOPE.md ----
 
-/** The bare nine lines once docs/SCOPE.md is in place. */
+/** The bare ten lines once docs/SCOPE.md is in place. */
 function scopedChecks(repo) {
 	const after = bareChecks(repo);
-	after[5] = { name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" };
+	after[6] = { name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" };
 	return after;
 }
 
@@ -1160,7 +1279,7 @@ test("a symlinked docs/SCOPE.md target or a symlinked docs/ ancestor refuses the
 			checks: (fx) => {
 				// The check reads through the link, so the scope bar reads ok.
 				const expected = bareChecks(fx.repo);
-				expected[5] = { name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" };
+				expected[6] = { name: "scope bar", status: "ok", detail: "docs/SCOPE.md present" };
 				return expected;
 			},
 			setup: (fx) => {
@@ -1378,7 +1497,7 @@ test("a configured repository drops the locations option: the defaults are no lo
 		{
 			kind: "select",
 			title: TITLE,
-			shown: [APPLY_BOTH, DRAFT_SCOPE, HAND_OFF, DONE],
+			shown: [APPLY_INIT_REFERENCE, DRAFT_SCOPE, HAND_OFF, DONE],
 		},
 	]);
 });
@@ -1419,7 +1538,7 @@ test("a path the config layer refuses is named in one warning and nothing is wri
 
 /** The report line the flow opens with: everything else is a round's own message. */
 function messageIsReport({ message }) {
-	return message.startsWith("torus setup: widgets — 9 checks:");
+	return message.startsWith("torus setup: widgets — 10 checks:");
 }
 
 test("the locations round answers stay merged over an existing tracker section, and labels survive", async () => {
