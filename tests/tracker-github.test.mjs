@@ -23,8 +23,15 @@ const { decisionSpecBody, decisionTicketBody, specBody, ticketBody } = await imp
 	"../extensions/tracker/core.ts"
 );
 const { parseRoadmap } = await import("../extensions/tracker/roadmap.ts");
-const { GH_FLOOR, assertDecisionLimits, assertPublishLimits, createGithubBackend, spacingFor } =
-	await import("../extensions/tracker/github.ts");
+const {
+	GH_FLOOR,
+	assertDecisionLimits,
+	assertPublishLimits,
+	createGithubBackend,
+	probeGh,
+	probeGhAsync,
+	spacingFor,
+} = await import("../extensions/tracker/github.ts");
 
 const REPO = "acme/widgets";
 const STEM = "tracker-plan";
@@ -255,6 +262,49 @@ function isTrackerError(error, exitCode) {
 }
 
 // ---- once per run ----
+
+test("probeGhAsync answers the same probe as probeGh, and stops at the version fault", async () => {
+	const runner = (version, auth) => (args) =>
+		Promise.resolve(
+			args[0] === "--version"
+				? {
+						status: version === null ? null : 0,
+						stdout: version === null ? "" : `gh version ${version} (stub)`,
+						stderr: "",
+					}
+				: { status: auth, stdout: "", stderr: "" },
+		);
+	const cases = [
+		{ version: GH_FLOOR, auth: 0, state: "ok" },
+		{ version: "2.103.0", auth: 0, state: "old" },
+		{ version: null, auth: 0, state: "missing" },
+		{ version: GH_FLOOR, auth: 1, state: "unauthenticated" },
+	];
+	for (const { version, auth, state } of cases) {
+		const probed = await probeGhAsync(runner(version, auth));
+		assert.equal(probed.state, state, `${version}/${auth}`);
+		assert.equal(probed.version, version, `${version}/${auth}`);
+		assert.equal(
+			probed.authResult !== null,
+			state === "ok" || state === "unauthenticated",
+			`auth runs only past the version fault: ${version}/${auth}`,
+		);
+	}
+	// The sync probe answers the same states from a sync runner of the same shape.
+	for (const { version, auth, state } of cases) {
+		const probed = probeGh((args) => {
+			if (args[0] === "--version") {
+				return {
+					status: version === null ? null : 0,
+					stdout: version === null ? "" : `gh version ${version} (stub)`,
+					stderr: "",
+				};
+			}
+			return { status: auth, stdout: "", stderr: "" };
+		});
+		assert.equal(probed.state, state, `${version}/${auth}`);
+	}
+});
 
 test("github: the version and auth checks run once, in that order, before the first command of any operation", async () => {
 	const { tracker, rec } = backend();

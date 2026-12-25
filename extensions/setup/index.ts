@@ -32,6 +32,7 @@ import { hasCode, hasSymlinkInPath, isInside } from "../fsutil.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { emitTorusCustom } from "../registry.ts";
 import type { TrackerConfig } from "../tracker/config.ts";
+import type { GhProbe, RunGhResult } from "../tracker/github.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],
@@ -104,14 +105,105 @@ export function scopeDraft(paragraph: string): string {
 	return `# Scope\n\n${paragraph}`;
 }
 
-/** Every setup check for the session's `cwd`, in report order. */
+/** The checks of the session's `cwd`, in report order: one fresh collect, facts resolved for the call. */
 export async function collectSetupChecks(cwd: string): Promise<CheckResult[]> {
-	return (await collectSetupState(cwd)).checks;
+	return (await openState(await workTreeRoot(cwd), cwd)).state.checks;
 }
 
-/** The checks of the session's `cwd` for the dialog, which also needs to know whether `tracker init` has anything to do. */
-async function collectSetupState(cwd: string): Promise<SetupState> {
-	return setupState(await workTreeRoot(cwd), cwd);
+/**
+ * The process facts behind the checks, resolved once per `/setup` run: the
+ * tracker resolution, and for the github backend the gh probe. The dialog's
+ * file writes cannot move them, so a re-collection after a write rebuilds
+ * the checks from the cached facts instead of re-probing gh — only the
+ * artifact-location write moves what the tracker resolution read, and it
+ * refreshes that half in place.
+ */
+interface SetupFacts {
+	tracker: {
+		check: CheckResult;
+		config: TrackerConfig | null;
+		locationsAtDefaults: boolean;
+	};
+	/** Null when the backend is not github. */
+	gh: GhProbe | null;
+}
+
+/** The state where no write has a root: the one `repository` fail, and no dialog options beyond Done. */
+function refusedState(detail: string): SetupState {
+	return {
+		checks: [{ name: "repository", status: "fail", detail }],
+		trackerOff: false,
+		locationsAtDefaults: false,
+	};
+}
+
+/** The refusal line for a resolved work-tree root that is not the session's writable checkout, else null. */
+function refusalDetail(root: string, cwd: string): string | null {
+	if (!sessionInside(root, cwd)) {
+		return "work-tree root rejected: the session's directory is outside the work tree — /setup writes only inside the checkout";
+	}
+	if (!existsSync(path.join(root, ".git"))) {
+		return "work-tree root rejected: no .git entry at the work-tree root — /setup writes only inside the checkout";
+	}
+	return null;
+}
+
+/** The first view of the session: the refusal state when the work tree is missing or not the session's, else the checks over freshly resolved facts. */
+async function openState(
+	root: string | null,
+	cwd: string,
+): Promise<{ facts: SetupFacts | null; state: SetupState }> {
+	if (root === null) {
+		return { facts: null, state: refusedState("not a git repository: /setup configures one") };
+	}
+	const refused = refusalDetail(root, cwd);
+	if (refused !== null) return { facts: null, state: refusedState(refused) };
+	const facts = await resolveSetupFacts(root);
+	return { facts, state: await stateFromFacts(root, facts) };
+}
+
+/** The facts of one run, paid for once: the tracker resolution, and for the github backend the gh probe through the async runner. */
+async function resolveSetupFacts(root: string): Promise<SetupFacts> {
+	const tracker = await trackerCheck(root);
+	const gh = tracker.config?.kind === "github" ? await ghProbe() : null;
+	return { tracker, gh };
+}
+
+/** The gh probe resolved on close: the engine event loop — the TUI, the streaming — never waits on gh. */
+async function ghProbe(): Promise<GhProbe> {
+	const { probeGhAsync } = await import("../tracker/github.ts");
+	return probeGhAsync(runGhAsync);
+}
+
+/** The setup path's gh runner: the same result shape as the tracker's sync default, spawned through runChild. */
+async function runGhAsync(args: string[]): Promise<RunGhResult> {
+	const run = await runChild("gh", args);
+	return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+/** The checks of one resolved work-tree root, from the run's facts: the file checks re-read, the tracker and gh results are reused. */
+async function stateFromFacts(root: string, facts: SetupFacts): Promise<SetupState> {
+	const checks: CheckResult[] = [
+		{ name: "repository", status: "ok", detail: `work tree ${path.basename(root)} at ${root}` },
+	];
+	const { check: trackerLine, config: tracker, locationsAtDefaults } = facts.tracker;
+	const off = tracker?.kind === "off";
+	checks.push(trackerLine, pointerCheck(root, off));
+	if (tracker?.kind === "github") checks.push(await ghCheck(facts.gh), prTemplateCheck(root));
+	checks.push(
+		agentsCheck(root, off),
+		scopeBarCheck(root),
+		projectFilesCheck(root),
+		lspConfigCheck(root),
+		automodeRulesCheck(),
+	);
+	return { checks, trackerOff: off, locationsAtDefaults };
+}
+
+/** Re-resolve the tracker half of the facts in place, after the artifact-location write moved the config paths the resolution reads: `locationsAtDefaults` and the detail line follow the config again. The gh probe is reused — a path write cannot move it. */
+async function refreshTrackerFacts(root: string, facts: SetupFacts): Promise<void> {
+	facts.tracker = await trackerCheck(root);
+	facts.gh = facts.tracker.config?.kind === "github" ? (facts.gh ?? (await ghProbe())) : null;
 }
 
 /** What the dialog works from: the lines of the report, and the facts behind them that the options need. */
@@ -131,43 +223,6 @@ interface SetupState {
  */
 function sessionInside(root: string, cwd: string): boolean {
 	return isInside(root, path.join(cwd, "torus"));
-}
-
-/** The checks of one work-tree root; a root that is not the session's earned work tree reports the one `repository` fail. */
-async function setupState(root: string | null, cwd: string): Promise<SetupState> {
-	const refused = (detail: string): SetupState => ({
-		checks: [{ name: "repository", status: "fail", detail }],
-		trackerOff: false,
-		locationsAtDefaults: false,
-	});
-	if (root === null) {
-		return refused("not a git repository: /setup configures one");
-	}
-	if (!sessionInside(root, cwd)) {
-		return refused(
-			"work-tree root rejected: the session's directory is outside the work tree — /setup writes only inside the checkout",
-		);
-	}
-	if (!existsSync(path.join(root, ".git"))) {
-		return refused(
-			"work-tree root rejected: no .git entry at the work-tree root — /setup writes only inside the checkout",
-		);
-	}
-	const checks: CheckResult[] = [
-		{ name: "repository", status: "ok", detail: `work tree ${path.basename(root)} at ${root}` },
-	];
-	const { check: trackerLine, config: tracker, locationsAtDefaults } = await trackerCheck(root);
-	const off = tracker?.kind === "off";
-	checks.push(trackerLine, pointerCheck(root, off));
-	if (tracker?.kind === "github") checks.push(await ghCheck(), prTemplateCheck(root));
-	checks.push(
-		agentsCheck(root, off),
-		scopeBarCheck(root),
-		projectFilesCheck(root),
-		lspConfigCheck(root),
-		automodeRulesCheck(),
-	);
-	return { checks, trackerOff: off, locationsAtDefaults };
 }
 
 /**
@@ -255,10 +310,25 @@ function pointerCheck(root: string, off: boolean): CheckResult {
 	};
 }
 
-async function ghCheck(): Promise<CheckResult> {
-	const { GH_FLOOR, GH_AUTH_MESSAGE, probeGh } = await import("../tracker/github.ts");
-	const probe = probeGh();
-	// The version is null when gh's version line does not parse, which probeGh reports as old.
+/**
+ * The `gh` line from the run's cached probe: the spawns already resolved, so
+ * this only maps the result. A null probe reads as missing — the github
+ * gate above excludes it, and a probe without a version parse is `old`
+ * inside the probe itself. The constants ride the dynamic import: the
+ * tracker stack stays off every session's startup path.
+ */
+async function ghCheck(probe: GhProbe | null): Promise<CheckResult> {
+	const { GH_FLOOR, GH_AUTH_MESSAGE } = await import("../tracker/github.ts");
+	if (probe === null) {
+		return {
+			name: "gh",
+			status: "fail",
+			detail: "gh is not on PATH",
+			next: "install gh",
+			owner: "you",
+		};
+	}
+	// The version is null when gh's version line does not parse, which the probe reports as old.
 	const version = probe.version ?? "unknown";
 	switch (probe.state) {
 		case "missing":
@@ -478,7 +548,9 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 	const root = await workTreeRoot(ctx.cwd);
 	const name = path.basename(root ?? ctx.cwd);
 	const subject = `torus setup: ${name}`;
-	let state = await setupState(root, ctx.cwd);
+	const opened = await openState(root, ctx.cwd);
+	const { facts } = opened;
+	let state = opened.state;
 	if (!ctx.hasUI) {
 		ctx.ui.notify(
 			`${formatCheckReport(subject, state.checks)}\nrerun in an interactive session to write`,
@@ -487,11 +559,10 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 		return;
 	}
 	notifyReport(ctx, subject, state);
-	// The repository check fails exactly where no write has a root: outside a
+	// The facts are null exactly where the repository check fails: outside a
 	// work tree, or where the root is not the session's earned work tree. The
 	// null guard narrows the root for the writes below.
-	const repository = state.checks.find((check) => check.name === "repository");
-	if (root === null || repository?.status === "fail") return;
+	if (root === null || facts === null) return;
 	for (;;) {
 		const writes = applyWrites(state.checks, state.trackerOff);
 		const choice = await ctx.ui.select(
@@ -508,6 +579,8 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 			written = await draftScope(ctx, root, name);
 		} else if (choice === LOCATIONS) {
 			written = await askLocations(ctx);
+			// The location write moves what the tracker resolution read; the probe stays cached.
+			if (written) await refreshTrackerFacts(root, facts);
 		} else {
 			// Anything else is the Apply option, which named exactly these writes.
 			if (writes.includes(INIT_WRITE)) await runTrackerInit(ctx, root);
@@ -516,7 +589,7 @@ export async function runSetupCommand(ctx: ExtensionContext): Promise<void> {
 			written = true;
 		}
 		if (!written) continue;
-		state = await collectSetupState(ctx.cwd);
+		state = await stateFromFacts(root, facts);
 		notifyReport(ctx, subject, state);
 	}
 }

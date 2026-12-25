@@ -70,6 +70,9 @@ export interface RunGhResult {
 
 export type RunGh = (args: string[]) => RunGhResult;
 
+/** The same result shape spawned asynchronously, for surfaces that must not block the engine event loop. */
+export type AsyncRunGh = (args: string[]) => Promise<RunGhResult>;
+
 export interface GithubBackendInput {
 	/** `owner/repo`; every argv carries it as `--repo`. */
 	repo: string;
@@ -190,6 +193,19 @@ export interface GhProbe {
 	authResult: RunGhResult | null;
 }
 
+/** The version as `gh --version` printed it, or null when the line does not parse. */
+function versionOf(stdout: string): string | null {
+	const parsed = ghVersion(stdout);
+	return parsed === "" ? null : parsed;
+}
+
+/** The state that ends the probe at the version line, or null to go on to `gh auth status`. */
+function versionFault(versionResult: RunGhResult): "missing" | "old" | null {
+	if (versionResult.status === null) return "missing";
+	if (belowFloor(versionResult.stdout)) return "old";
+	return null;
+}
+
 /**
  * The once-per-run check as data, for a surface that reports on gh instead of
  * running it: `gh --version` (no exit status is `missing`), its version
@@ -199,15 +215,21 @@ export interface GhProbe {
  */
 export function probeGh(run: RunGh = defaultRunGh): GhProbe {
 	const versionResult = run(["--version"]);
-	const parsed = ghVersion(versionResult.stdout);
-	const version = parsed === "" ? null : parsed;
-	if (versionResult.status === null) {
-		return { state: "missing", version, versionResult, authResult: null };
-	}
-	if (belowFloor(versionResult.stdout)) {
-		return { state: "old", version, versionResult, authResult: null };
-	}
+	const version = versionOf(versionResult.stdout);
+	const fault = versionFault(versionResult);
+	if (fault !== null) return { state: fault, version, versionResult, authResult: null };
 	const authResult = run(["auth", "status"]);
+	const state = authResult.status === 0 ? "ok" : "unauthenticated";
+	return { state, version, versionResult, authResult };
+}
+
+/** The same probe through an async runner: resolves on close, so the caller's event loop never waits on gh. */
+export async function probeGhAsync(run: AsyncRunGh): Promise<GhProbe> {
+	const versionResult = await run(["--version"]);
+	const version = versionOf(versionResult.stdout);
+	const fault = versionFault(versionResult);
+	if (fault !== null) return { state: fault, version, versionResult, authResult: null };
+	const authResult = await run(["auth", "status"]);
 	const state = authResult.status === 0 ? "ok" : "unauthenticated";
 	return { state, version, versionResult, authResult };
 }

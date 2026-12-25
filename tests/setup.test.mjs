@@ -922,6 +922,20 @@ test("Apply runs tracker init and appends the AGENTS.md reference behind one con
 	]);
 });
 
+test("the re-collection after Apply reuses the run's gh probe: no probe runs past the init's labels", async () => {
+	const fx = fixture();
+	const log = path.join(fx.base, "gh.log");
+	await runFlow(fx, fx.repo, { select: [APPLY_BOTH, DONE] }, { SETUP_GH_LOG: log });
+	const lines = readFileSync(log, "utf8")
+		.split("\n")
+		.filter((line) => line !== "");
+	// One probe from the command's facts and one inside the init's backend
+	// check; the report rebuild after the writes reuses the first, so the log
+	// ends on the labels and carries no third `--version`.
+	assert.equal(lines.filter((line) => line === "--version").length, 2, lines.join(" | "));
+	assert.match(lines[lines.length - 1], /^label create/);
+});
+
 test("a symlinked AGENTS.md refuses the reference append, reports it at the dialog, and writes nothing through the link", async () => {
 	const fx = fixture();
 	write(fx, "docs/agents/tracker.md");
