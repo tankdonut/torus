@@ -119,6 +119,16 @@ export function resolveToolchain(input: ResolveToolchainInput): {
 			});
 			continue;
 		}
+		// A .tool-versions token reaches both a path join and the hook argv, so
+		// an unsafe name is reported without resolving or hooking: a traversal
+		// token must not reach a planted hook through the lookup.
+		if (!/^[a-z0-9-]+$/.test(line.plugin) || /[\\/]/.test(version) || version.includes("..")) {
+			errors.push({
+				error: `unsafe name ${line.plugin} ${version}`,
+				line: line.line,
+			});
+			continue;
+		}
 		const dataInstall = installDirFor(input.dataDir, line.plugin, version);
 		const seedInstall =
 			input.seedDir === undefined ? undefined : installDirFor(input.seedDir, line.plugin, version);

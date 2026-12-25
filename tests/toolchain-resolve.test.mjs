@@ -220,6 +220,32 @@ test("a malformed line flows into errors unchanged", () => {
 	assert.deepEqual(errors, [{ error: errors[0].error, line: 2 }]);
 });
 
+test("an unsafe plugin or version token is reported without resolving or hooking", () => {
+	const start = makeTempDir("torus-tc-start-");
+	const dataDir = makeTempDir("torus-tc-data-");
+	const calls = [];
+	const recording = (argv, env) => {
+		calls.push(argv);
+		return runHook(argv, env);
+	};
+	write(start, ".tool-versions", "../evil 1.0\ngolang /bin/sh\n");
+
+	const { tools, errors } = resolveToolchain({
+		toolVersionsPath: path.join(start, ".tool-versions"),
+		dataDir,
+		seedDir: undefined,
+		nodeVersion: "26.15.0",
+		runHook: recording,
+	});
+
+	assert.equal(tools.length, 0);
+	assert.deepEqual(
+		errors.map((entry) => entry.error),
+		["unsafe name ../evil 1.0", "unsafe name golang /bin/sh"],
+	);
+	assert.equal(calls.length, 0, "an unsafe name never reaches the hook lookup");
+});
+
 test("an undefined toolVersionsPath yields no tools and no errors", () => {
 	const result = resolveToolchain({
 		toolVersionsPath: undefined,
