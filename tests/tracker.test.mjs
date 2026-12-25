@@ -29,8 +29,17 @@ const { LABEL_VOCABULARY, resolveLabels } = await import("../extensions/tracker/
 const { resolveTrackerConfig } = await import("../extensions/tracker/config.ts");
 const { _resetConfigCache, configFilePath } = await import("../extensions/config/loader.ts");
 const { parsePlan } = await import("../extensions/plangrammar.ts");
-const { computeFrontier, detailKey, gapReason, redactPathLines, specBody, ticketBody, ticketLint } =
-	await import("../extensions/tracker/core.ts");
+const {
+	computeFrontier,
+	detailKey,
+	gapReason,
+	privatePathNames,
+	redactPathLines,
+	specBody,
+	specLint,
+	ticketBody,
+	ticketLint,
+} = await import("../extensions/tracker/core.ts");
 const { createLocalBackend } = await import("../extensions/tracker/local.ts");
 
 const DEFAULT_LABELS = {
@@ -1491,9 +1500,10 @@ const POINTING_PLAN = parsePlan(
 test("core: ticketLint refuses every published key that points into the plan file, at the task's row, naming the key and the pointer", () => {
 	const refusal =
 		"; the tracker publishes no plan file, so carry the text in the key or move the pointer to References";
+	const privacy = "; the tracker is public, so write the reference repository-relative";
 	assert.deepEqual(ticketLint(POINTING_PLAN), [
 		{ line: 3, message: `Change names a plan section (\`## Edit text\`)${refusal}` },
-		{ line: 3, message: `QA names the state directory (\`$TORUS_STATE_DIR\`)${refusal}` },
+		{ line: 3, message: `QA carries the state directory (\`$TORUS_STATE_DIR\`)${privacy}` },
 	]);
 	const one = (change) =>
 		ticketLint(
@@ -1530,7 +1540,125 @@ test("core: ticketLint passes the fixture and a key that keeps to the ticket, an
 	const bulleted = parsePlan(
 		"### Wave 1 — B\n\n- [ ] 1. t\n  Acceptance: none\n  - QA: see $TORUS_STATE_DIR\n",
 	);
-	assert.match(ticketLint(bulleted)[0]?.message ?? "", /^QA names the state directory/);
+	assert.match(ticketLint(bulleted)[0]?.message ?? "", /^QA carries the state directory/);
+});
+
+test("core: privatePathNames names the authoring home's layout, the tilde state spell, and the state dir, and passes container paths", () => {
+	const home = "/home/alice";
+	assert.deepEqual(privatePathNames("reads /home/alice/secret/work", home), {
+		names: "a path under the authoring home (`/home/alice`)",
+		match: "/home/alice",
+	});
+	// A bare home, a trailing slash, and the home as a sibling's prefix: the
+	// first two leak, the third does not (the boundary stops at the digit).
+	assert.deepEqual(privatePathNames("lives at /home/alice", home), {
+		names: "a path under the authoring home (`/home/alice`)",
+		match: "/home/alice",
+	});
+	assert.deepEqual(privatePathNames("checkout /home/alice/torus", home), {
+		names: "a path under the authoring home (`/home/alice`)",
+		match: "/home/alice",
+	});
+	assert.equal(privatePathNames("sibling /home/alice2/x", home), undefined);
+	// Standard container paths are not machine detail.
+	assert.equal(
+		privatePathNames("patches /etc/passwd, /tmp/torus-home, /usr/local/bin", home),
+		undefined,
+	);
+	assert.deepEqual(privatePathNames("reads ~/.torus/work/x.ledger.jsonl", home), {
+		names: "a state directory under the home (`~/.torus`)",
+		match: "~/.torus",
+	});
+	assert.deepEqual(privatePathNames("evidence in $TORUS_STATE_DIR/work/x", home), {
+		names: "the state directory (`$TORUS_STATE_DIR`)",
+		match: "$TORUS_STATE_DIR",
+	});
+	// The empty home disables the home-prefix leg only; the spelling legs hold.
+	assert.equal(privatePathNames("reads /home/alice/secret", ""), undefined);
+	assert.deepEqual(privatePathNames("reads ~/.pi/state", ""), {
+		names: "a state directory under the home (`~/.pi`)",
+		match: "~/.pi",
+	});
+	// Several leaks report the first in the text.
+	assert.deepEqual(privatePathNames("/home/alice then ~/.torus", home), {
+		names: "a path under the authoring home (`/home/alice`)",
+		match: "/home/alice",
+	});
+});
+
+test("core: ticketLint refuses a private filesystem path in a key or the Delivers title; the empty home disables only the home-prefix leg", () => {
+	const home = "/home/alice";
+	const one = (change) =>
+		ticketLint(
+			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${change}\n  Acceptance: none\n`),
+			home,
+		);
+	assert.deepEqual(one("the gate runs at /home/alice/gates/plan.gate.md"), [
+		{
+			line: 3,
+			message:
+				"Change carries a path under the authoring home (`/home/alice`); the tracker is public, so write the reference repository-relative",
+		},
+	]);
+	assert.deepEqual(one("evidence in $TORUS_STATE_DIR/work/x.ledger.jsonl"), [
+		{
+			line: 3,
+			message:
+				"Change carries the state directory (`$TORUS_STATE_DIR`); the tracker is public, so write the reference repository-relative",
+		},
+	]);
+	// A title leak reports at Delivers.
+	const titled = parsePlan(
+		`### Wave 1 — B\n\n- [ ] 1. Fix /home/alice/tools/hook\n  Change: the hook fires\n  Acceptance: none\n`,
+	);
+	assert.deepEqual(ticketLint(titled, home), [
+		{
+			line: 3,
+			message:
+				"Delivers carries a path under the authoring home (`/home/alice`); the tracker is public, so write the reference repository-relative",
+		},
+	]);
+	// Without a home, a foreign home path is not machine detail; the tilde spell still is.
+	assert.deepEqual(
+		ticketLint(
+			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: /home/alice/x\n  Acceptance: none\n`),
+		),
+		[],
+	);
+	assert.match(
+		ticketLint(
+			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ~/.torus/x\n  Acceptance: none\n`),
+		)[0]?.message ?? "",
+		/^Change carries a state directory under the home/,
+	);
+});
+
+test("core: specLint refuses a private filesystem path in a published spec section, at the plan line the leak sits on", () => {
+	const home = "/home/alice";
+	const source = [
+		"# Plan — Leak",
+		"",
+		"## Destination",
+		"",
+		"The gate passes.",
+		"",
+		"## Constraints",
+		"",
+		"- The gate report lives at /home/alice/state/gates/plan.gate.md.",
+		"- Standard paths (/etc/passwd) publish.",
+		"",
+	].join("\n");
+	const plan = parsePlan(source);
+	assert.deepEqual(specLint(plan, source, home), [
+		{
+			line: 9,
+			message:
+				"Constraints carries a path under the authoring home (`/home/alice`); the tracker is public, so write the reference repository-relative",
+		},
+	]);
+	// A section the spec body does not publish is never read.
+	const filesOnly = "# Plan — L\n\n## Files\n\n/home/alice/x\n\n## Stopping condition\n\nclean\n";
+	assert.deepEqual(specLint(parsePlan(filesOnly), filesOnly, home), []);
 });
 
 test("core: gapReason reads the plain blocked by key, then the bullet key, else says no reason was recorded", () => {

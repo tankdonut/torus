@@ -59,6 +59,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { hasCode, hasSymlinkInPath } from "../fsutil.ts";
@@ -81,6 +82,7 @@ import {
 	gapReason,
 	redactPathLines,
 	specBody,
+	specLint,
 	ticketBody,
 	ticketLint,
 } from "./core.ts";
@@ -1388,7 +1390,12 @@ function readInvokedFile(what: "plan" | "roadmap", file: string, io: CliIo): str
 function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedPlan | null {
 	const source = readInvokedFile("plan", inv.planFile, io);
 	const plan = parsePlan(source);
-	const violations = [...lintPlan(source), ...ticketLint(plan)].sort((a, b) => a.line - b.line);
+	const home = homedir();
+	const violations = [
+		...lintPlan(source),
+		...ticketLint(plan, home),
+		...specLint(plan, source, home),
+	].sort((a, b) => a.line - b.line);
 	for (const violation of violations) {
 		io.stderr(`${inv.planFile}:${violation.line}: ${violation.message}\n`);
 	}

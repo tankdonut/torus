@@ -86,7 +86,7 @@ Use it when implementing a task test-first, when a dispatch carries a `Seams:` l
 
 Stage: publish.
 
-Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. With no plan named, the plan-taking commands use the plan bound to the session. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
+Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. With no plan named, the plan-taking commands use the plan bound to the session. No published text carries a path from the authoring machine: the publish gate refuses it, and the fix is a repository-relative reference. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
 
 ## torus-triage
 

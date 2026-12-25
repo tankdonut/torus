@@ -380,11 +380,84 @@ const PLAN_POINTERS: Array<[RegExp, string]> = [
  * plan grammar: a plan may carry the pointers while it is worked, and the
  * tracker refuses to publish it.
  */
-export function ticketLint(plan: ParsedPlan): PlanLintViolation[] {
+/** The tilde state spellings a published text may not carry: the authoring machine's state lives under these. */
+const TILDE_STATE = /~\/\.(?:torus|pi|config|agents)\b/;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * What published text may not name: a path on the authoring machine. The
+ * tracker is public, so a spec section, a published key, or a title that
+ * carries the authoring home's directory layout publishes private system
+ * detail. Standard container paths (`/etc/passwd`, `/tmp/torus-home`,
+ * `/usr/local/bin`) are not machine detail and publish. The check names the
+ * leak for the message and returns the matched text, so a section violation
+ * maps back to its plan line; a text carrying several leaks reports the
+ * first, as the pointer rule does.
+ */
+export function privatePathNames(
+	text: string,
+	home: string,
+): { names: string; match: string } | undefined {
+	const found: Array<{ names: string; match: string; index: number }> = [];
+	if (home !== "") {
+		const homePrefix = new RegExp(`(^|[^\\w.])${escapeRegExp(home)}(?:/|\\b)`);
+		const match = homePrefix.exec(text);
+		if (match !== null) {
+			const leaked = match[0].slice((match[1] ?? "").length).replace(/\/$/, "");
+			found.push({
+				names: `a path under the authoring home (\`${leaked}\`)`,
+				match: leaked,
+				index: match.index,
+			});
+		}
+	}
+	const tilde = TILDE_STATE.exec(text);
+	if (tilde !== null) {
+		found.push({
+			names: `a state directory under the home (\`${tilde[0]}\`)`,
+			match: tilde[0],
+			index: tilde.index,
+		});
+	}
+	const state = /\$TORUS_STATE_DIR/.exec(text);
+	if (state !== null) {
+		found.push({
+			names: "the state directory (`$TORUS_STATE_DIR`)",
+			match: state[0],
+			index: state.index,
+		});
+	}
+	if (found.length === 0) return undefined;
+	const first = found.reduce((best, entry) => (entry.index < best.index ? entry : best));
+	return { names: first.names, match: first.match };
+}
+
+/** The message a privacy leak carries, wherever in the published text it sits. */
+const PRIVATE_REFUSAL = "; the tracker is public, so write the reference repository-relative";
+
+export function ticketLint(plan: ParsedPlan, home = ""): PlanLintViolation[] {
 	const violations: PlanLintViolation[] = [];
 	for (const task of plan.waves.flatMap((wave) => wave.tasks)) {
 		if (isFTask(task)) continue;
+		const title = privatePathNames(task.title, home);
+		if (title !== undefined) {
+			violations.push({
+				line: task.line,
+				message: `Delivers carries ${title.names}${PRIVATE_REFUSAL}`,
+			});
+		}
 		for (const [key, value] of publishedDetails(task)) {
+			const leak = privatePathNames(value, home);
+			if (leak !== undefined) {
+				violations.push({
+					line: task.line,
+					message: `${key} carries ${leak.names}${PRIVATE_REFUSAL}`,
+				});
+				continue;
+			}
 			let first: { index: number; names: string } | undefined;
 			for (const [pattern, names] of PLAN_POINTERS) {
 				const match = pattern.exec(value);
@@ -398,6 +471,31 @@ export function ticketLint(plan: ParsedPlan): PlanLintViolation[] {
 				message: `${key} names ${first.names}; the tracker publishes no plan file, so carry the text in the key or move the pointer to References`,
 			});
 		}
+	}
+	return violations;
+}
+
+/**
+ * The spec-body half of the publish gate: each section the spec body
+ * carries verbatim is scanned for a private filesystem path
+ * (`privatePathNames`), reported at the plan line the leak sits on (the
+ * section text is verbatim, so the matched text locates it in the source;
+ * a match the source cannot locate reports at the top and names itself in
+ * the message). The published keys and titles are `ticketLint`'s half.
+ */
+export function specLint(plan: ParsedPlan, source: string, home = ""): PlanLintViolation[] {
+	const violations: PlanLintViolation[] = [];
+	for (const heading of SPEC_SECTIONS) {
+		const section = plan.sections.get(heading);
+		if (section === undefined) continue;
+		const leak = privatePathNames(section, home);
+		if (leak === undefined) continue;
+		const at = source.indexOf(leak.match);
+		const line = at < 0 ? 1 : source.slice(0, at).split("\n").length;
+		violations.push({
+			line,
+			message: `${heading} carries ${leak.names}${PRIVATE_REFUSAL}`,
+		});
 	}
 	return violations;
 }

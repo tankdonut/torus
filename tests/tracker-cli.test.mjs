@@ -13,7 +13,7 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -1420,6 +1420,46 @@ test("failure: a published key that points into the plan fails publish-spec and 
 		);
 		assert.ok(!existsSync(path.join(fresh, ".torus")), `${command} writes nothing`);
 	}
+});
+
+test("failure: a private filesystem path in a published key fails both publish commands with exit 2, before any write", () => {
+	const fresh = gitRepo();
+	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), "tracker-plan.md");
+	const tilde = readFileSync(FIXTURE, "utf8").replace(
+		"  Change: Add the plan every tracker test reads, shaped by the parser at extensions/plangrammar.ts:103-149.",
+		"  Change: Read the fixture; the report lands at ~/.torus/work/tracker-plan.ledger.jsonl.",
+	);
+	writeFileSync(plan, tilde);
+	for (const command of ["publish-spec", "publish-tickets"]) {
+		const out = run([command, "--plan", plan], { cwd: fresh });
+		assert.equal(out.status, 2, command);
+		assert.equal(out.stdout, "", command);
+		assert.equal(
+			out.stderr,
+			`${plan}:${lineOf("- [ ] 1. Write the shared fixture", tilde)}: Change carries a state directory under the home (\`~/.torus\`); the tracker is public, so write the reference repository-relative\n`,
+			command,
+		);
+		assert.ok(!existsSync(path.join(fresh, ".torus")), `${command} writes nothing`);
+	}
+});
+
+test("failure: a private filesystem path in a spec section fails publish-spec at the section's plan line, before any write", () => {
+	const fresh = gitRepo();
+	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), "tracker-plan.md");
+	const home = homedir();
+	const leaking = readFileSync(FIXTURE, "utf8").replace(
+		"- Plain markdown outside the ideal-state table: no code fences, no links.",
+		`- Plain markdown outside the ideal-state table: no code fences, no links. The fixture lives at ${home}/tracker-fixture.`,
+	);
+	writeFileSync(plan, leaking);
+	const out = run(["publish-spec", "--plan", plan], { cwd: fresh });
+	assert.equal(out.status, 2);
+	assert.equal(out.stdout, "");
+	assert.equal(
+		out.stderr,
+		`${plan}:${lineOf("- Plain markdown outside the ideal-state table", leaking)}: Constraints carries a path under the authoring home (\`${home}\`); the tracker is public, so write the reference repository-relative\n`,
+	);
+	assert.ok(!existsSync(path.join(fresh, ".torus")), "nothing is written");
 });
 
 test("failure: a plan with a repeated task id is refused before any write", () => {
