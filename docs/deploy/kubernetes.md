@@ -145,7 +145,7 @@ The dialog bridge has two limitations:
 
 Env vars on the kagent Harness are literals (`name` and `value`). kagent rejects the names it injects itself, and the chart refuses them up front. The sandbox allows 32 env vars in total, kagent's own included, so the chart caps `kagent.harness.env` at 16.
 
-The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. The chart delivers the token through kagent's egress gateway: set `github.token.secretName` to a Secret whose `tokenKey` (default `token`) holds a fine-grained personal access token, and the gateway replaces the `Authorization` header `gh` and `git` already send, so no token value enters the chart or the sandbox. GitHub access from a sandbox follows the egress and credential rules below. Commit identity is not a secret: set `gitIdentity.name` and `gitIdentity.email`, which render the four `GIT_AUTHOR_*` and `GIT_COMMITTER_*` entries on both the Harness and the serve Deployment; `kagent.harness.env` stays available for any other literal env entry.
+The harness image carries `gh` and the git credential helper, so `gh` and `git` need one secret: `GH_TOKEN`. Keep it out of `kagent.harness.env`, because every entry is a literal stored in the kagent Harness object. The chart delivers the token through kagent's egress gateway: set `github.token.secretName` to a Secret whose `tokenKey` (default `token`) holds a fine-grained personal access token, and the gateway replaces the `Authorization` header `gh` and `git` already send, so no token value enters the chart or the sandbox. GitHub access from a sandbox follows the egress and credential rules under [Develop a repository in the sandbox](#develop-a-repository-in-the-sandbox). Commit identity is not a secret: set `gitIdentity.name` and `gitIdentity.email`, which render the four `GIT_AUTHOR_*` and `GIT_COMMITTER_*` entries on both the Harness and the serve Deployment; `kagent.harness.env` stays available for any other literal env entry.
 
 ### Worker pool placement
 
@@ -157,9 +157,16 @@ A sandbox starts with no outbound access. kagent infers the origins of the Agent
 
 A Harness outside the kagent namespace needs one more grant: extend the Substrate release's `credentialProvider.namespacePolicies` with an entry whose `atespace` and `allowedNamespaces` both name your namespace. Without it no Secret-backed credential resolves there.
 
-### A development walkthrough
+### Develop a repository in the sandbox
 
-One values file wires the sandbox for development work: it clones its workspace from GitHub, installs from the npm registry, and reaches the Go and toolchain downloads, all through the egress gateway with the token routed by Secret reference:
+One values file wires the sandbox for development work: it clones its workspace from GitHub, installs from the npm registry, and reaches the Go and toolchain downloads, all through the egress gateway with the token routed by Secret reference. The presets name these origins:
+
+| Preset | Origins |
+| --- | --- |
+| `github` | `https://github.com`, `https://api.github.com` |
+| `npm` | `https://registry.npmjs.org` |
+| `golang` | `https://dl.google.com`, `https://proxy.golang.org`, `https://sum.golang.org` |
+| `toolchains` | `https://nodejs.org`, `https://objects.githubusercontent.com`, `https://get.helm.sh` |
 
 ```yaml
 kagent:
