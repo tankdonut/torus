@@ -38,8 +38,8 @@ The `torus-triage` skill decides what enters the tracker's triage flow. It holds
 - Refer to an issue by its title, so the reader learns what you mean without opening the tracker.
 - Open every AI comment with the disclaimer below. `brief` adds it for you.
 - Keep file paths and code snippets out of text bound for a ticket, because they go stale, and point at nothing that lives only in a plan file: a ticket is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.
-- Work enters the tracker through one of two lanes: the raw-issue lane (triage applies a state and posts a brief), or the published-plan lane (torus-plan writes the plan, publish projects it). A third lane does not exist: an issue shaped like a ticket but carrying no `Plan:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.
-- A kind label, the one publish applies per spec and per ticket, is publish output: never hand-apply one. Route the work into a lane instead: plan it as a one-task mini-plan and publish it, or keep it a raw issue and brief it.
+- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-plan route (torus-plan writes the plan, publish projects it). A third route does not exist: an issue shaped like a ticket but carrying no `Plan:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.
+- A kind label, the one publish applies per spec and per ticket, is publish output: never hand-apply one. Take a route instead: plan the work as a one-task mini-plan and publish it, or keep it a raw issue and brief it.
 
 The disclaimer:
 
