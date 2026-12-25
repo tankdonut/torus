@@ -42,7 +42,7 @@ Use it when discussing codebase terminology, writing or editing `GLOSSARY.md`, o
 
 Stage: execute.
 
-Use it when the session names a plan file or says "execute the plan", or, with no plan file, takes work from the tracker. It's working if the plan file's checkboxes move and the work ledger at `$TORUS_STATE_DIR/work/<plan stem>.ledger.jsonl` carries a `verified` row behind every done claim, with a `wave-gate` row for each gate command and a final verification wave at the end.
+Use it when the session names a plan file or says "execute the plan", or, with no plan file, takes work from the tracker. With no plan named, it resumes the plan bound to the session before it falls back to the tracker. It's working if the plan file's checkboxes move and the work ledger at `$TORUS_STATE_DIR/work/<plan stem>.ledger.jsonl` carries a `verified` row behind every done claim, with a `wave-gate` row for each gate command and a final verification wave at the end.
 
 ## torus-lsp-setup
 
@@ -52,11 +52,11 @@ Use it when an `lsp_` tool errors, returns nothing for a known language, or you 
 
 Stage: plan.
 
-Use it when the session asks for a plan, says "plan before implementing", or before a change that spans many files. It's working if a decision-complete plan sits at `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-<slug>.md` with IS/GAP rows, wave structure, per-task acceptance and QA, and a final verification wave, all before implementation starts.
+Use it when the session asks for a plan, says "plan before implementing", or before a change that spans many files. With no explicit request, it derives the destination from the session's own findings. It's working if a decision-complete plan sits at `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-<slug>.md` with IS/GAP rows, wave structure, per-task acceptance and QA, and a final verification wave, all before implementation starts.
 
 ## torus-plan-review
 
-Use it when a plan needs a gate, when the session says gate or review the plan, or before executing a high-stakes plan. It's working if the sibling gate report sits at `$TORUS_STATE_DIR/plans/gates/<plan stem>.gate.md`, its rounds re-run until the lenses converge, and the plan's author session amends what they rejected.
+Use it when a plan needs a gate, when the session says gate or review the plan, or before executing a high-stakes plan. With no plan named, it gates the plan the session most recently saved. It's working if the sibling gate report sits at `$TORUS_STATE_DIR/plans/gates/<plan stem>.gate.md`, its rounds re-run until the lenses converge, and the plan's author session amends what they rejected.
 
 ## torus-prototype
 
@@ -70,13 +70,13 @@ Use it when the session explicitly asks for research, deep investigation, or a l
 
 Stage: retro.
 
-Use it when the session says "retro", "retrospective", "what did this plan teach", or "what should change after this plan". It's working if every proposed check, standard, or steering edit cites the ledger row or gate-report line behind it, and the proposals wait for the user to pick: a retro proposes, it lands nothing.
+Use it when the session says "retro", "retrospective", "what did this plan teach", or "what should change after this plan". With no plan named, it targets the session's own work: the bound plan's ledger, or the session content when no ledger exists. It's working if every proposed check, standard, or steering edit cites the ledger row, gate-report line, or session event behind it, and the proposals wait for the user to pick: a retro proposes, it lands nothing.
 
 ## torus-initiative
 
 Stage: initiative.
 
-Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-plan. It's working if `docs/initiatives/<slug>.md` in the host repository holds plan-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision tickets project onto the tracker.
+Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-plan. With no file named, it resolves the initiative from the active plan's stamp, then the sole file in the Location directory. It's working if `docs/initiatives/<slug>.md` in the host repository holds plan-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision tickets project onto the tracker.
 
 ## torus-tdd
 
@@ -86,7 +86,7 @@ Use it when implementing a task test-first, when a dispatch carries a `Seams:` l
 
 Stage: publish.
 
-Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
+Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. With no plan named, the plan-taking commands use the plan bound to the session. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
 
 ## torus-triage
 

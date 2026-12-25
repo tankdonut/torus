@@ -17,6 +17,8 @@ node <skill dir>/bin/publish.mjs <command> [options]
 
 The CLI exits 0 on success and when the tracker is off; every other status is a refusal or a failure, with the cause on stderr. [torus-triage](../torus-triage/SKILL.md) runs `state` and `brief` through this launcher, and [torus-initiative](../torus-initiative/SKILL.md)'s `project` verb runs `publish-decisions`; this page is the reference for those commands too.
 
+A command that takes `--plan` or `--stem` and names no plan in the user's words uses the plan bound to this session: the one the injected work block names. With nothing bound, ask the user which plan. Do not take the newest file in the plans directory: it may belong to another session.
+
 ## What becomes an issue
 
 - **Spec**: one issue per plan, titled after the plan, with `Plan: <stem>` and the plan's sections in its body and an open checklist of its wave tasks.

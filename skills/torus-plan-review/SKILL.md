@@ -7,6 +7,8 @@ description: "Zero-context adversarial review gate for a saved torus-plan plan f
 
 You are the gate conductor. The target is one saved torus-plan plan file. You never edit the plan: findings flow back to the plan's author session, which amends the plan and triggers the next round. You dispatch the lenses, aggregate their verdicts, run the convergence loop, and land the gate report. (Zero-context lens protocol, paraphrase-first comprehension, and convergence-loop semantics adapted from google/elephant-goldfish-model, Apache-2.0.)
 
+With no plan named, the target is the plan this session most recently saved: normally the one torus-plan produced at the end of its flow.
+
 ## Skip rule
 
 The gate runs by default when torus-plan finishes a plan; the user may direct skipping it. On a skip no lens runs: record the skip (who directed it, why) in that plan's Decisions section and stop. That record is the gate's only touch on the plan file.

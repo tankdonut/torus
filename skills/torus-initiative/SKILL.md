@@ -13,6 +13,8 @@ You own long-horizon initiative state. One initiative outlives many torus-plan a
 
 The `<slug>` is the file's basename without `.md`, so the slug IS the stem: one file per initiative, named for the initiative and stable for its life; the plans you feed carry its repo-relative path back as their stamp.
 
+With no initiative file named, resolve it from the session first: the active plan's `Initiative:` stamp when a plan is bound, then the sole `<slug>.md` in the Location directory when exactly one exists. With several, ask the user which one.
+
 ## Format
 
 One file per initiative, machine-checked. `assets/INITIATIVE.example.md` in this skill is the canonical illustration; the grammar:

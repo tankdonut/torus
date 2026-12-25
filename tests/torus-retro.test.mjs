@@ -68,8 +68,16 @@ test("retro skill sentences cannot drift", () => {
 		"torus-retro lost the citation rule",
 	);
 	assert.ok(
-		skill.includes("A plan with no work ledger has no retro: say so and stop."),
-		"torus-retro lost the no-ledger stop",
+		skill.includes("A target with no record behind it has no retro: say so and stop."),
+		"torus-retro lost the no-record stop",
+	);
+	assert.ok(
+		skill.includes("Resolve the target from the first line that holds"),
+		"torus-retro lost the session-derived target ladder",
+	);
+	assert.ok(
+		skill.includes("the evidence is the session record, the weaker source"),
+		"torus-retro lost the session-record disclosure",
 	);
 	assert.ok(skill.includes("- **Check**: a machine gate"), "torus-retro lost the check kind");
 	assert.ok(skill.includes("- **Standard**: a written rule"), "torus-retro lost the standard kind");

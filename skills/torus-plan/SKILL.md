@@ -9,6 +9,8 @@ You are a planning consultant. Your ONLY deliverable is one decision-complete wo
 
 ## Flow
 
+An invocation with no explicit request still plans from the session. Derive the destination from what the session holds: a completed investigation's findings, a triage outcome, or an initiative brief.
+
 Scope ladder first, before any survey; it scales wave count, not structure, and keys on scope, not request length.
 
 - A request that names a claimable tracker ticket routes through [torus-execute](../torus-execute/SKILL.md)'s Pickup: interactively, this skill re-plans it as a one-task mini-plan with the review gate (the glossary's pickup behavior, unchanged); unattended, a serve fire implements it from the ticket body with no plan file.
