@@ -84,7 +84,7 @@
 		"@earendil-works/pi-tui": "1.10.0",
 		"@types/node": "^26.0.0",
 		"husky": "^9.1.7",
-		"markdownlint-cli2": "^0.24.0",
+		"markdownlint-cli2": "^0.25.0",
 		"typebox": "1.4.10",
 		"typescript": "~7.1.0",
 		"yaml": "2.9.1"
