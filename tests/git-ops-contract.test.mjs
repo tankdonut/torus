@@ -19,12 +19,24 @@ test("pull request body shape sentences cannot drift", () => {
 	);
 	assert.ok(skill.includes("show a before and an after"), "git-ops lost the evidence rule");
 	assert.ok(
-		skill.includes("Door: <one-way or two-way>"),
+		skill.includes("Door: <one-way or two-way; destructive or hard to reverse is one-way>"),
 		"git-ops lost the door line of the template",
 	);
 	assert.ok(
-		skill.includes("a one-way door cannot be walked back; a two-way door can."),
+		skill.includes("A one-way door cannot be walked back; a two-way door can."),
 		"git-ops lost the door definitions",
+	);
+	assert.ok(
+		skill.includes("a claim that the tests pass is not one"),
+		"git-ops lost the evidence-tier rule",
+	);
+	assert.ok(
+		skill.includes("be most suspicious when it says two-way"),
+		"git-ops lost the door-call skepticism rule",
+	);
+	assert.ok(
+		skill.includes("start the body at this heading, with no preamble"),
+		"git-ops lost the no-preamble rule",
 	);
 	assert.ok(
 		skill.includes("opens, edits, or merges nothing unless the user asked for that operation"),

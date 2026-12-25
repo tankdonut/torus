@@ -57,13 +57,13 @@ Write or check the body of a pull request the user asked for. This mode opens, e
 
 ## Merge danger
 
-- Door: <one-way or two-way>
+- Door: <one-way or two-way; destructive or hard to reverse is one-way>
 - Blast radius: <one phrase: what else this change can affect>
 ```
 
-1. **Summary**: choose the smallest view that shows the change. A tree or a sketch beats a paragraph, and two sentences beat both when they carry the point.
-2. **Evidence**: show a before and an after. Use a screenshot for a visual change, a command's output for a behavior change, a failing run beside a passing one for a fix. Copy what the repository's checks print; do not paraphrase it. A change that can shift delegation overhead carries the before/after comparison `AGENTS.md` names.
-3. **Merge danger**: a one-way door cannot be walked back; a two-way door can. Name the door in one word, then the blast radius in one phrase.
+1. **Summary**: start the body at this heading, with no preamble. Choose the smallest view that shows the change: pseudocode for logic, a call tree for control flow, a component tree for UI structure, a file tree for layout, a Mermaid diagram for interaction or data flow (it renders on GitHub, not in a terminal), a diff for what changes. Use one, sometimes several, rarely all, and keep only the calls, files, and boundaries the reviewer needs; the diff is open beside the body. A tree or a sketch beats a paragraph, and two sentences beat both when they carry the point.
+2. **Evidence**: show a before and an after; a claim that the tests pass is not one. Use a screenshot for a visual change, a command's output for a behavior change, a failing run beside a passing one for a fix. Copy what the repository's checks print; do not paraphrase it. A change that can shift delegation overhead carries the before/after comparison `AGENTS.md` names.
+3. **Merge danger**: state the door so a reviewer can disagree with it. A one-way door cannot be walked back; a two-way door can. Destructive actions, outward-facing changes, and hard-to-reverse decisions are one-way, and the agent that wrote the change is also the one grading it, so be most suspicious when it says two-way with a small blast radius. Name the door in one word, then the blast radius in one phrase: layout shift, consumers of an API, a config that ships outward.
 4. A pull request the `torus auto` driver opens carries the stage report as its body ([docs/guides/auto.md](../../docs/guides/auto.md#pull-request-stage)); when the user asks, edit the body into the three sections above.
 5. Screenshots and terminal captures follow the hosting rule above.
 
@@ -133,4 +133,4 @@ Before finishing:
 
 ## Credit
 
-The pull request body shape (the smallest view, before and after evidence, the door and the blast radius) is adapted from the `pr` skill of [mattpocock/skills](https://github.com/mattpocock/skills), used under its MIT license.
+The pull request body shape (the smallest view and its menu of visuals, before and after evidence, the door and the blast radius) is adapted from the `pr` skill of [mattpocock/skills](https://github.com/mattpocock/skills), which adapts the menu from Dex Horthy's `show-me`, used under their MIT licenses.

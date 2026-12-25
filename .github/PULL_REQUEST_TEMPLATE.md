@@ -1,6 +1,6 @@
 ## Summary
 
-<the smallest view that makes the change clear>
+<the smallest view that makes the change clear: a call tree, a file tree, a diff sketch, or two sentences>
 
 ## Evidence
 
@@ -9,5 +9,5 @@
 
 ## Merge danger
 
-- Door: <one-way or two-way>
+- Door: <one-way or two-way; destructive or hard to reverse is one-way>
 - Blast radius: <one phrase: what else this change can affect>
