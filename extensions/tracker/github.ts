@@ -2,7 +2,8 @@
  * torus tracker — the GitHub backend, every operation one `gh` command.
  *
  * The argv of each operation is built here and run through an injected
- * runner (`runGh`, by default `spawnSync("gh", args)`), so nothing in this
+ * runner (`runGh`, by default the detached-child `defaultRunGh`), so nothing
+ * in this
  * module reaches the network on its own and a test records commands without a
  * real `gh`. The hierarchy and the edges are GitHub's own features, read and
  * written through the native `gh` flags (verified on gh 2.104.0):
@@ -45,11 +46,11 @@
  * check (`gh --version` at or above GH_FLOOR, then `gh auth status`).
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { runChild } from "../child-run.ts";
 import { hasCode } from "../fsutil.ts";
 import type { ParsedPlan, PlanWave } from "../plangrammar.ts";
 import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
@@ -68,10 +69,7 @@ export interface RunGhResult {
 	error?: Error;
 }
 
-export type RunGh = (args: string[]) => RunGhResult;
-
-/** The same result shape spawned asynchronously, for surfaces that must not block the engine event loop. */
-export type AsyncRunGh = (args: string[]) => Promise<RunGhResult>;
+export type RunGh = (args: string[]) => RunGhResult | Promise<RunGhResult>;
 
 export interface GithubBackendInput {
 	/** `owner/repo`; every argv carries it as `--repo`. */
@@ -79,7 +77,7 @@ export interface GithubBackendInput {
 	labels: ResolvedLabels;
 	/** The plan being published, when the run publishes one: enables the publish limits and sets the default spacing. */
 	plan?: ParsedPlan;
-	/** Injected runner; defaults to `spawnSync("gh", args, { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES })`. */
+	/** Injected runner, sync or async; defaults to `defaultRunGh`, the detached-child spawn under the cap. */
 	runGh?: RunGh;
 	/** Wait between two writes; defaults to spacingFor(wave task count) with a plan, else 1000. */
 	spacingMs?: number;
@@ -171,15 +169,28 @@ export function assertDecisionLimits(items: readonly RoadmapItem[]): void {
 	}
 }
 
-const defaultRunGh: RunGh = (args) => {
-	const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES });
+/**
+ * The default runner: a detached child resolved on close, so a slow gh never
+ * blocks the engine event loop. `killOnCap` reproduces spawnSync's cap kill:
+ * a stream that reaches the cap is SIGTERMed, and the result resolves with a
+ * null status and the partial buffers, a failure run() reports.
+ */
+export const defaultRunGh: RunGh = async (args) => {
+	const run = await runChild("gh", args, { maxBuffer: MAX_OUTPUT_BYTES, killOnCap: true });
 	return {
-		status: result.status,
-		stdout: result.stdout,
-		stderr: result.stderr,
-		error: result.error,
+		status: run.status,
+		stdout: run.stdout,
+		stderr: run.stderr,
+		error: run.error === undefined ? undefined : spawnErrorOf(run.error),
 	};
 };
+
+/** runChild reports the spawn failure as its message; `spawnFailure` reads the `code` off an Error. */
+function spawnErrorOf(message: string): Error & { code?: string } {
+	const error: Error & { code?: string } = new Error(message);
+	if (message.endsWith("ENOENT")) error.code = "ENOENT";
+	return error;
+}
 
 /** What `probeGh` found when it asked gh about itself: `ok`, or the first thing wrong, with the results of the commands run so far. */
 export interface GhProbe {
@@ -211,20 +222,10 @@ function versionFault(versionResult: RunGhResult): "missing" | "old" | null {
  * running it: `gh --version` (no exit status is `missing`), its version
  * against GH_FLOOR (`old`), then `gh auth status` (a non-zero status is
  * `unauthenticated`). It stops at the first fault, so the results after it
- * stay null.
+ * stay null. The runner resolves sync or async, so an injected recorder and
+ * the detached-child default both answer the same probe.
  */
-export function probeGh(run: RunGh = defaultRunGh): GhProbe {
-	const versionResult = run(["--version"]);
-	const version = versionOf(versionResult.stdout);
-	const fault = versionFault(versionResult);
-	if (fault !== null) return { state: fault, version, versionResult, authResult: null };
-	const authResult = run(["auth", "status"]);
-	const state = authResult.status === 0 ? "ok" : "unauthenticated";
-	return { state, version, versionResult, authResult };
-}
-
-/** The same probe through an async runner: resolves on close, so the caller's event loop never waits on gh. */
-export async function probeGhAsync(run: AsyncRunGh): Promise<GhProbe> {
+export async function probeGh(run: RunGh = defaultRunGh): Promise<GhProbe> {
 	const versionResult = await run(["--version"]);
 	const version = versionOf(versionResult.stdout);
 	const fault = versionFault(versionResult);
@@ -263,9 +264,9 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 	let bodies = 0;
 
 	/** The once-per-run check before the first command: gh is installed, old enough, and authenticated. */
-	function check(): void {
+	async function check(): Promise<void> {
 		if (ready) return;
-		const probe = probeGh(runGh);
+		const probe = await probeGh(runGh);
 		const version = probeResult(probe.versionResult);
 		if (probe.state === "missing") throw spawnFailure(version, ["--version"]);
 		if (probe.state === "old") {
@@ -280,9 +281,9 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 	}
 
 	/** Run one command after the once-per-run check; its stdout and stderr come back, and a non-zero status throws instead. */
-	function run(args: string[]): RunGhResult {
-		check();
-		const result = runGh(args);
+	async function run(args: string[]): Promise<RunGhResult> {
+		await check();
+		const result = await runGh(args);
 		if (result.status === 0) return result;
 		if (RATE_LIMIT_RE.test(result.stderr)) {
 			throw new TrackerError(RATE_LIMITED_MESSAGE, 1, args, result.stderr);
@@ -310,7 +311,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		async ensureLabels(requested) {
 			const list = ["label", "list", "--repo", repo, "--json", "name", "--limit", "200"];
 			const existing = new Set<string>();
-			for (const entry of readLabelList(run(list), list)) {
+			for (const entry of readLabelList(await run(list), list)) {
 				if (isRecord(entry) && typeof entry["name"] === "string") existing.add(entry["name"]);
 			}
 			for (const name of new Set(requested)) {
@@ -354,7 +355,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				"--json",
 				"number,title,body,labels",
 			];
-			const found = specIssue(run(list), list, spec.plan);
+			const found = specIssue(await run(list), list, spec.plan);
 			if (found !== null) {
 				// A spec found by a label of its own must be this initiative's: a
 				// second alike-named initiative's projection would otherwise reuse the
@@ -483,7 +484,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			const category =
 				change.category === undefined ? null : triageName(labels, "category", change.category);
 			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "labels"];
-			const current = new Set(labelNames(run(view), view));
+			const current = new Set(labelNames(await run(view), view));
 			if (onConflict === "refuse") {
 				for (const name of current) {
 					if (superseded(labels, name, state, category)) {
@@ -515,7 +516,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		 */
 		async updateBody(ref, body) {
 			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "body"];
-			const current = readObject(run(view), view)["body"];
+			const current = readObject(await run(view), view)["body"];
 			if (typeof current === "string" && normalizeNewlines(current) === normalizeNewlines(body)) {
 				return false;
 			}
@@ -544,7 +545,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 					"--json",
 					"number,title,state,body,assignees,labels,parent,blockedBy",
 				];
-				for (const issue of readArray(run(list), list)) {
+				for (const issue of readArray(await run(list), list)) {
 					if (!isRecord(issue) || typeof issue["number"] !== "number") continue;
 					if (seen.has(issue["number"])) continue;
 					const ticket = ticketOf(issue, labels.execution.gap);
@@ -575,7 +576,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				"--json",
 				"number,title,labels,createdAt",
 			];
-			for (const entry of readArray(run(issueList), issueList)) {
+			for (const entry of readArray(await run(issueList), issueList)) {
 				const item = attentionItem(entry, labels, false);
 				if (item !== null) items.push(item);
 			}
@@ -591,7 +592,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				"--json",
 				"number,title,labels,createdAt,authorAssociation",
 			];
-			for (const entry of readArray(run(prList), prList)) {
+			for (const entry of readArray(await run(prList), prList)) {
 				const item = attentionItem(entry, labels, true);
 				if (item !== null) items.push(item);
 			}
@@ -855,17 +856,20 @@ function attentionItem(
  * never applied: without the instant there is nothing to compare against,
  * so the item stays out.
  */
-function reporterSpoke(
+async function reporterSpoke(
 	repo: string,
 	labels: ResolvedLabels,
-	run: (args: string[]) => RunGhResult,
+	run: (args: string[]) => Promise<RunGhResult>,
 	ref: Ref,
-): boolean {
+): Promise<boolean> {
 	const eventsArgs = ["api", `repos/${repo}/issues/${ref}/events`];
-	const applied = lastLabeledAt(readArray(run(eventsArgs), eventsArgs), labels.state["needs-info"]);
+	const applied = lastLabeledAt(
+		readArray(await run(eventsArgs), eventsArgs),
+		labels.state["needs-info"],
+	);
 	if (applied === null) return false;
 	const viewArgs = ["issue", "view", String(ref), "--repo", repo, "--json", "author,comments"];
-	const view = run(viewArgs);
+	const view = await run(viewArgs);
 	const reporter = issueReporter(view, viewArgs);
 	if (reporter === null) return false;
 	return commentTimes(view, viewArgs).some(

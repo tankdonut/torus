@@ -29,7 +29,6 @@ const {
 	assertPublishLimits,
 	createGithubBackend,
 	probeGh,
-	probeGhAsync,
 	spacingFor,
 } = await import("../extensions/tracker/github.ts");
 
@@ -263,8 +262,8 @@ function isTrackerError(error, exitCode) {
 
 // ---- once per run ----
 
-test("probeGhAsync answers the same probe as probeGh, and stops at the version fault", async () => {
-	const runner = (version, auth) => (args) =>
+test("probeGh answers the same probe from an async and a sync runner, and stops at the version fault", async () => {
+	const asyncRunner = (version, auth) => (args) =>
 		Promise.resolve(
 			args[0] === "--version"
 				? {
@@ -274,35 +273,34 @@ test("probeGhAsync answers the same probe as probeGh, and stops at the version f
 					}
 				: { status: auth, stdout: "", stderr: "" },
 		);
+	const syncRunner = (version, auth) => (args) =>
+		args[0] === "--version"
+			? {
+					status: version === null ? null : 0,
+					stdout: version === null ? "" : `gh version ${version} (stub)`,
+					stderr: "",
+				}
+			: { status: auth, stdout: "", stderr: "" };
 	const cases = [
 		{ version: GH_FLOOR, auth: 0, state: "ok" },
 		{ version: "2.103.0", auth: 0, state: "old" },
 		{ version: null, auth: 0, state: "missing" },
 		{ version: GH_FLOOR, auth: 1, state: "unauthenticated" },
 	];
-	for (const { version, auth, state } of cases) {
-		const probed = await probeGhAsync(runner(version, auth));
-		assert.equal(probed.state, state, `${version}/${auth}`);
-		assert.equal(probed.version, version, `${version}/${auth}`);
-		assert.equal(
-			probed.authResult !== null,
-			state === "ok" || state === "unauthenticated",
-			`auth runs only past the version fault: ${version}/${auth}`,
-		);
-	}
-	// The sync probe answers the same states from a sync runner of the same shape.
-	for (const { version, auth, state } of cases) {
-		const probed = probeGh((args) => {
-			if (args[0] === "--version") {
-				return {
-					status: version === null ? null : 0,
-					stdout: version === null ? "" : `gh version ${version} (stub)`,
-					stderr: "",
-				};
-			}
-			return { status: auth, stdout: "", stderr: "" };
-		});
-		assert.equal(probed.state, state, `${version}/${auth}`);
+	for (const [name, runner] of [
+		["async", asyncRunner],
+		["sync", syncRunner],
+	]) {
+		for (const { version, auth, state } of cases) {
+			const probed = await probeGh(runner(version, auth));
+			assert.equal(probed.state, state, `${name}: ${version}/${auth}`);
+			assert.equal(probed.version, version, `${name}: ${version}/${auth}`);
+			assert.equal(
+				probed.authResult !== null,
+				state === "ok" || state === "unauthenticated",
+				`auth runs only past the version fault: ${name}: ${version}/${auth}`,
+			);
+		}
 	}
 });
 

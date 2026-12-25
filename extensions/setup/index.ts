@@ -171,8 +171,8 @@ async function resolveSetupFacts(root: string): Promise<SetupFacts> {
 
 /** The gh probe resolved on close: the engine event loop — the TUI, the streaming — never waits on gh. */
 async function ghProbe(): Promise<GhProbe> {
-	const { probeGhAsync } = await import("../tracker/github.ts");
-	return probeGhAsync(runGhAsync);
+	const { probeGh } = await import("../tracker/github.ts");
+	return probeGh(runGhAsync);
 }
 
 /** The setup path's gh runner: the same result shape as the tracker's sync default, spawned through runChild. */
@@ -242,7 +242,7 @@ async function trackerCheck(root: string): Promise<{
 	const warnings: string[] = [];
 	let config: TrackerConfig;
 	try {
-		config = resolveTrackerConfig({ cwd: root, stderr: (line) => warnings.push(line) });
+		config = await resolveTrackerConfig({ cwd: root, stderr: (line) => warnings.push(line) });
 	} catch (error) {
 		return { check: await trackerFailure(error), config: null, locationsAtDefaults: false };
 	}

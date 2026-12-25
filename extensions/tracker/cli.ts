@@ -86,7 +86,12 @@ import {
 } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
-import { assertDecisionLimits, assertPublishLimits, createGithubBackend } from "./github.ts";
+import {
+	assertDecisionLimits,
+	assertPublishLimits,
+	createGithubBackend,
+	defaultRunGh,
+} from "./github.ts";
 import type { ResolvedLabels } from "./labels.ts";
 import { LABEL_VOCABULARY } from "./labels.ts";
 import { createLocalBackend, validateStem } from "./local.ts";
@@ -219,13 +224,6 @@ function resumeHint(command: "publish-tickets" | "publish-decisions"): string {
 	return `rerun ${command} to resume: tickets the tracker already holds are reused, and one missing its parent or blockers has them restated`;
 }
 
-/**
- * Most stdout one `gh` command may produce, the same cap as the backend's
- * default runner: the 1 MiB default of `spawnSync` cut `issue list` short
- * at a few hundred tickets carrying their bodies.
- */
-const GH_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
-
 /** Variables a git hook or a worktree session leaves behind that would redirect a git lookup to another repository. */
 const GIT_REDIRECTS = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"] as const;
 
@@ -270,7 +268,7 @@ async function run(
 ): Promise<number> {
 	const invocation = parseInvocation(args, io);
 	if (invocation === undefined) return 2;
-	const config = resolveTrackerConfig({ cwd: invocation.repo, stderr: io.stderr });
+	const config = await resolveTrackerConfig({ cwd: invocation.repo, stderr: io.stderr });
 	if (config.kind === "off") {
 		io.stdout("tracker: off\n");
 		return 0;
@@ -588,21 +586,14 @@ function buildTracker(
 }
 
 /**
- * The GitHub backend's default runner (`spawnSync("gh", args)`), wrapped to
- * count `issue create` calls. The backend takes an injected runner but does
- * not export its default, so the CLI supplies the same spawn (cap included)
- * to observe it.
+ * The backend's default runner, wrapped to count `issue create` calls: the
+ * backend takes an injected runner and the CLI observes its writes through
+ * the same detached-child spawn, cap included.
  */
 function countingGh(created: { issues: number }): RunGh {
-	return (args) => {
+	return async (args) => {
 		if (args[0] === "issue" && args[1] === "create") created.issues += 1;
-		const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_OUTPUT_BYTES });
-		return {
-			status: result.status,
-			stdout: result.stdout,
-			stderr: result.stderr,
-			error: result.error,
-		};
+		return defaultRunGh(args);
 	};
 }
 

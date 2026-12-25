@@ -9,8 +9,8 @@
  * diagnostics through the injected stderr sink.
  */
 
-import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { runChild } from "../child-run.ts";
 import { knobString } from "../config/knobs.ts";
 import { loadConfigFile, loadProjectConfig } from "../config/loader.ts";
 import { TrackerError } from "./errors.ts";
@@ -115,18 +115,17 @@ function gitEnv(): NodeJS.ProcessEnv {
 }
 
 /** The `origin` URL in `cwd`, or null when git cannot answer: no repo, no origin, no git binary, or no such directory. */
-function originUrl(cwd: string): string | null {
-	const result = spawnSync("git", ["remote", "get-url", "origin"], {
-		cwd,
-		env: gitEnv(),
-		encoding: "utf8",
-	});
-	if (result.error !== undefined || result.status !== 0) return null;
-	return result.stdout.trim();
+async function originUrl(cwd: string): Promise<string | null> {
+	const run = await runChild("git", ["remote", "get-url", "origin"], { cwd, env: gitEnv() });
+	if (run.error !== undefined || run.status !== 0) return null;
+	return run.stdout.trim();
 }
 
 /** The kind and repo behind a `tracker.kind` value: empty detects from the `origin` remote. */
-function resolveKind(raw: string, cwd: string): Pick<TrackerConfig, "kind" | "repo"> {
+async function resolveKind(
+	raw: string,
+	cwd: string,
+): Promise<Pick<TrackerConfig, "kind" | "repo">> {
 	if (raw === "local" || raw === "off") return { kind: raw, repo: null };
 	if (raw !== "" && raw !== "github") {
 		throw new TrackerError(
@@ -134,7 +133,7 @@ function resolveKind(raw: string, cwd: string): Pick<TrackerConfig, "kind" | "re
 			2,
 		);
 	}
-	const origin = originUrl(cwd);
+	const origin = await originUrl(cwd);
 	const repo = origin === null ? null : githubRepo(origin);
 	if (repo !== null) return { kind: "github", repo };
 	if (raw === "github") {
@@ -151,14 +150,16 @@ function resolveKind(raw: string, cwd: string): Pick<TrackerConfig, "kind" | "re
  * once and feed both the kind knob and the label resolution, so their
  * warnings reach `stderr` before any refusal throws.
  */
-export function resolveTrackerConfig(input: ResolveTrackerConfigInput): TrackerConfig {
+export async function resolveTrackerConfig(
+	input: ResolveTrackerConfigInput,
+): Promise<TrackerConfig> {
 	const user = loadConfigFile();
 	const project = loadProjectConfig(input.cwd);
 	for (const warning of [user.warning, project.warning]) {
 		if (warning !== undefined) input.stderr(warning);
 	}
 	const raw = knobString("TORUS_TRACKER", "tracker", "kind", "", user.config, project.config);
-	const { kind, repo } = resolveKind(raw, input.cwd);
+	const { kind, repo } = await resolveKind(raw, input.cwd);
 	// Both location knobs are config-only: an empty env name reads no
 	// environment variable, so the resolution is user config over project
 	// config over the default.
