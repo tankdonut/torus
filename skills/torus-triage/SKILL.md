@@ -128,7 +128,7 @@ The needs-info bucket compares the reporter's latest comment with the moment the
 
    - `needs-triage`: apply the state, with the category if you have one. Comment only when you made partial progress worth recording.
    - `needs-info`: apply the state, then post triage notes from the template below.
-   - `ready-for-agent`: apply the state, then write a brief in the shape of [AGENT-BRIEF.md](AGENT-BRIEF.md), minus the template scaffolding, and post it with `brief`.
+   - `ready-for-agent`: apply the state, then write a brief in the shape of [AGENT-BRIEF.md](AGENT-BRIEF.md), minus the template scaffolding, and post it with `brief`. The brief is the raw issue's whole contract. Never reshape its body after the published-ticket template (`Delivers:` and the `## <Key>` sections) and never hand-apply a kind label; both are publish output. A raw issue wearing a kind label sits in no triage bucket and stays invisible to pickup.
    - `ready-for-human`: apply the state, then post a brief of the same shape that says why the work cannot be delegated (judgment calls, external access, design decisions, manual testing).
    - `wontfix`: apply the state, comment, then close. The comment depends on why:
 

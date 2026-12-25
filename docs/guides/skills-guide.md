@@ -92,4 +92,4 @@ Use it when the session says "publish the plan", "sync the tracker", "what is on
 
 Stage: issue triage.
 
-Use it when the session says "triage", "what needs my attention", "let's look at #42", or "move #42 to ready-for-agent". It's working if each triaged issue or PR carries a recommended state label applied through the tracker CLI, and the agent brief lands as a comment that opens with the disclaimer line.
+Use it when the session says "triage", "what needs my attention", "let's look at #42", or "move #42 to ready-for-agent". A raw issue keeps its brief as its whole contract: it never wears a hand-applied kind label or the published-ticket body shape. It's working if each triaged issue or PR carries a recommended state label applied through the tracker CLI, and the agent brief lands as a comment that opens with the disclaimer line.
