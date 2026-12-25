@@ -56,6 +56,8 @@
 
 ## Conventions
 
+- Go test fixtures that fake a binary must put the fixture directory on the parent process's PATH before spawning: `os/exec` resolves `argv[0]` from the parent's PATH, not the child's `cmd.Env`.
+
 - Quality gates: Biome lint/format (`biome.json`) + strict `tsc --noEmit` + `node:test`, enforced by husky pre-commit (typecheck + lint + test); CI (`.github/workflows/ci.yml`) runs lint + typecheck + smoke + the Helm chart gate.
 - Bracket member access (`process.env["X"]`) is the repo convention (`useLiteralKeys` is off in `biome.json`); regexes matching ANSI/OSC control sequences are intentional (`noControlCharactersInRegex` off).
 - TypeScript is type-stripped at runtime (`--experimental-strip-types`), never compiled; `tsconfig.json` is `noEmit`; keep imports runtime-resolvable ESM; relative imports name the `.ts` file directly (`tests/import-specifiers.test.mjs` enforces this).

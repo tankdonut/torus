@@ -70,4 +70,5 @@ Scope ladder first, before any survey; it scales wave count, not structure, and 
 - Never invent a verification command: read package.json/Makefile for the repo's real checks.
 - Every task closes a GAP row and every IS row has a proving QA scenario: fill both or the plan is incomplete.
 - Plans are append-only once reviewed: corrections append a "Revision" section; never silently rewrite a reviewed plan.
+- A re-plan verifies each ticket's external factual claims (release URLs, datasource names, version numbers) against their primary sources before carrying them, and records corrections in its Decisions.
 - Plan coordinates never leak into durable artifacts: commits, comments, and branch names describe the change itself; if an acceptance check would require a plan marker in history or source, rewrite the check.
