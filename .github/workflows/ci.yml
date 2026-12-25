@@ -204,14 +204,16 @@ jobs:
         run: |
           docker run --rm \
             --entrypoint bash \
-            --user "$(id -u):$(id -g)" \
+            --user 0 \
+            -e CI_UID="$(id -u)" \
+            -e CI_GID="$(id -g)" \
             -e HOME=/tmp/torus-home \
             -e CI=1 \
             -e HUSKY=0 \
             -v "$GITHUB_WORKSPACE":/workspace \
             -w /workspace \
             torus:ci \
-            -lc './make.sh dev-gate'
+            -lc 'echo "ci:x:${CI_UID}:${CI_GID}::/tmp/torus-home:/bin/bash" >> /etc/passwd && exec setpriv --reuid "$CI_UID" --regid "$CI_GID" --clear-groups bash -lc "./make.sh dev-gate"'
 
   # The kagent harness adapter: Go vet + tests, then a compile of the
   # builder stage only. The runtime stage's FROM has no default (the
@@ -302,14 +304,16 @@ jobs:
         run: |
           docker run --rm \
             --entrypoint bash \
-            --user "$(id -u):$(id -g)" \
+            --user 0 \
+            -e CI_UID="$(id -u)" \
+            -e CI_GID="$(id -g)" \
             -e HOME=/tmp/torus-home \
             -e CI=1 \
             -e HUSKY=0 \
             -v "$GITHUB_WORKSPACE":/workspace \
             -w /workspace \
             torus:ci \
-            -lc './make.sh dev-gate'
+            -lc 'echo "ci:x:${CI_UID}:${CI_GID}::/tmp/torus-home:/bin/bash" >> /etc/passwd && exec setpriv --reuid "$CI_UID" --regid "$CI_GID" --clear-groups bash -lc "./make.sh dev-gate"'
 
   # Native arm64 runner (free for public repos) — no QEMU emulation tax. Runs
   # parallel with the amd64 job; its digest is only ever tagged by
