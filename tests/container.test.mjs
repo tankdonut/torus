@@ -613,13 +613,17 @@ test("container: both amd64 jobs run the dev gate inside the image", () => {
 		for (const fragment of [
 			"./make.sh dev-gate",
 			"--entrypoint bash",
-			'--user "$(id -u):$(id -g)"',
+			"--user 0",
+			'-e CI_UID="$(id -u)"',
+			'-e CI_GID="$(id -g)"',
 			"-e HOME=/tmp/torus-home",
 			"-e CI=1",
 			"-e HUSKY=0",
 			'-v "$GITHUB_WORKSPACE":/workspace',
 			"-w /workspace",
-			"-lc './make.sh dev-gate'",
+			'echo "ci:x:${CI_UID}:${CI_GID}::/tmp/torus-home:/bin/bash" >> /etc/passwd',
+			"exec setpriv --reuid",
+			'-lc "./make.sh dev-gate"',
 		]) {
 			assert.ok(job.includes(fragment), `${name}'s dev gate step must carry ${fragment}`);
 		}
