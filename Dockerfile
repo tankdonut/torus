@@ -32,7 +32,7 @@ ARG ASDF_VERSION=0.20.2
 ARG ASDF_SHA256_X86_64=6d45e6fab12f50a259b5643adf06a2e77af30a87300b4402440eda09af467a6d
 ARG ASDF_SHA256_AARCH64=356e135a608bdfba34038c1f18c4b82434d7b6d546e30dbf372c61baaa2f442c
 
-FROM mirror.gcr.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
+FROM mirror.gcr.io/library/node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 
 # global ARGs only apply to FROM; re-declare to use inside the stage
 ARG BUN_VERSION
@@ -70,7 +70,7 @@ RUN set -eux; \
     npm ci --no-fund --no-audit --omit=dev --legacy-peer-deps; \
     node_modules/.bin/pi --version
 
-FROM mirror.gcr.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM mirror.gcr.io/library/node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 # tmux bubblewrap socat git ripgrep libnotify-bin ca-certificates: agent
 # runtime deps. openssh-client procps jq: SSH remotes, process inspection,
