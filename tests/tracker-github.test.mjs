@@ -18,8 +18,8 @@ process.env.TORUS_HOME = HOME;
 
 const { TrackerError } = await import("../extensions/tracker/errors.ts");
 const { LABEL_VOCABULARY } = await import("../extensions/tracker/labels.ts");
-const { parsePlan } = await import("../extensions/plangrammar.ts");
-const { decisionSpecBody, decisionTicketBody, specBody, ticketBody } = await import(
+const { parseSpec } = await import("../extensions/specgrammar.ts");
+const { decisionSpecBody, decisionTicketBody, specBody, taskIssueBody } = await import(
 	"../extensions/tracker/core.ts"
 );
 const { parseRoadmap } = await import("../extensions/tracker/roadmap.ts");
@@ -36,7 +36,7 @@ const REPO = "acme/widgets";
 const STEM = "tracker-plan";
 /** The names every group resolves to under the defaults, what `resolveLabels` returns with no override. */
 const DEFAULT_LABELS = {
-	kind: { spec: "torus:spec", ticket: "torus:ticket" },
+	kind: { spec: "torus:spec", task: "torus:task" },
 	execution: { gap: "torus:gap" },
 	state: {
 		"needs-triage": "needs-triage",
@@ -54,7 +54,7 @@ const DEFAULT_LABELS = {
 		task: "torus:decision/task",
 	},
 };
-const PARSED = parsePlan(
+const PARSED = parseSpec(
 	readFileSync(new URL("fixtures/tracker-plan.md", import.meta.url), "utf8"),
 );
 const TASK_2 = PARSED.waves[0].tasks[1];
@@ -92,9 +92,11 @@ const ticketList = (label) => [
 	"--json",
 	"number,title,state,body,assignees,labels,parent,blockedBy",
 ];
-const TICKET_LIST = ticketList("torus:ticket");
-/** `listTickets` lists once per label that marks a ticket: the kind's, then the decision label an initiative projection's tickets wear. */
-const TICKET_LISTS = [TICKET_LIST, ticketList("torus:decision")];
+const TICKET_LIST = ticketList("torus:task");
+/** The retired kind label repositories published under; `listTickets` reads it as well. */
+const LEGACY_LIST = ticketList("torus:ticket");
+/** `listTickets` lists once per label that marks a task issue: the kind's, its legacy default, then the decision label an initiative projection's task issues wear. */
+const TICKET_LISTS = [TICKET_LIST, LEGACY_LIST, ticketList("torus:decision")];
 /** The `issue list` that looks for an initiative's spec by the decision label. */
 const DECISION_SPEC_LIST = SPEC_LIST.map((arg, index, argv) =>
 	argv[index - 1] === "--label" ? "torus:decision" : arg,
@@ -232,7 +234,7 @@ const ticketInput = (task = TASK_2, stem = STEM) => ({
 	task: task.id,
 	wave: task.wave,
 	title: task.title,
-	body: ticketBody(task, stem),
+	body: taskIssueBody(task, stem),
 });
 
 /** A wave of `count` bare tasks: only the count and the id matter to the limits. */
@@ -359,7 +361,7 @@ test("github: a failed check runs again on the next operation instead of passing
 
 test("github: ensureLabels lists the labels, then creates each missing one with its vocabulary color and description", async () => {
 	const { tracker, rec } = backend();
-	await tracker.ensureLabels(["torus:spec", "torus:ticket", "torus:gap"]);
+	await tracker.ensureLabels(["torus:spec", "torus:task", "torus:gap"]);
 	assert.deepEqual(shapes(rec), [
 		["--version"],
 		["auth", "status"],
@@ -373,18 +375,18 @@ test("github: ensureLabels lists the labels, then creates each missing one with 
 			"--color",
 			"5319E7",
 			"--description",
-			"A torus plan published as the parent issue",
+			"A torus spec published as the parent issue",
 		],
 		[
 			"label",
 			"create",
-			"torus:ticket",
+			"torus:task",
 			"--repo",
 			REPO,
 			"--color",
 			"0075CA",
 			"--description",
-			"One wave task of a published plan",
+			"One wave task of a published spec",
 		],
 		[
 			"label",
@@ -401,8 +403,8 @@ test("github: ensureLabels lists the labels, then creates each missing one with 
 });
 
 test("github: ensureLabels creates nothing for a label the repository already has, and each requested name once", async () => {
-	const { tracker, rec } = backend({ labelList: [{ name: "bug" }, { name: "torus:ticket" }] });
-	await tracker.ensureLabels(["torus:spec", "torus:ticket", "torus:gap", "torus:spec"]);
+	const { tracker, rec } = backend({ labelList: [{ name: "bug" }, { name: "torus:task" }] });
+	await tracker.ensureLabels(["torus:spec", "torus:task", "torus:gap", "torus:spec"]);
 	assert.deepEqual(
 		shapes(rec)
 			.filter((args) => args[0] === "label" && args[1] === "create")
@@ -414,7 +416,7 @@ test("github: ensureLabels creates nothing for a label the repository already ha
 test("github: ensureLabels colors a renamed role from its vocabulary entry and any other label generically", async () => {
 	const labels = {
 		...DEFAULT_LABELS,
-		kind: { spec: "plan", ticket: "task" },
+		kind: { spec: "plan", task: "task" },
 		execution: { gap: "gap-label" },
 	};
 	const { tracker, rec } = backend({}, { labels });
@@ -431,7 +433,7 @@ test("github: ensureLabels colors a renamed role from its vocabulary entry and a
 				"--color",
 				"5319E7",
 				"--description",
-				"A torus plan published as the parent issue",
+				"A torus spec published as the parent issue",
 			],
 			[
 				"label",
@@ -442,7 +444,7 @@ test("github: ensureLabels colors a renamed role from its vocabulary entry and a
 				"--color",
 				"0075CA",
 				"--description",
-				"One wave task of a published plan",
+				"One wave task of a published spec",
 			],
 			[
 				"label",
@@ -477,8 +479,8 @@ test("github: init's label list is the fifteen resolved names, each created with
 		names,
 	);
 	assert.deepEqual(creates, [
-		labelCreate("torus:spec", "5319E7", "A torus plan published as the parent issue"),
-		labelCreate("torus:ticket", "0075CA", "One wave task of a published plan"),
+		labelCreate("torus:spec", "5319E7", "A torus spec published as the parent issue"),
+		labelCreate("torus:task", "0075CA", "One wave task of a published spec"),
 		labelCreate(
 			"torus:gap",
 			"E99695",
@@ -491,7 +493,7 @@ test("github: init's label list is the fifteen resolved names, each created with
 		labelCreate("wontfix", "D876E3", "Will not be actioned"),
 		labelCreate("bug", "FBCA04", "Something is broken or behaves wrongly"),
 		labelCreate("enhancement", "FBCA04", "A new feature or an improvement"),
-		labelCreate("torus:decision", "5319E7", "A decision ticket projected from an initiative"),
+		labelCreate("torus:decision", "5319E7", "A decision task issue projected from an initiative"),
 		labelCreate("torus:decision/research", "CCCCCC", "Decision type: a research spike"),
 		labelCreate("torus:decision/prototype", "CCCCCC", "Decision type: a throwaway prototype"),
 		labelCreate(
@@ -612,7 +614,7 @@ test("github: an issue list that printed nothing still throws exit code 1 as unr
 		(error) =>
 			isTrackerError(error, 1) &&
 			error.message ===
-				"gh issue list --repo acme/widgets --label torus:ticket --state all --limit 500 --json number,title,state,body,assignees,labels,parent,blockedBy printed a JSON list this backend could not read: " &&
+				"gh issue list --repo acme/widgets --label torus:task --state all --limit 500 --json number,title,state,body,assignees,labels,parent,blockedBy printed a JSON list this backend could not read: " &&
 			error.argv?.join(" ") === TICKET_LIST.join(" "),
 	);
 	assert.deepEqual(shapes(tickets.rec), [["--version"], ["auth", "status"], TICKET_LIST]);
@@ -683,7 +685,7 @@ test("github: the backend spells no label in its source; every label in argv com
 	assert.equal(/torus:(spec|ticket|gap)/.test(source), false);
 	const labels = {
 		...DEFAULT_LABELS,
-		kind: { spec: "plan", ticket: "task" },
+		kind: { spec: "plan", task: "task" },
 		execution: { gap: "blocked" },
 	};
 	const { tracker, rec } = backend({}, { labels });
@@ -759,7 +761,7 @@ test("github: the backend spells no label in its source; every label in argv com
 
 test("github: publishSpec reads the spec issues by label, creates the spec when no Plan line matches, and parses the issue number from the URL", async () => {
 	const { tracker, rec } = backend({
-		issueList: [{ number: 3, body: "Plan: other-plan\n", labels: [{ name: "torus:spec" }] }],
+		issueList: [{ number: 3, body: "Spec: other-plan\n", labels: [{ name: "torus:spec" }] }],
 	});
 	assert.equal(await tracker.publishSpec(specInput()), 7);
 	assert.deepEqual(shapes(rec), [
@@ -780,7 +782,7 @@ test("github: publishSpec reads the spec issues by label, creates the spec when 
 		],
 	]);
 	const create = rec.calls[3];
-	assert.ok(create.body.includes("Plan: tracker-plan\n"), create.body);
+	assert.ok(create.body.includes("Spec: tracker-plan\n"), create.body);
 	assert.equal(create.body, specBody(PARSED, STEM));
 	assert.match(path.basename(path.dirname(create.args[9])), /^torus-tracker-/);
 });
@@ -790,10 +792,10 @@ test("github: a second publishSpec for the same stem reuses the issue whose body
 	const { tracker, rec } = backend(script);
 	assert.equal(await tracker.publishSpec(specInput()), 7);
 	script.issueList = [
-		{ number: 3, body: "Plan: other-plan\n", labels: [] },
+		{ number: 3, body: "Spec: other-plan\n", labels: [] },
 		{
 			number: 7,
-			body: `Plan: ${STEM}\r\n\r\n## Destination\r\n`,
+			body: `Spec: ${STEM}\r\n\r\n## Destination\r\n`,
 			labels: [{ name: "torus:spec" }],
 		},
 	];
@@ -802,9 +804,17 @@ test("github: a second publishSpec for the same stem reuses the issue whose body
 	assert.deepEqual(shapes(rec).slice(4), [SPEC_LIST]);
 });
 
+test("github: a spec issue whose body carries the retired `Plan:` prefix is still reused on a rerun", async () => {
+	const { tracker, rec } = backend({
+		issueList: [{ number: 9, body: `Plan: ${STEM}\n`, labels: [{ name: "torus:spec" }] }],
+	});
+	assert.equal(await tracker.publishSpec(specInput()), 9);
+	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], SPEC_LIST]);
+});
+
 test("github: a reused spec issue becomes the --parent of the tickets published after it, as a created one does", async () => {
 	const { tracker, rec } = backend({
-		issueList: [{ number: 42, body: `Plan: ${STEM}\n`, labels: [{ name: "torus:spec" }] }],
+		issueList: [{ number: 42, body: `Spec: ${STEM}\n`, labels: [{ name: "torus:spec" }] }],
 	});
 	assert.equal(await tracker.publishSpec(specInput()), 42);
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], SPEC_LIST]);
@@ -817,7 +827,7 @@ test("github: a reused spec issue becomes the --parent of the tickets published 
 		"--title",
 		"2. Parse the plan once",
 		"--label",
-		"torus:ticket",
+		"torus:task",
 		"--body-file",
 		"<body-file>",
 		"--parent",
@@ -827,7 +837,7 @@ test("github: a reused spec issue becomes the --parent of the tickets published 
 
 test("github: a Plan line is matched whole, so a stem that only prefixes another plan's stem is not reused", async () => {
 	const { tracker, rec } = backend({
-		issueList: [{ number: 3, body: `Plan: ${STEM}-2\n`, labels: [] }],
+		issueList: [{ number: 3, body: `Spec: ${STEM}-2\n`, labels: [] }],
 	});
 	assert.equal(await tracker.publishSpec(specInput()), 7);
 	assert.equal(rec.argv().filter((args) => args[1] === "create").length, 1);
@@ -846,7 +856,7 @@ test("github: publishTicket creates a sub-issue of the spec, blocked by the dedu
 		"--title",
 		"2. Parse the plan once",
 		"--label",
-		"torus:ticket",
+		"torus:task",
 		"--body-file",
 		"<body-file>",
 		"--parent",
@@ -854,10 +864,10 @@ test("github: publishTicket creates a sub-issue of the spec, blocked by the dedu
 		"--blocked-by",
 		"6,7",
 	]);
-	assert.ok(create.body.includes("Plan: tracker-plan\n"), create.body);
+	assert.ok(create.body.includes("Spec: tracker-plan\n"), create.body);
 	assert.ok(create.body.includes("Task: 2\n"), create.body);
 	assert.ok(create.body.includes("Wave: 1\n"), create.body);
-	assert.equal(create.body, ticketBody(TASK_2, STEM));
+	assert.equal(create.body, taskIssueBody(TASK_2, STEM));
 	assert.equal(await tracker.publishTicket(ticketInput(), []), 9);
 	assert.deepEqual(shape(rec.calls.at(-1).args).slice(-2), ["--parent", "7"]);
 	assert.equal(rec.calls.at(-1).args.includes("--blocked-by"), false);
@@ -876,7 +886,7 @@ test("github: a ticket with a state carries the resolved state name as one more 
 		"--title",
 		"2. Parse the plan once",
 		"--label",
-		"torus:ticket",
+		"torus:task",
 		"--label",
 		"ready-for-agent",
 		"--body-file",
@@ -884,7 +894,7 @@ test("github: a ticket with a state carries the resolved state name as one more 
 		"--parent",
 		"7",
 	]);
-	assert.equal(create.body, ticketBody(TASK_2, STEM));
+	assert.equal(create.body, taskIssueBody(TASK_2, STEM));
 
 	const labels = {
 		...DEFAULT_LABELS,
@@ -895,7 +905,7 @@ test("github: a ticket with a state carries the resolved state name as one more 
 	await renamed.tracker.publishTicket({ ...ticketInput(), state: "ready-for-agent" }, []);
 	assert.deepEqual(shape(renamed.rec.calls.at(-1).args).slice(6, 10), [
 		"--label",
-		"torus:ticket",
+		"torus:task",
 		"--label",
 		"grab-it",
 	]);
@@ -979,11 +989,11 @@ const roadmapTicket = (id, labels) => {
 test("github: a spec with a label of its own is listed by it, and an issue of the same stem that carries a Task line is a ticket, never the spec", async () => {
 	const { tracker, rec } = backend({
 		issueList: [
-			{ number: 3, body: `Plan: ${ROADMAP_STEM}\nTask: R1\n`, labels: [] },
+			{ number: 3, body: `Spec: ${ROADMAP_STEM}\nTask: R1\n`, labels: [] },
 			{
 				number: 4,
 				title: "Harbor release pipeline",
-				body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
+				body: `Spec: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 				labels: [],
 			},
 		],
@@ -1002,7 +1012,7 @@ test("github: a spec with a label of its own that is titled after another initia
 			{
 				number: 4,
 				title: "Harbor telemetry pipeline",
-				body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
+				body: `Spec: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 				labels: [],
 			},
 		],
@@ -1022,7 +1032,7 @@ test("github: a spec with a label of its own that is titled after another initia
 			{
 				number: 5,
 				title: "Harbor release pipeline",
-				body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
+				body: `Spec: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 				labels: [],
 			},
 		],
@@ -1031,7 +1041,7 @@ test("github: a spec with a label of its own that is titled after another initia
 
 	// A plan's spec carries no label of its own and is reused by its Plan line alone.
 	const { tracker: plan } = backend({
-		issueList: [{ number: 6, title: "Renamed by hand", body: `Plan: ${STEM}\n`, labels: [] }],
+		issueList: [{ number: 6, title: "Renamed by hand", body: `Spec: ${STEM}\n`, labels: [] }],
 	});
 	assert.equal(await plan.publishSpec(specInput()), 6);
 });
@@ -1057,7 +1067,7 @@ test("github: a spec with a label of its own is created wearing it, the resolved
 	assert.equal(create.body, decisionSpecBody(ROADMAP, ROADMAP_STEM));
 	assert.match(
 		create.body,
-		/^Plan: initiative-sample\nInitiative: initiative-sample\n\nDestination: /,
+		/^Spec: initiative-sample\nInitiative: initiative-sample\n\nDestination: /,
 	);
 	assert.match(
 		create.body,
@@ -1105,7 +1115,7 @@ test("github: a ticket with labels of its own carries one --label per name, in p
 	assert.equal(
 		typed.body,
 		[
-			"Plan: initiative-sample",
+			"Spec: initiative-sample",
 			"Task: R1",
 			"",
 			"Delivers: Pick the crash-report transport",
@@ -1138,17 +1148,17 @@ test("github: a ticket with labels of its own carries one --label per name, in p
 	assert.doesNotMatch(rec.calls.at(-1).body, /\nNote: /);
 	await tracker.publishSpec(specInput());
 	await tracker.publishTicket(ticketInput(), []);
-	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:ticket");
+	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:task");
 	await tracker.publishTicket({ ...ticketInput(), labels: [] }, []);
-	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:ticket");
+	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:task");
 });
 
-test("github: listTickets lists by the kind's ticket label and then by the decision label, one call each, and an issue in both lists is one ticket", async () => {
+test("github: listTickets lists by the kind task label, its legacy default, and then the decision label, one call each, and an issue in both lists is one ticket", async () => {
 	const ticket = (number, extra) => ({
 		number,
 		title: `${number}. Task`,
 		state: "OPEN",
-		body: `Plan: plan-${number}\nTask: ${number}\nWave: 1\nDelivers: Task ${number}\n`,
+		body: `Spec: plan-${number}\nTask: ${number}\nWave: 1\nDelivers: Task ${number}\n`,
 		assignees: [],
 		labels: [{ name: "torus:ticket" }],
 		parent: { number: 1 },
@@ -1159,13 +1169,13 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 	const decisionTickets = [
 		ticket(9, {
 			title: "R1. Pick the crash-report transport",
-			body: `Plan: ${ROADMAP_STEM}\nTask: R1\nDelivers: Pick the crash-report transport\n`,
+			body: `Spec: ${ROADMAP_STEM}\nTask: R1\nDelivers: Pick the crash-report transport\n`,
 			labels: [{ name: "torus:decision" }],
 		}),
 		// The initiative's spec wears the decision label too, and carries no Task line.
 		ticket(3, {
 			title: "Harbor release pipeline",
-			body: `Plan: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
+			body: `Spec: ${ROADMAP_STEM}\nInitiative: ${ROADMAP_STEM}\n`,
 			labels: [{ name: "torus:decision" }],
 			parent: null,
 		}),
@@ -1177,7 +1187,13 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 			args[1] === "list"
 				? {
 						status: 0,
-						stdout: JSON.stringify(args[5] === "torus:decision" ? decisionTickets : planTickets),
+						stdout: JSON.stringify(
+							args[5] === "torus:decision"
+								? decisionTickets
+								: args[5] === "torus:task"
+									? planTickets
+									: [],
+						),
 						stderr: "",
 					}
 				: undefined,
@@ -1192,6 +1208,38 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 	);
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
 
+	// A task issue wearing the legacy kind label is still found: the legacy
+	// default is one of the labels listTickets lists by.
+	const legacy = backend({
+		overrides: (args) =>
+			args[1] === "list"
+				? {
+						status: 0,
+						stdout: JSON.stringify(
+							args[5] === "torus:ticket"
+								? [
+										{
+											number: 12,
+											title: "12. Legacy",
+											state: "OPEN",
+											body: "Plan: tracker-plan\nTask: 12\nWave: 1\nDelivers: Legacy work\n",
+											assignees: [],
+											labels: [{ name: "torus:ticket" }],
+											parent: { number: 1 },
+											blockedBy: connection(),
+										},
+									]
+								: [],
+						),
+						stderr: "",
+					}
+				: undefined,
+	});
+	assert.deepEqual(
+		(await legacy.tracker.listTickets()).map((t) => [t.ref, t.plan, t.task]),
+		[[12, "tracker-plan", "12"]],
+	);
+
 	// The decision label is the resolved one: a renamed role lists by its new name.
 	const labels = { ...DEFAULT_LABELS, decision: { ...DEFAULT_LABELS.decision, decision: "call" } };
 	const renamed = backend({}, { labels });
@@ -1200,7 +1248,7 @@ test("github: listTickets lists by the kind's ticket label and then by the decis
 		shapes(renamed.rec)
 			.filter((args) => args[1] === "list")
 			.map((args) => args[5]),
-		["torus:ticket", "call"],
+		["torus:task", "torus:ticket", "call"],
 	);
 });
 
@@ -1236,7 +1284,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				number: 9,
 				title: "1. Write the shared fixture",
 				state: "OPEN",
-				body: "Plan: tracker-plan\nTask: 1\nWave: 1\nDelivers: Write the shared fixture\n",
+				body: "Spec: tracker-plan\nTask: 1\nWave: 1\nDelivers: Write the shared fixture\n",
 				assignees: [{ login: "ada" }, { login: "grace" }],
 				labels: [{ name: "torus:ticket" }],
 				parent: { number: 7 },
@@ -1246,7 +1294,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				number: 12,
 				title: "4. Sync checkbox state",
 				state: "CLOSED",
-				body: "Plan: tracker-plan\r\nTask: 4\r\nWave: 2\r\n",
+				body: "Spec: tracker-plan\r\nTask: 4\r\nWave: 2\r\n",
 				assignees: [],
 				labels: [{ name: "torus:ticket" }, { name: "torus:gap" }],
 				parent: null,
@@ -1256,7 +1304,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				number: 15,
 				title: "F1. Plan-compliance review",
 				state: "OPEN",
-				body: "Plan: other-plan\nTask: F1\nWave:\nDelivers: Plan-compliance review\n",
+				body: "Spec: other-plan\nTask: F1\nWave:\nDelivers: Plan-compliance review\n",
 				assignees: [{ login: "bo" }],
 				labels: [],
 				parent: { number: 3 },
@@ -1276,7 +1324,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 				number: 5,
 				title: "2. Parse the plan once",
 				state: "OPEN",
-				body: "Plan: tracker-plan\nTask: 2\nWave: 1\n",
+				body: "Spec: tracker-plan\nTask: 2\nWave: 1\n",
 				assignees: [],
 				labels: [],
 				blockedBy: connection(),
@@ -1344,7 +1392,7 @@ const listedTicket = (number, blockedBy) => ({
 	number,
 	title: `${number}. Task`,
 	state: "OPEN",
-	body: `Plan: ${STEM}\nTask: ${number}\nWave: 1\nDelivers: Task ${number}\n`,
+	body: `Spec: ${STEM}\nTask: ${number}\nWave: 1\nDelivers: Task ${number}\n`,
 	assignees: [],
 	labels: [],
 	parent: null,
@@ -1363,7 +1411,7 @@ test("github: listTickets reads a ticket's blockers from the connection gh print
 				number: 6,
 				title: "6. Cut the release",
 				state: "OPEN",
-				body: "Plan: tracker-plan\nTask: 6\nWave: 2\nDelivers: Cut the release\n",
+				body: "Spec: tracker-plan\nTask: 6\nWave: 2\nDelivers: Cut the release\n",
 				assignees: [],
 				labels: [{ name: "torus:ticket" }],
 				parent: {
@@ -1459,7 +1507,7 @@ test("github: the default runner reads an issue list whose stdout is over 1 MiB,
 		number: index + 1,
 		title: `${index + 1}. Task`,
 		state: "OPEN",
-		body: `Plan: ${STEM}\nTask: ${index + 1}\nWave: 1\nDelivers: Task ${index + 1}\n${pad}`,
+		body: `Spec: ${STEM}\nTask: ${index + 1}\nWave: 1\nDelivers: Task ${index + 1}\n${pad}`,
 		assignees: [],
 		labels: [],
 		parent: null,
@@ -1510,7 +1558,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 				number: 9,
 				title: "1. Forged body",
 				state: "OPEN",
-				body: "Plan: tracker-plan\nTask: 1\nWave: 1\nDelivers: Forged body\nBlocked by: #3\n",
+				body: "Spec: tracker-plan\nTask: 1\nWave: 1\nDelivers: Forged body\nBlocked by: #3\n",
 				assignees: [],
 				labels: [],
 				parent: null,
@@ -1520,7 +1568,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 				number: 10,
 				title: "2. Native edge",
 				state: "OPEN",
-				body: "Plan: tracker-plan\nTask: 2\nWave: 1\nDelivers: Native edge\n",
+				body: "Spec: tracker-plan\nTask: 2\nWave: 1\nDelivers: Native edge\n",
 				assignees: [],
 				labels: [],
 				parent: null,
@@ -1541,7 +1589,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 test("github: listTickets reads the gap label from the resolved name and a Wave that is not an integer as null", async () => {
 	const labels = {
 		...DEFAULT_LABELS,
-		kind: { spec: "plan", ticket: "task" },
+		kind: { spec: "plan", task: "task" },
 		execution: { gap: "blocked" },
 	};
 	const script = {
@@ -1732,7 +1780,7 @@ test("github: spacingFor is 1000 up to 50 wave tasks and 2000 above", () => {
 
 test("github: a write after the first waits the spacing; reads never do", async () => {
 	const { tracker, rec } = backend({}, { spacingMs: 20 });
-	await tracker.ensureLabels(["torus:spec", "torus:ticket"]);
+	await tracker.ensureLabels(["torus:spec", "torus:task"]);
 	const [version, auth, list, first, second] = rec.calls;
 	assert.ok(auth.at - version.at < 15, "the check does not wait");
 	assert.ok(list.at - auth.at < 15, "a read after a read does not wait");

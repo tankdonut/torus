@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintPlan } from "../extensions/plangrammar.ts";
+import { lintSpec } from "../extensions/specgrammar.ts";
 
-// Contract tests for skills/torus-plan/bin/plan-lint.mjs. The linter runs
+// Contract tests for skills/torus-spec/bin/spec-lint.mjs. The linter runs
 // as a child process against fixtures derived from one canonical plan:
 // each corrupt case mutates exactly one part of the grammar and asserts
 // the output names that rule. Violations cascade (removing a wave heading
@@ -17,7 +17,7 @@ import { lintPlan } from "../extensions/plangrammar.ts";
 // Approval lines stripped per artifact containment), so CI exercises the
 // real plan shape with no state-dir dependency.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const linter = path.join(root, "skills", "torus-plan", "bin", "plan-lint.mjs");
+const linter = path.join(root, "skills", "torus-spec", "bin", "spec-lint.mjs");
 const dir = mkdtempSync(path.join(tmpdir(), "plan-lint-"));
 
 after(() => {
@@ -40,14 +40,14 @@ The suite exits 0 on the real plans.
 ### Wave 1 — lint the plan grammar
 
 - [ ] 1. Add the lint core
-  Files: extensions/plangrammar.ts
+  Files: extensions/specgrammar.ts
   Acceptance: the suite exits 0
   Executor: builder
 
 ### Wave 2 — ship the CLI
 
 - [ ] 2. Add the CLI wrapper
-  Files: skills/torus-plan/bin/plan-lint.mjs
+  Files: skills/torus-spec/bin/spec-lint.mjs
   Acceptance: the CLI exits 0 on a clean plan
   Executor: builder
 
@@ -592,19 +592,19 @@ The suite exits 0 on the edge cases.
 const lineOf = (content, text) => content.split("\n").indexOf(text) + 1;
 
 test("Blocked by lines that all name earlier rows: the lint is silent", () => {
-	assert.deepEqual(lintPlan(EDGES), []);
+	assert.deepEqual(lintSpec(EDGES), []);
 });
 
 test("an empty Blocked by line is reported at its own row", () => {
 	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by:\n");
-	assert.deepEqual(lintPlan(md), [
+	assert.deepEqual(lintSpec(md), [
 		{ line: lineOf(md, "- [ ] 2. Two"), message: "Blocked by is empty" },
 	]);
 });
 
 test("a Blocked by id that no task row carries is reported at the naming row", () => {
 	const md = EDGES.replace("  Blocked by: 3\n", "  Blocked by: 9\n");
-	assert.deepEqual(lintPlan(md), [
+	assert.deepEqual(lintSpec(md), [
 		{
 			line: lineOf(md, "- [ ] F1. Plan-compliance review"),
 			message: "Blocked by names no task row: 9",
@@ -614,7 +614,7 @@ test("a Blocked by id that no task row carries is reported at the naming row", (
 
 test("a Blocked by id whose row sits after the naming row is reported at the naming row", () => {
 	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by: 3\n");
-	assert.deepEqual(lintPlan(md), [
+	assert.deepEqual(lintSpec(md), [
 		{
 			line: lineOf(md, "- [ ] 2. Two"),
 			message: "Blocked by names a task row at or after its own: 3",
@@ -624,7 +624,7 @@ test("a Blocked by id whose row sits after the naming row is reported at the nam
 
 test("a lowercase blocked by line on a row that is not closed with a gap is reported at that row; a gap row keeps it", () => {
 	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  blocked by: 1\n");
-	assert.deepEqual(lintPlan(md), [
+	assert.deepEqual(lintSpec(md), [
 		{
 			line: lineOf(md, "- [ ] 2. Two"),
 			message:
@@ -634,12 +634,12 @@ test("a lowercase blocked by line on a row that is not closed with a gap is repo
 
 	const gap =
 		"- [ ] 1. One\n  Acceptance: none\n- [~] 2. Two\n  blocked by: waiting on a person\n  Acceptance: none\n";
-	assert.ok(!lintPlan(gap).some((v) => v.message.startsWith("blocked by is")));
+	assert.ok(!lintSpec(gap).some((v) => v.message.startsWith("blocked by is")));
 });
 
 test("a Blocked by line naming its own row is reported at that row", () => {
 	const md = EDGES.replace("- [ ] 2. Two\n  Blocked by: 1\n", "- [ ] 2. Two\n  Blocked by: 2\n");
-	assert.deepEqual(lintPlan(md), [
+	assert.deepEqual(lintSpec(md), [
 		{
 			line: lineOf(md, "- [ ] 2. Two"),
 			message: "Blocked by names a task row at or after its own: 2",
@@ -649,13 +649,13 @@ test("a Blocked by line naming its own row is reported at that row", () => {
 
 test("two rows carrying one id report the repeated id at the second row; a row without an id is never a duplicate", () => {
 	const md = EDGES.replace("- [ ] 4. Four", "- [ ] 1. Four");
-	assert.deepEqual(lintPlan(md), [
+	assert.deepEqual(lintSpec(md), [
 		{ line: lineOf(md, "- [ ] 1. Four"), message: "task id appears more than once: 1" },
 	]);
 
 	const loose = "- [ ] loose one\n  Acceptance: none\n- [ ] loose two\n  Acceptance: none\n";
 	assert.ok(
-		lintPlan(loose).every((v) => v.line === 0),
+		lintSpec(loose).every((v) => v.line === 0),
 		"rows without an id are never duplicates",
 	);
 });

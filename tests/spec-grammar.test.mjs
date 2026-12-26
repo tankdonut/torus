@@ -14,8 +14,8 @@ delete process.env["TORUS_STATE_DIR"];
 delete process.env["TORUS_SCRATCH_DIR"];
 process.env["TORUS_HOME"] = HOME;
 
-const { parsePlan, lintPlan, taskBlockers } = await import("../extensions/plangrammar.ts");
-const { parsePlanTasks } = await import("../extensions/work-state.ts");
+const { parseSpec, lintSpec, taskBlockers } = await import("../extensions/specgrammar.ts");
+const { parseSpecTasks } = await import("../extensions/work-state.ts");
 
 after(() => rmSync(HOME, { recursive: true, force: true }));
 
@@ -45,7 +45,7 @@ const BULLETED_TASK_KEYS = [
 const PROSE = "Reads the fixture, never a live plan.";
 
 test("the fixture parses into its title, sections, two waves, a final wave, and per-task detail", () => {
-	const plan = parsePlan(FIXTURE);
+	const plan = parseSpec(FIXTURE);
 
 	assert.equal(plan.title, "Tracker fixture");
 	assert.deepEqual(
@@ -125,7 +125,7 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 	assert.equal(task1?.detail["Files"], "tests/fixtures/tracker-plan.md");
 	assert.equal(task1?.detail["Executor"], "builder");
 	assert.ok(
-		task1?.detail["Change"]?.endsWith("extensions/plangrammar.ts:103-149."),
+		task1?.detail["Change"]?.endsWith("extensions/specgrammar.ts:103-149."),
 		`task 1 Change: ${task1?.detail["Change"]}`,
 	);
 	assert.deepEqual(Object.keys(task2?.detail ?? {}), WAVE_TASK_KEYS);
@@ -153,12 +153,12 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 		`task 3 QA: ${task3?.detail["- QA"]}`,
 	);
 
-	assert.deepEqual(lintPlan(FIXTURE), []);
+	assert.deepEqual(lintSpec(FIXTURE), []);
 });
 
 test("a plan without a final verification wave parses with no final tasks and lints at line 0", () => {
 	const md = FIXTURE.replace("### Final verification wave", "### Wrap-up");
-	const plan = parsePlan(md);
+	const plan = parseSpec(md);
 
 	assert.equal(plan.finalWaveLine, null);
 	assert.deepEqual(plan.finalTasks, []);
@@ -173,11 +173,11 @@ test("a plan without a final verification wave parses with no final tasks and li
 	);
 	assert.ok(plan.tasks.slice(5).every((t) => t.wave === null));
 
-	assert.deepEqual(lintPlan(md), [{ line: 0, message: "no final verification wave section" }]);
+	assert.deepEqual(lintSpec(md), [{ line: 0, message: "no final verification wave section" }]);
 });
 
 test("CRLF, CR, and BOM twins of the fixture parse to the same line numbers as the LF original", () => {
-	const expected = parsePlan(FIXTURE);
+	const expected = parseSpec(FIXTURE);
 	const task4Line = lineOf("- [x] 4. Sync checkbox state");
 
 	for (const [name, md] of [
@@ -186,7 +186,7 @@ test("CRLF, CR, and BOM twins of the fixture parse to the same line numbers as t
 		["BOM", `\uFEFF${FIXTURE}`],
 		["BOM + CRLF", `\uFEFF${FIXTURE.replace(/\n/g, "\r\n")}`],
 	]) {
-		const plan = parsePlan(md);
+		const plan = parseSpec(md);
 		assert.deepEqual(plan, expected, `${name} twin parses differently`);
 		assert.equal(plan.tasks[3]?.line, task4Line, `${name} twin: task 4 line`);
 		assert.equal(
@@ -194,22 +194,22 @@ test("CRLF, CR, and BOM twins of the fixture parse to the same line numbers as t
 			lineOf("### Final verification wave"),
 			`${name} twin: final wave`,
 		);
-		assert.deepEqual(lintPlan(md), [], `${name} twin lints dirty`);
+		assert.deepEqual(lintSpec(md), [], `${name} twin lints dirty`);
 	}
 });
 
 test("an indented checkbox row is never a task and never throws", () => {
-	const plan = parsePlan("# plan\n\n  - [ ] 1. nested detail is not a task\n");
+	const plan = parseSpec("# plan\n\n  - [ ] 1. nested detail is not a task\n");
 	assert.deepEqual(plan.tasks, []);
 	assert.deepEqual(plan.waves, []);
 	assert.equal(plan.finalWaveLine, null);
 	assert.ok(
-		lintPlan("# plan\n\n  - [ ] 1. nested detail is not a task\n").some(
+		lintSpec("# plan\n\n  - [ ] 1. nested detail is not a task\n").some(
 			(v) => v.line === 0 && v.message === "no column-zero task row",
 		),
 	);
 
-	const between = parsePlan(
+	const between = parseSpec(
 		"# plan\n\n- [ ] 1. One\n  - [ ] nested detail is not a task\n- [ ] 2. Two\n",
 	);
 	assert.deepEqual(
@@ -223,7 +223,7 @@ test("an indented checkbox row is never a task and never throws", () => {
 });
 
 test("deeper-indented lines under a key continue its value with their list or fence shape, and prose at the key's indent ends the continuation", () => {
-	const plan = parsePlan(
+	const plan = parseSpec(
 		[
 			"### Wave 1 — w",
 			"",
@@ -256,7 +256,7 @@ test("deeper-indented lines under a key continue its value with their list or fe
 });
 
 test("rows outside every wave heading land only in the flat task list", () => {
-	const plan = parsePlan("- [ ] 1. loose\n\n### Wave 1 — w\n\n- [ ] 2. in wave\n");
+	const plan = parseSpec("- [ ] 1. loose\n\n### Wave 1 — w\n\n- [ ] 2. in wave\n");
 	assert.deepEqual(
 		plan.tasks.map((t) => [t.id, t.line, t.wave]),
 		[
@@ -273,11 +273,11 @@ test("rows outside every wave heading land only in the flat task list", () => {
 });
 
 test("a row without an id prefix keeps its whole text as the title", () => {
-	const plan = parsePlan("- [ ] Approval: fake\n");
+	const plan = parseSpec("- [ ] Approval: fake\n");
 	assert.deepEqual(plan.tasks, [
 		{ id: "", line: 1, wave: null, title: "Approval: fake", state: "open", detail: {} },
 	]);
-	assert.deepEqual(parsePlanTasks("- [ ] Approval: fake\n"), {
+	assert.deepEqual(parseSpecTasks("- [ ] Approval: fake\n"), {
 		tasks: [
 			{
 				line: 1,
@@ -293,8 +293,8 @@ test("a row without an id prefix keeps its whole text as the title", () => {
 	});
 });
 
-test("parsePlanTasks keeps its shape over the parser: titles as row text, done counts checked and blocked", () => {
-	const { tasks, done } = parsePlanTasks(FIXTURE);
+test("parseSpecTasks keeps its shape over the parser: titles as row text, done counts checked and blocked", () => {
+	const { tasks, done } = parseSpecTasks(FIXTURE);
 	assert.equal(tasks.length, 8);
 	assert.equal(done, 2);
 	assert.deepEqual(
@@ -329,25 +329,25 @@ test("lint line numbers are exact: a task without Acceptance at its row, a final
 	const noAcceptance = FIXTURE.replace("  Acceptance: npm run typecheck exits 0\n", "");
 	const rowLine = noAcceptance.split("\n").indexOf("- [ ] 2. Parse the plan once") + 1;
 	assert.equal(rowLine, 41);
-	assert.deepEqual(lintPlan(noAcceptance), [
+	assert.deepEqual(lintSpec(noAcceptance), [
 		{ line: rowLine, message: "task row has no Acceptance: detail line" },
 	]);
 
 	const noFTasks = FIXTURE_LINES.filter((line) => !/^- \[ \] F\d\. /.test(line)).join("\n");
 	const headingLine = noFTasks.split("\n").indexOf("### Final verification wave") + 1;
 	assert.equal(headingLine, 82);
-	assert.deepEqual(lintPlan(noFTasks), [
+	assert.deepEqual(lintSpec(noFTasks), [
 		{ line: headingLine, message: "final verification wave has no F-task row" },
 	]);
 
 	// Missing everything: line-0 violations only, in this order.
-	assert.deepEqual(lintPlan("# nothing\n"), [
+	assert.deepEqual(lintSpec("# nothing\n"), [
 		{ line: 0, message: "no wave heading" },
 		{ line: 0, message: "no column-zero task row" },
 		{ line: 0, message: "no final verification wave section" },
 		{ line: 0, message: "no Stopping condition section" },
 	]);
-	assert.ok(lintPlan("").every((v) => v.line === 0));
+	assert.ok(lintSpec("").every((v) => v.line === 0));
 });
 
 test("taskBlockers returns the ids a Blocked by line names in written order, and nothing for a row without the line", () => {
@@ -367,7 +367,7 @@ test("taskBlockers returns the ids a Blocked by line names in written order, and
 		"  Acceptance: none",
 		"",
 	].join("\n");
-	const plan = parsePlan(md);
+	const plan = parseSpec(md);
 	assert.deepEqual(
 		plan.tasks.map((t) => t.id),
 		["1", "2", "3", "4"],
@@ -382,15 +382,15 @@ test("taskBlockers returns the ids a Blocked by line names in written order, and
 		"the lowercase key is the gap reason, not a task edge",
 	);
 	assert.deepEqual(
-		parsePlanTasks(md).tasks.map((t) => t.blockers),
+		parseSpecTasks(md).tasks.map((t) => t.blockers),
 		[[], ["1"], ["2", "1"], []],
-		"parsePlanTasks carries the same ids on each task",
+		"parseSpecTasks carries the same ids on each task",
 	);
 });
 
 test("Blocked by ids parse the same with or without the space after the comma, and empty items drop", () => {
 	const third = (value) =>
-		parsePlan(
+		parseSpec(
 			[
 				"- [ ] 1. One",
 				"  Acceptance: none",

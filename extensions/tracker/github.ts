@@ -10,13 +10,13 @@
  *
  * | Fact | Command | Limit |
  * |---|---|---|
- * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Plan:` line, so a resumed publish creates nothing |
- * | Spec issue of an initiative, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Plan:` line among the issues wearing the decision label; an issue with a `Task:` line is a ticket, never the spec; one titled after another initiative is refused (exit 2), since two alike-named initiative files would share a stem |
- * | Ticket as a sub-issue of the spec | `gh issue create --title T --label <ticket> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a ticket with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the ticket label, and a ticket with a state (`TicketInput.state`) carries its resolved name as one more `--label`, after the ticket label |
- * | Ticket blocked by earlier tickets | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
+ * | Spec issue, one per plan stem | `gh issue create --title T --label <spec> --body-file F` | found again by its `Spec:` line (a legacy `Plan:` line matches too), so a resumed publish creates nothing |
+ * | Spec issue of an initiative, one per stem | `gh issue create --title T --label <decision> --body-file F` | found again by its `Spec:` line (a legacy `Plan:` line matches too) among the issues wearing the decision label; an issue with a `Task:` line is a task issue, never the spec; one titled after another initiative is refused (exit 2), since two alike-named initiative files would share a stem |
+ * | Task issue as a sub-issue of the spec | `gh issue create --title T --label <task> --body-file F --parent <spec#>` | 100 sub-issues per parent, 8 levels of nesting; a task issue with labels of its own (`TicketInput.labels`) carries one `--label` per name in place of the kind task label, and a task issue with a state (`TicketInput.state`) carries its resolved name as one more `--label`, after the task labels |
+ * | Task issue blocked by earlier task issues | `... --blocked-by 6,7` on the create | 50 issues per relationship type ("X blocks Y" is "Y blockedBy X") |
  * | Edge stated after the create | `gh issue edit <child> --add-blocked-by <blocker>` | the same 50; one call, nothing else to keep in sync |
- * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`blockedBy.nodes[].number`, a connection gh prints whole; `parent.number`, a plain field), once per label that marks a ticket: the kind's ticket label, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
- * | Ticket re-parented | `gh issue edit <n> --parent <spec#>` | the same 100 sub-issues per parent |
+ * | Blockers and parent read back | `gh issue list --json ...,parent,blockedBy` (`blockedBy.nodes[].number`, a connection gh prints whole; `parent.number`, a plain field), once per label that marks a task issue: the kind task label, its legacy default, then the decision label | the field list always ends in `blockedBy`; an issue in both lists is one ticket; the connection has no `states` filter, the frontier filters client-side |
+ * | Task issue re-parented | `gh issue edit <n> --parent <spec#>` | the same 100 sub-issues per parent |
  * | Gap | `gh issue edit <n> --add-label <gap>`, then `gh issue comment <n> --body-file F` with `Gap: <reason>` | the label is the record; `updateBody` is the one deliberate issue-body edit |
  * | Close | `gh issue comment <n> --body-file F` (the evidence), then `gh issue close <n> --comment C` | `--comment` comments and closes in one API flow |
  * | Claim | `gh issue edit <n> --add-assignee <who>` | `@me` self-assigns |
@@ -52,12 +52,12 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { runChild } from "../child-run.ts";
 import { hasCode } from "../fsutil.ts";
-import type { ParsedPlan, PlanWave } from "../plangrammar.ts";
-import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
+import type { ParsedSpec, SpecWave } from "../specgrammar.ts";
+import type { AttentionItem, Ref, TaskIssue, TrackerBackend } from "./core.ts";
 import { attentionState } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { LabelEntry, ResolvedLabels } from "./labels.ts";
-import { LABEL_VOCABULARY } from "./labels.ts";
+import { LABEL_VOCABULARY, LEGACY_TICKET_LABEL } from "./labels.ts";
 import type { RoadmapItem } from "./roadmap.ts";
 
 export interface RunGhResult {
@@ -76,7 +76,7 @@ export interface GithubBackendInput {
 	repo: string;
 	labels: ResolvedLabels;
 	/** The plan being published, when the run publishes one: enables the publish limits and sets the default spacing. */
-	plan?: ParsedPlan;
+	plan?: ParsedSpec;
 	/** Injected runner, sync or async; defaults to `defaultRunGh`, the detached-child spawn under the cap. */
 	runGh?: RunGh;
 	/** Wait between two writes; defaults to spacingFor(wave task count) with a plan, else 1000. */
@@ -114,7 +114,7 @@ export function spacingFor(waveTaskCount: number): number {
 	return waveTaskCount <= MAX_TASKS_PER_WAVE ? 1000 : 2000;
 }
 
-function waveTaskCount(waves: readonly PlanWave[]): number {
+function waveTaskCount(waves: readonly SpecWave[]): number {
 	return waves.reduce((total, wave) => total + wave.tasks.length, 0);
 }
 
@@ -125,7 +125,7 @@ function waveTaskCount(waves: readonly PlanWave[]): number {
  * created blocked by every ticket of the wave before it). Runs before any
  * `gh` call, so a refused plan costs nothing.
  */
-export function assertPublishLimits(waves: readonly PlanWave[]): void {
+export function assertPublishLimits(waves: readonly SpecWave[]): void {
 	const total = waveTaskCount(waves);
 	if (total > MAX_WAVE_TASKS) {
 		throw new TrackerError(
@@ -256,8 +256,10 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 		const name = isRecord(group) ? group[entry.role] : undefined;
 		if (typeof name === "string") entryByName.set(name, entry);
 	}
-	/** Every label that marks an issue as a ticket, so `listTickets` lists by each: the kind's ticket label, then the decision label an initiative projection's tickets wear in its place. */
-	const ticketLabels = [...new Set([labels.kind.ticket, labels.decision.decision])];
+	/** Every label that marks an issue as a task issue, so `listTickets` lists by each: the kind task label, its legacy default (repositories published under the retired vocabulary), then the decision label an initiative projection's task issues wear in its place. */
+	const taskIssueLabels = [
+		...new Set([labels.kind.task, LEGACY_TICKET_LABEL, labels.decision.decision]),
+	];
 	let ready = false;
 	let writes = 0;
 	let tempDir: string | null = null;
@@ -405,7 +407,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				ticket.task === "" ? ticket.title : `${ticket.task}. ${ticket.title}`,
 			];
 			const own = ticket.labels;
-			for (const label of own !== undefined && own.length > 0 ? own : [labels.kind.ticket]) {
+			for (const label of own !== undefined && own.length > 0 ? own : [labels.kind.task]) {
 				create.push("--label", label);
 			}
 			if (ticket.state !== undefined) {
@@ -528,9 +530,9 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			// One list per label that marks a ticket, the kind's first: gh ANDs the
 			// labels one `issue list` carries, so the two kinds cannot share a
 			// call. An issue wearing both labels comes back twice and is one ticket.
-			const tickets: Ticket[] = [];
+			const tickets: TaskIssue[] = [];
 			const seen = new Set<Ref>();
-			for (const label of ticketLabels) {
+			for (const label of taskIssueLabels) {
 				const list = [
 					"issue",
 					"list",
@@ -548,10 +550,10 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 				for (const issue of readArray(await run(list), list)) {
 					if (!isRecord(issue) || typeof issue["number"] !== "number") continue;
 					if (seen.has(issue["number"])) continue;
-					const ticket = ticketOf(issue, labels.execution.gap);
-					if (ticket === null) continue;
-					seen.add(ticket.ref);
-					tickets.push(ticket);
+					const taskIssue = taskIssueOf(issue, labels.execution.gap);
+					if (taskIssue === null) continue;
+					seen.add(taskIssue.ref);
+					tickets.push(taskIssue);
 				}
 			}
 			tickets.sort((a, b) => byString(a.plan, b.plan) || a.ref - b.ref);
@@ -762,7 +764,7 @@ function readLabelList(result: RunGhResult, args: string[]): unknown[] {
 	return result.stdout.trim() === "" ? [] : readArray(result, args);
 }
 
-/** The issue whose body carries `Plan: <stem>` and no `Task:` line, with its title, or null when the list holds none: an issue with a `Task:` line is a ticket of the same stem, never its spec. */
+/** The issue whose body carries `Spec: <stem>` (a legacy `Plan: <stem>` line matches too) and no `Task:` line, with its title, or null when the list holds none: an issue with a `Task:` line is a task issue of the same stem, never its spec. */
 function specIssue(
 	result: RunGhResult,
 	args: string[],
@@ -777,7 +779,7 @@ function specIssue(
 			continue;
 		}
 		if (
-			lineValue(issue["body"], "Plan") === stem &&
+			(lineValue(issue["body"], "Spec") ?? lineValue(issue["body"], "Plan")) === stem &&
 			lineValue(issue["body"], "Task") === undefined
 		) {
 			return { ref: issue["number"], title: issue["title"] };
@@ -800,7 +802,7 @@ function createdRef(result: RunGhResult, args: string[]): Ref {
 	return Number(number);
 }
 
-function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | null {
+function taskIssueOf(issue: Record<string, unknown>, gapLabel: string): TaskIssue | null {
 	const ref = issue["number"];
 	if (typeof ref !== "number") return null;
 	const body = typeof issue["body"] === "string" ? issue["body"] : "";
@@ -809,7 +811,7 @@ function ticketOf(issue: Record<string, unknown>, gapLabel: string): Ticket | nu
 	const title = typeof issue["title"] === "string" ? issue["title"] : "";
 	return {
 		ref,
-		plan: lineValue(body, "Plan") ?? "",
+		plan: lineValue(body, "Spec") ?? lineValue(body, "Plan") ?? "",
 		task,
 		wave: parseWave(lineValue(body, "Wave")),
 		title: lineValue(body, "Delivers") || title,

@@ -19,7 +19,7 @@ import {
 import path from "node:path";
 import { torusContextBlock } from "./context-block.ts";
 import { displayPath, projectStateDir, readJson, torusHome, writeJson } from "./fsutil.ts";
-import { parsePlan, taskBlockers } from "./plangrammar.ts";
+import { parseSpec, taskBlockers } from "./specgrammar.ts";
 
 /** Work states and ledgers live under the per-project state dir. */
 export function workDir(): string {
@@ -64,7 +64,7 @@ export type WorkStatus = "active" | "paused" | "complete";
 
 export interface WorkState {
 	slug: string;
-	planPath: string;
+	specPath: string;
 	sessionId: string;
 	status: WorkStatus;
 	createdAt: number;
@@ -116,11 +116,11 @@ export interface ParsedTask {
 
 /**
  * Parse a plan's machine-readable task rows: done/total progress + next task.
- * A thin view over the grammar parser (parsePlan): the same column-zero
+ * A thin view over the grammar parser (parseSpec): the same column-zero
  * rows, with the title kept as the row's text after the marker (`N. <title>`).
  */
-export function parsePlanTasks(markdown: string): { tasks: ParsedTask[]; done: number } {
-	const tasks: ParsedTask[] = parsePlan(markdown).tasks.map((task) => ({
+export function parseSpecTasks(markdown: string): { tasks: ParsedTask[]; done: number } {
+	const tasks: ParsedTask[] = parseSpec(markdown).tasks.map((task) => ({
 		line: task.line,
 		id: task.id,
 		checked: task.state === "done",
@@ -354,15 +354,15 @@ export function workContextBlock(sessionId: string | null): string {
 	if (!state) return "";
 	let markdown = "";
 	try {
-		markdown = readFileSync(state.planPath, "utf-8");
+		markdown = readFileSync(state.specPath, "utf-8");
 	} catch {
 		return torusContextBlock(
 			"work",
 			`Active plan execution.
-Plan MISSING at ${displayPath(state.planPath)} — surface this to the user before doing anything else.`,
+Plan MISSING at ${displayPath(state.specPath)} — surface this to the user before doing anything else.`,
 		);
 	}
-	const { tasks, done } = parsePlanTasks(markdown);
+	const { tasks, done } = parseSpecTasks(markdown);
 	const gaps = tasks.filter((t) => t.blocked).length;
 	const frontier = frontierTasks(tasks);
 	const open = tasks.filter(isOpen).length;
@@ -387,7 +387,7 @@ Plan MISSING at ${displayPath(state.planPath)} — surface this to the user befo
 	return torusContextBlock(
 		"work",
 		`Active plan execution; the plan file is the contract, resume from it and the ledger, never from memory
-Plan: ${displayPath(state.planPath)} — ${progress}
+Plan: ${displayPath(state.specPath)} — ${progress}
 ${pick.join("\n")}${tailLines}
 Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`,
 	);
@@ -404,11 +404,11 @@ export function workTitleLine(sessionId: string | null): string {
 	if (!state) return "";
 	let markdown = "";
 	try {
-		markdown = readFileSync(state.planPath, "utf-8");
+		markdown = readFileSync(state.specPath, "utf-8");
 	} catch {
 		return "";
 	}
-	const { tasks, done } = parsePlanTasks(markdown);
+	const { tasks, done } = parseSpecTasks(markdown);
 	const subject = state.slug.replace(/^\d{4}-\d{2}-\d{2}-/, "");
 	return `plan ${subject}: ${done}/${tasks.length} tasks done`;
 }

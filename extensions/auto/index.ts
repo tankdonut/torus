@@ -7,7 +7,7 @@
  *
  * - PLAN: a `runDelegation` child (agent `builder`, task a DIRECTIVE that
  *   orders the child to author a work plan per
- *   `<repoRoot>/skills/torus-plan/SKILL.md` — skill-command expansion does
+ *   `<repoRoot>/skills/torus-spec/SKILL.md` — skill-command expansion does
  *   not fire inside delegation children, so a `/skill:` prefix would reach
  *   the model as literal text and the skill would never load). The task
  *   text names the ABSOLUTE plans path under the driver's state root, so
@@ -217,7 +217,7 @@ function workSlug(planPath: string): string {
 export function composePlanTask(objective: string, stateDir: string, roadmapBrief: string): string {
 	return (
 		`You are authoring a work plan, not implementing. Read ` +
-		`${path.join(repoRoot(), "skills", "torus-plan", "SKILL.md")} and follow ` +
+		`${path.join(repoRoot(), "skills", "torus-spec", "SKILL.md")} and follow ` +
 		`its format exactly. Objective (the only thing the plan covers): ${objective}. ` +
 		`Write the plan to ${stateDir}/plans/<yyyy-mm-dd>-<slug>.md with: wave headings, ` +
 		`column-zero checkbox tasks each carrying Acceptance/QA/Executor details, ` +
@@ -294,10 +294,10 @@ function planStem(planPath: string): string {
 export function composeGateTask(planPath: string, stateDir: string, drivenCwd: string): string {
 	const gateFile = path.join(stateDir, "plans", "gates", `${planStem(planPath)}.gate.md`);
 	return (
-		`/skill:torus-plan-review ${planPath}\n\n` +
+		`/skill:torus-spec-review ${planPath}\n\n` +
 		`This is an UNATTENDED one-shot run: there is no user to answer questions. ` +
 		`Do not ask; make the call yourself and record it in the report.\n\n` +
-		`Run the four-lens review protocol per skills/torus-plan-review/SKILL.md on the ` +
+		`Run the four-lens review protocol per skills/torus-spec-review/SKILL.md on the ` +
 		`plan file ${planPath} and write the gate report to ${gateFile} (absolute path). ` +
 		`The report must end with GATE PASS or GATE BLOCKED.\n\n` +
 		`Context to review honestly: the plan was authored by an unattended driver for a ` +
@@ -931,7 +931,7 @@ export async function startAuto(options: AutoOptions): Promise<AutoReport> {
 	const planPath = options.planPath?.trim();
 	if (objective.length === 0 && planPath === undefined) {
 		refusal(
-			"an objective or --plan <path> is required: the plan stage composes /skill:torus-plan from the objective, or the chain gates on an existing plan",
+			"an objective or --plan <path> is required: the plan stage composes 	/skill:torus-spec from the objective, or the chain gates on an existing plan",
 		);
 	}
 	if (planPath !== undefined && !path.isAbsolute(planPath)) {

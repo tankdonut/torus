@@ -17,7 +17,7 @@ const HOME = mkdtempSync(path.join(tmpdir(), "work-test-"));
 process.env["TORUS_HOME"] = HOME;
 
 const {
-	parsePlanTasks,
+	parseSpecTasks,
 	frontierTasks,
 	readWorkState,
 	writeWorkState,
@@ -31,9 +31,9 @@ const {
 const {
 	completionBlocker,
 	approvalBlocker,
-	planLintBlocker,
+	specLintBlocker,
 	registerWork,
-	resolvePlan,
+	resolveSpec,
 	appendLedgerEntry,
 	ledgerAppendError,
 	resolveLedgerSlug,
@@ -139,7 +139,7 @@ function malformedPlanBody(approval = "Approval: tankdonut 2026-10-07") {
 function plantState(overrides) {
 	const state = {
 		slug: "s",
-		planPath: "/nowhere.md",
+		specPath: "/nowhere.md",
 		sessionId: "ses-a",
 		status: "active",
 		createdAt: 1,
@@ -152,7 +152,7 @@ function plantState(overrides) {
 	return state;
 }
 
-test("parsePlanTasks reads column-zero rows only, both check states, skips empty titles", () => {
+test("parseSpecTasks reads column-zero rows only, both check states, skips empty titles", () => {
 	const md = [
 		"# plan",
 		"",
@@ -163,7 +163,7 @@ test("parsePlanTasks reads column-zero rows only, both check states, skips empty
 		"- [ ] ",
 		"plain text",
 	].join("\n");
-	const { tasks, done } = parsePlanTasks(md);
+	const { tasks, done } = parseSpecTasks(md);
 	assert.equal(tasks.length, 3);
 	assert.equal(done, 2);
 	assert.deepEqual(
@@ -176,13 +176,13 @@ test("parsePlanTasks reads column-zero rows only, both check states, skips empty
 	);
 });
 
-test("parsePlanTasks on a plan with no rows yields zero tasks", () => {
-	assert.deepEqual(parsePlanTasks("# nothing\nbody\n"), { tasks: [], done: 0 });
+test("parseSpecTasks on a plan with no rows yields zero tasks", () => {
+	assert.deepEqual(parseSpecTasks("# nothing\nbody\n"), { tasks: [], done: 0 });
 });
 
-test("parsePlanTasks marks `- [~]` rows blocked, not checked, and counts them in done", () => {
+test("parseSpecTasks marks `- [~]` rows blocked, not checked, and counts them in done", () => {
 	const md = ["# plan", "", "- [x] 1. One", "- [~] 2. Two", "- [ ] 3. Three"].join("\n");
-	const { tasks, done } = parsePlanTasks(md);
+	const { tasks, done } = parseSpecTasks(md);
 	assert.equal(done, 2);
 	assert.deepEqual(
 		tasks.map((t) => [t.line, t.checked, t.blocked, t.title]),
@@ -196,7 +196,7 @@ test("parsePlanTasks marks `- [~]` rows blocked, not checked, and counts them in
 
 /** The frontier of a plan's markdown as `L<line> <title>` lines. */
 function frontierOf(md) {
-	return frontierTasks(parsePlanTasks(md).tasks).map((t) => `L${t.line} ${t.title}`);
+	return frontierTasks(parseSpecTasks(md).tasks).map((t) => `L${t.line} ${t.title}`);
 }
 
 test("frontierTasks: every open task of a plan without Blocked by lines, in file order", () => {
@@ -275,75 +275,75 @@ test("approvalBlocker: null on marker or recorded escape, blocker otherwise; che
 	assert.equal(approvalBlocker("Approval: skipped (--yes)\n- [ ] 1. A\n"), null);
 	assert.equal(
 		approvalBlocker("# plan\n\n- [x] 1. A\n- [x] F1. Final\n"),
-		'plan lacks an approval marker (add a line "Approval: <user/date>", or "Approval: skipped (--yes)" to bind without review)',
+		'spec lacks an approval marker (add a line "Approval: <user/date>", or "Approval: skipped (--yes)" to bind without review)',
 	);
 	// a checkbox row is task grammar, never an approval marker — and it still parses as a task
 	assert.ok(approvalBlocker("- [ ] Approval: fake\n") !== null);
-	assert.equal(parsePlanTasks("- [ ] Approval: fake\n").tasks.length, 1);
+	assert.equal(parseSpecTasks("- [ ] Approval: fake\n").tasks.length, 1);
 });
 
-test("planLintBlocker: null on a grammar-valid plan, line-addressed violations otherwise, five shown with a +N more tail", () => {
-	assert.equal(planLintBlocker(validPlanBody()), null);
+test("specLintBlocker: null on a grammar-valid plan, line-addressed violations otherwise, five shown with a +N more tail", () => {
+	assert.equal(specLintBlocker(validPlanBody()), null);
 	assert.equal(
-		planLintBlocker("# nothing\n"),
-		"plan lint: line 0: no wave heading; line 0: no column-zero task row; line 0: no final verification wave section; line 0: no Stopping condition section",
+		specLintBlocker("# nothing\n"),
+		"spec lint: line 0: no wave heading; line 0: no column-zero task row; line 0: no final verification wave section; line 0: no Stopping condition section",
 	);
 	const rows = [
 		"### Wave 1 — w",
 		...Array.from({ length: 7 }, (_, i) => `- [ ] ${i + 1}. T${i + 1}`),
 	].join("\n");
-	const blocker = planLintBlocker(`${rows}\n`);
+	const blocker = specLintBlocker(`${rows}\n`);
 	assert.ok(blocker.endsWith(" + 4 more"), `trims to the first five: ${blocker}`);
 	assert.equal(blocker.split("; ").length, 5, `five violations shown: ${blocker}`);
 });
 
-test("resolvePlan: exact stem beats prefix, unique prefix resolves, ambiguity errors with candidates", () => {
+test("resolveSpec: exact stem beats prefix, unique prefix resolves, ambiguity errors with candidates", () => {
 	plantPlan("alpha", "- [ ] 1. A\n");
 	plantPlan("alpha-two", "- [ ] 1. A\n");
 	plantPlan("alpha-x", "- [ ] 1. A\n");
 	plantPlan("beta", "- [ ] 1. A\n");
 
-	assert.deepEqual(resolvePlan("alpha"), {
-		planPath: path.join(projectDir(), "plans", "alpha.md"),
+	assert.deepEqual(resolveSpec("alpha"), {
+		specPath: path.join(projectDir(), "plans", "alpha.md"),
 		slug: "alpha",
 	});
-	const prefixed = resolvePlan("alpha-t");
+	const prefixed = resolveSpec("alpha-t");
 	assert.equal(prefixed.error, undefined);
 	if (!("error" in prefixed)) assert.equal(prefixed.slug, "alpha-two");
 
-	const ambiguous = resolvePlan("alpha-");
+	const ambiguous = resolveSpec("alpha-");
 	assert.ok(
 		"error" in ambiguous && /alpha-two/.test(ambiguous.error) && /alpha-x/.test(ambiguous.error),
 	);
 
-	const missing = resolvePlan("nope");
-	assert.ok("error" in missing && /no plan matches/.test(missing.error));
+	const missing = resolveSpec("nope");
+	assert.ok("error" in missing && /no spec matches/.test(missing.error));
 });
 
-test("resolvePlan: absolute paths resolve when the file exists, error when missing", () => {
+test("resolveSpec: absolute paths resolve when the file exists, error when missing", () => {
 	const file = plantPlan("abs", "- [ ] 1. A\n");
-	const resolved = resolvePlan(file);
-	assert.ok(!("error" in resolved) && resolved.planPath === file);
-	const failed = resolvePlan("/definitely/not/here.md");
+	const resolved = resolveSpec(file);
+	assert.ok(!("error" in resolved) && resolved.specPath === file);
+	const failed = resolveSpec("/definitely/not/here.md");
 	assert.ok("error" in failed);
 });
 
-test("resolvePlan refuses a plan filed under a foreign project state key", () => {
+test("resolveSpec refuses a plan filed under a foreign project state key", () => {
 	const misfiled = plantPlanIn(
 		path.join(process.env["TORUS_HOME"], "state", "--var-phantom-project--", "plans"),
 		"misfiled",
 		"- [ ] 1. A\n",
 	);
-	const res = resolvePlan(misfiled);
+	const res = resolveSpec(misfiled);
 	assert.ok("error" in res, "must refuse instead of binding");
 	assert.match(res.error, /different project state key/);
 	assert.match(res.error, /phantom/);
 	assert.match(res.error, /\$TORUS_STATE_DIR\/plans/, "names the canonical dir");
 	const canonical = plantPlan("misfiled", "- [ ] 1. A\n");
-	assert.ok(!("error" in resolvePlan(canonical)), "canonical path still binds");
+	assert.ok(!("error" in resolveSpec(canonical)), "canonical path still binds");
 });
 
-test("resolvePlan by stem names a plan stranded in the dot-dashed twin dir", () => {
+test("resolveSpec by stem names a plan stranded in the dot-dashed twin dir", () => {
 	// The twin diverges from the canonical dir only when the cwd's project key
 	// carries dots; at a dotless checkout (/workspace, a CI runner path) twin
 	// == canonical and the refusal degrades to a plain miss. chdir into a
@@ -356,7 +356,7 @@ test("resolvePlan by stem names a plan stranded in the dot-dashed twin dir", () 
 		process.chdir(dotted);
 		const twin = path.join(projectDir(), "plans").replaceAll(".", "-");
 		plantPlanIn(twin, "2026-11-11-stranded", "- [ ] 1. A\n");
-		const res = resolvePlan("2026-11-11-stranded");
+		const res = resolveSpec("2026-11-11-stranded");
 		assert.ok("error" in res, "stem must not silently miss a twin-dir plan");
 		assert.match(res.error, /phantom twin state dir/);
 		assert.ok(res.error.includes(path.basename(twin)), `names the twin key: ${res.error}`);
@@ -364,7 +364,7 @@ test("resolvePlan by stem names a plan stranded in the dot-dashed twin dir", () 
 			res.error.includes("2026-11-11-stranded.md"),
 			`names the stranded file: ${res.error}`,
 		);
-		const miss = resolvePlan("never-planted-anywhere");
+		const miss = resolveSpec("never-planted-anywhere");
 		assert.ok("error" in miss);
 		assert.doesNotMatch(miss.error, /phantom twin/);
 	} finally {
@@ -373,9 +373,9 @@ test("resolvePlan by stem names a plan stranded in the dot-dashed twin dir", () 
 	}
 });
 
-test("resolvePlan sanitizes hostile slugs to the filesystem-safe charset", () => {
+test("resolveSpec sanitizes hostile slugs to the filesystem-safe charset", () => {
 	const file = plantPlan("2026-10-04 we!rd slug", "- [ ] 1. A\n");
-	const resolved = resolvePlan(file);
+	const resolved = resolveSpec(file);
 	if ("error" in resolved) throw new Error(resolved.error);
 	assert.match(resolved.slug, /^[a-zA-Z0-9._-]+$/);
 });
@@ -474,21 +474,21 @@ test("workTitleLine: subject and progress, missing plan silent, complete binding
 	const file = plantPlan("title-plan", "- [x] 1. A\n- [ ] 2. B\n");
 	plantState({
 		slug: "2026-11-05-title-plan",
-		planPath: file,
+		specPath: file,
 		sessionId: "ses-t",
 		lastActiveAt: 900,
 	});
 	assert.equal(workTitleLine("ses-t"), "plan title-plan: 1/2 tasks done");
 	plantState({
 		slug: "title-missing",
-		planPath: "/nowhere.md",
+		specPath: "/nowhere.md",
 		sessionId: "ses-t2",
 		lastActiveAt: 999,
 	});
 	assert.equal(workTitleLine("ses-t2"), "");
 	plantState({
 		slug: "2026-11-05-title-plan",
-		planPath: file,
+		specPath: file,
 		sessionId: "ses-t3",
 		status: "complete",
 		completedAt: 2,
@@ -500,7 +500,7 @@ test("workTitleLine: subject and progress, missing plan silent, complete binding
 test("work state round-trips through disk", () => {
 	plantState({ slug: "round", sessionId: "ses-x" });
 	const read = readWorkState("round");
-	assert.equal(read?.planPath, "/nowhere.md");
+	assert.equal(read?.specPath, "/nowhere.md");
 	assert.equal(read?.status, "active");
 	assert.equal(readWorkState("absent"), null);
 });
@@ -550,7 +550,7 @@ test("resolveLedgerSlug: paraphrased dispatch slugs resolve; ambiguity and misse
 
 test("workContextBlock: injects plan path, progress, next task; missing plan surfaces; complete is silent", () => {
 	const file = plantPlan("ctx", "- [x] 1. A\n- [ ] 2. B\n");
-	plantState({ slug: "ctx", planPath: file, sessionId: "ses-a", lastActiveAt: 2000 });
+	plantState({ slug: "ctx", specPath: file, sessionId: "ses-a", lastActiveAt: 2000 });
 	const block = workContextBlock("ses-a");
 	assert.match(block, /<torus-work>/);
 	assert.match(block, /\$TORUS_STATE_DIR\/plans\/ctx\.md/);
@@ -559,16 +559,16 @@ test("workContextBlock: injects plan path, progress, next task; missing plan sur
 	assert.match(block, /Next: L2 2\. B/);
 	assert.match(block, /work_note/);
 
-	plantState({ slug: "gone", planPath: "/nowhere.md", sessionId: "ses-b", lastActiveAt: 999 });
+	plantState({ slug: "gone", specPath: "/nowhere.md", sessionId: "ses-b", lastActiveAt: 999 });
 	assert.match(workContextBlock("ses-b"), /Plan MISSING/);
 
-	plantState({ slug: "ctx", planPath: file, sessionId: "ses-c", status: "complete" });
+	plantState({ slug: "ctx", specPath: file, sessionId: "ses-c", status: "complete" });
 	assert.equal(workContextBlock("ses-c"), "");
 });
 
 test("workContextBlock: gap-closed rows count as done, are skipped for next, and are noted in progress", () => {
 	const file = plantPlan("ctx-gap", "- [~] 1. A\n- [x] 2. B\n- [ ] 3. C\n- [ ] 4. D\n");
-	plantState({ slug: "ctx-gap", planPath: file, sessionId: "ses-gap", lastActiveAt: 3000 });
+	plantState({ slug: "ctx-gap", specPath: file, sessionId: "ses-gap", lastActiveAt: 3000 });
 	const block = workContextBlock("ses-gap");
 	assert.match(block, /2\/4 tasks checked \(1 closed with gaps/);
 	assert.match(block, /Next: L3 3\. C/);
@@ -597,7 +597,7 @@ test("workContextBlock caches the active-work lookup: the no-work case skips dis
 /** Plant `md` as plan `<name>` bound to its own session and return that session's per-turn work block. */
 function blockFor(name, md) {
 	const file = plantPlan(name, md);
-	plantState({ slug: name, planPath: file, sessionId: `ses-${name}`, lastActiveAt: 1000 });
+	plantState({ slug: name, specPath: file, sessionId: `ses-${name}`, lastActiveAt: 1000 });
 	return workContextBlock(`ses-${name}`);
 }
 
@@ -682,7 +682,7 @@ test("a plan edited into a blocking cycle after binding empties the frontier: th
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
-		"REFUSED — plan lint: line 5: Blocked by names a task row at or after its own: 2",
+		"REFUSED — spec lint: line 5: Blocked by names a task row at or after its own: 2",
 	);
 });
 
@@ -698,7 +698,7 @@ function workTools(pi = {}) {
 	return Object.fromEntries(tools.map((t) => [t.name, t]));
 }
 
-test("work_start refuses unmarked plans: exact REFUSED text, no state file, no start row; checkbox fakes do not count", async () => {
+test("work_start refuses unmarked specs: exact REFUSED text, no state file, no start row; checkbox fakes do not count", async () => {
 	setCurrentSessionId("ses-gate");
 	const { work_start } = workTools();
 
@@ -707,7 +707,7 @@ test("work_start refuses unmarked plans: exact REFUSED text, no state file, no s
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
-		'REFUSED — plan lacks an approval marker (add a line "Approval: <user/date>", or "Approval: skipped (--yes)" to bind without review)',
+		'REFUSED — spec lacks an approval marker (add a line "Approval: <user/date>", or "Approval: skipped (--yes)" to bind without review)',
 	);
 	assert.equal(readWorkState("gate-unmarked"), null, "no state file on refusal");
 	assert.deepEqual(readLedger("gate-unmarked", 5), [], "no start row on refusal");
@@ -719,7 +719,7 @@ test("work_start refuses unmarked plans: exact REFUSED text, no state file, no s
 	);
 	const fakeRefused = await work_start.execute("t", { plan: "gate-fake" });
 	assert.equal(fakeRefused.isError, true);
-	assert.match(fakeRefused.content[0].text, /REFUSED — plan lacks an approval marker/);
+	assert.match(fakeRefused.content[0].text, /REFUSED — spec lacks an approval marker/);
 });
 
 test("work_start binds approved plans: marker text, skipped escape, and assumeApproved recorded in the start row", async () => {
@@ -746,7 +746,7 @@ test("work_start binds approved plans: marker text, skipped escape, and assumeAp
 	assert.equal(readLedger("gate-assume", 1).at(-1)?.approval, "assumed");
 });
 
-test("work_start refuses plans that fail the plan lint: exact text names the offending line, no state, no start row", async () => {
+test("work_start refuses specs that fail the spec lint: exact text names the offending line, no state, no start row", async () => {
 	setCurrentSessionId("ses-lint");
 	const { work_start } = workTools();
 
@@ -755,7 +755,7 @@ test("work_start refuses plans that fail the plan lint: exact text names the off
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
-		"REFUSED — plan lint: line 5: task row has no Acceptance: detail line",
+		"REFUSED — spec lint: line 5: task row has no Acceptance: detail line",
 	);
 	assert.equal(readWorkState("lint-bad"), null, "no state file on lint refusal");
 	assert.deepEqual(readLedger("lint-bad", 5), [], "no start row on lint refusal");
@@ -774,7 +774,7 @@ test("work_start binds a grammar-valid plan: slug returned, state written, start
 	assert.equal(readLedger("lint-ok", 1).at(-1)?.event, "start");
 });
 
-test("assumeApproved does not bypass the plan lint: a malformed plan still refuses", async () => {
+test("assumeApproved does not bypass the spec lint: a malformed spec still refuses", async () => {
 	setCurrentSessionId("ses-lint-assume");
 	const { work_start } = workTools();
 
@@ -783,19 +783,19 @@ test("assumeApproved does not bypass the plan lint: a malformed plan still refus
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
-		"REFUSED — plan lint: line 3: task row has no Acceptance: detail line",
+		"REFUSED — spec lint: line 3: task row has no Acceptance: detail line",
 	);
 	assert.equal(readWorkState("lint-assume"), null, "no state file on lint refusal");
 });
 
-test("the plan lint gate runs before the approval gate: a plan failing both refuses with the lint", async () => {
+test("the spec lint gate runs before the approval gate: a spec failing both refuses with the lint", async () => {
 	setCurrentSessionId("ses-lint-order");
 	const { work_start } = workTools();
 
 	plantPlan("lint-order", malformedPlanBody(null));
 	const refused = await work_start.execute("t", { plan: "lint-order" });
 	assert.equal(refused.isError, true);
-	assert.match(refused.content[0].text, /REFUSED — plan lint/);
+	assert.match(refused.content[0].text, /REFUSED — spec lint/);
 	assert.ok(
 		!refused.content[0].text.includes("approval marker"),
 		"the lint refusal wins over the approval refusal",
@@ -1086,7 +1086,7 @@ test("work_start with a stem resolves the plan from the project dir and writes s
 		true,
 		"ledger in project work dir",
 	);
-	assert.equal(readWorkState("proj-bind")?.planPath, file);
+	assert.equal(readWorkState("proj-bind")?.specPath, file);
 	assert.equal(readLedger("proj-bind", 1).at(-1)?.event, "start");
 });
 
@@ -1095,7 +1095,7 @@ test("a flat-store plan, state, and ledger twin is ignored", () => {
 	mkdirSync(flatPlans, { recursive: true });
 	const flatPlan = plantPlanIn(flatPlans, "flat-plan", "- [ ] 1. A\n");
 
-	const resolved = resolvePlan("flat-plan");
+	const resolved = resolveSpec("flat-plan");
 	assert.ok("error" in resolved, "a plan in the abandoned dir must not resolve");
 
 	const flatWork = path.join(process.env["TORUS_HOME"], "work");
@@ -1104,7 +1104,7 @@ test("a flat-store plan, state, and ledger twin is ignored", () => {
 		path.join(flatWork, "flat-work.json"),
 		JSON.stringify({
 			slug: "flat-work",
-			planPath: flatPlan,
+			specPath: flatPlan,
 			sessionId: "ses-old",
 			status: "active",
 			createdAt: 1,
@@ -1138,7 +1138,7 @@ test("two project cwds with the same plan stem create separate work states and l
 		const startedA = await workTools().work_start.execute("t", { plan: "shared-stem" });
 		assert.equal(startedA.isError, undefined);
 		assert.equal(
-			readWorkState("shared-stem")?.planPath,
+			readWorkState("shared-stem")?.specPath,
 			path.join(projectDir(cwdA), "plans", "shared-stem.md"),
 		);
 
@@ -1149,7 +1149,7 @@ test("two project cwds with the same plan stem create separate work states and l
 		const startedB = await workTools().work_start.execute("t", { plan: "shared-stem" });
 		assert.equal(startedB.isError, undefined);
 		assert.equal(
-			readWorkState("shared-stem")?.planPath,
+			readWorkState("shared-stem")?.specPath,
 			path.join(projectDir(cwdB), "plans", "shared-stem.md"),
 		);
 
@@ -1223,7 +1223,7 @@ test("work_complete passes a gap-closed plan and lists the gaps in the report", 
 			`- [~] ${longTitle}`,
 		].join("\n"),
 	);
-	plantState({ slug: "done-gaps", planPath: file, sessionId: "ses-complete" });
+	plantState({ slug: "done-gaps", specPath: file, sessionId: "ses-complete" });
 	const { work_complete } = workTools();
 	const out = await work_complete.execute("t", { summary: "everything closed, two with gaps" });
 	assert.equal(out.isError, undefined, "gap-closed rows satisfy the gate");
@@ -1252,7 +1252,7 @@ function plantCompletedPlan(slug) {
 			finals: ["- [x] F1. Verify the work end to end"],
 		}),
 	);
-	plantState({ slug, planPath: file, sessionId: "ses-complete" });
+	plantState({ slug, specPath: file, sessionId: "ses-complete" });
 }
 
 async function completeSlug() {

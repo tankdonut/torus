@@ -1,9 +1,9 @@
 /**
- * torus — plan-execution work state.
+ * torus — spec-execution work state.
  *
- * Binds an active torus-plan plan file to the session so execution survives
- * compaction and restarts: progress is parsed live from the plan's column-zero
- * checkboxes (the plan stays the single source of truth). Decision record:
+ * Binds an active torus spec file to the session so execution survives
+ * compaction and restarts: progress is parsed live from the spec's column-zero
+ * checkboxes (the spec stays the single source of truth). Decision record:
  * docs/adr/0007-keep-the-plan-file-the-source-of-truth.md. A per-session cache
  * holds the binding between mutations, an append-only JSONL ledger records
  * evidence, and an active-work context block is injected into every turn until
@@ -16,9 +16,9 @@ import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { displayPath, projectStateDir, torusHome } from "../fsutil.ts";
 import { TORUS_MARKER } from "../markers.ts";
-import { lintPlan } from "../plangrammar.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { currentSessionId } from "../registry.ts";
+import { lintSpec } from "../specgrammar.ts";
 import {
 	activeWorkCache,
 	activeWorkFor,
@@ -28,7 +28,7 @@ import {
 	type LedgerEntry,
 	ledgerFile,
 	listWorkStates,
-	parsePlanTasks,
+	parseSpecTasks,
 	readLedger,
 	readWorkState,
 	safeReaddir,
@@ -52,18 +52,18 @@ function plansDir(): string {
 const APPROVAL_RE = /^Approval: (.+)$/;
 
 /**
- * Resolve a user-supplied plan reference: an absolute file path, or a stem
+ * Resolve a user-supplied spec reference: an absolute file path, or a stem
  * (full or unique prefix) under the project's plans dir. Errors carry
  * candidates so the caller can surface a selection instead of guessing.
  */
-export function resolvePlan(ref: string): { planPath: string; slug: string } | { error: string } {
+export function resolveSpec(ref: string): { specPath: string; slug: string } | { error: string } {
 	const trimmed = ref.trim();
-	if (trimmed.length === 0) return { error: "no plan reference given" };
+	if (trimmed.length === 0) return { error: "no spec reference given" };
 	if (path.isAbsolute(trimmed)) {
-		if (!fileExists(trimmed)) return { error: `plan file not found: ${trimmed}` };
-		const misfiled = misfiledPlanError(trimmed);
+		if (!fileExists(trimmed)) return { error: `spec file not found: ${trimmed}` };
+		const misfiled = misfiledSpecError(trimmed);
 		if (misfiled !== null) return { error: misfiled };
-		return { planPath: trimmed, slug: slugFor(trimmed) };
+		return { specPath: trimmed, slug: slugFor(trimmed) };
 	}
 	const dir = plansDir();
 	const stems = safeReaddir(dir)
@@ -74,41 +74,41 @@ export function resolvePlan(ref: string): { planPath: string; slug: string } | {
 		return {
 			error:
 				misfiledTwinError(trimmed) ??
-				`no plans under ${displayPath(dir)} — pass an absolute plan path`,
+				`no specs under ${displayPath(dir)} — pass an absolute spec path`,
 		};
 	}
 	const exact = stems.filter((stem) => stem === trimmed);
-	if (exact.length === 1) return planResult(dir, exact[0] ?? trimmed);
+	if (exact.length === 1) return specResult(dir, exact[0] ?? trimmed);
 	const prefix = stems.filter((stem) => stem.startsWith(trimmed));
-	if (prefix.length === 1) return planResult(dir, prefix[0] ?? trimmed);
+	if (prefix.length === 1) return specResult(dir, prefix[0] ?? trimmed);
 	if (prefix.length > 1) {
-		return { error: `ambiguous plan "${trimmed}" — candidates: ${prefix.join(", ")}` };
+		return { error: `ambiguous spec "${trimmed}" — candidates: ${prefix.join(", ")}` };
 	}
 	return {
 		error:
 			misfiledTwinError(trimmed) ??
-			`no plan matches "${trimmed}" — available: ${stems.slice(-8).join(", ") || "(none)"}`,
+			`no spec matches "${trimmed}" — available: ${stems.slice(-8).join(", ") || "(none)"}`,
 	};
 }
 
 /**
- * Guard against hand-derived project keys: a plan sitting under a DIFFERENT
+ * Guard against hand-derived project keys: a spec sitting under a DIFFERENT
  * state key than this project's is almost certainly misfiled (the classic
  * slip converts dots in the key — github.com → github-com — creating a
  * phantom twin of the real state dir). Binding it would split state: the
- * work json and ledger land under this project's key while the plan lives
+ * work json and ledger land under this project's key while the spec lives
  * under the phantom. Refuse and name the canonical location instead.
  */
-function misfiledPlanError(file: string): string | null {
+function misfiledSpecError(file: string): string | null {
 	const stateRoot = path.join(torusHome(), "state");
 	if (!file.startsWith(`${stateRoot}${path.sep}`)) return null;
 	const canonical = plansDir();
 	if (file.startsWith(`${canonical}${path.sep}`)) return null;
-	return `plan is filed under a different project state key: ${displayPath(file)} — this project's plans dir is ${displayPath(canonical)}. Hand-derived keys misfile plans; move the file (or pass its stem) instead. $TORUS_STATE_DIR expands to the correct root.`;
+	return `spec is filed under a different project state key: ${displayPath(file)} — this project's plans dir is ${displayPath(canonical)}. Hand-derived keys misfile specs; move the file (or pass its stem) instead. $TORUS_STATE_DIR expands to the correct root.`;
 }
 
 /**
- * Stem resolution misses plans stranded in the classic hand-derived twin of
+ * Stem resolution misses specs stranded in the classic hand-derived twin of
  * this project's state dir (dots dashed: github.com → github-com) — the twin
  * is invisible to every tool, so the stem looks lost. When the requested stem
  * sits there, name the file and the canonical dir instead of a plain miss so
@@ -123,11 +123,11 @@ function misfiledTwinError(stem: string): string | null {
 		.sort();
 	if (hits.length === 0) return null;
 	const listed = hits.map((hit) => `${hit}.md`).join(", ");
-	return `${listed} sits in a phantom twin state dir: ${displayPath(twinPlans)} — move the file under ${displayPath(plansDir())} and retry by stem. Hand-derived keys misfile plans; $TORUS_STATE_DIR expands to the correct root.`;
+	return `${listed} sits in a phantom twin state dir: ${displayPath(twinPlans)} — move the file under ${displayPath(plansDir())} and retry by stem. Hand-derived keys misfile specs; $TORUS_STATE_DIR expands to the correct root.`;
 }
 
-function planResult(project: string, stem: string): { planPath: string; slug: string } {
-	return { planPath: path.join(project, `${stem}.md`), slug: slugFor(stem) };
+function specResult(project: string, stem: string): { specPath: string; slug: string } {
+	return { specPath: path.join(project, `${stem}.md`), slug: slugFor(stem) };
 }
 
 function fileExists(file: string): boolean {
@@ -139,7 +139,7 @@ function fileExists(file: string): boolean {
 	}
 }
 
-/** State-file slug: the plan stem restricted to a filesystem-safe charset. */
+/** State-file slug: the spec stem restricted to a filesystem-safe charset. */
 function slugFor(stemOrPath: string): string {
 	const stem = stemOrPath.endsWith(".md")
 		? path.basename(stemOrPath, ".md")
@@ -148,7 +148,7 @@ function slugFor(stemOrPath: string): string {
 		.replace(/[^a-zA-Z0-9._-]/g, "-")
 		.replace(/-+/g, "-")
 		.slice(0, 120);
-	return slug.length > 0 ? slug : "plan";
+	return slug.length > 0 ? slug : "spec";
 }
 
 /**
@@ -182,22 +182,22 @@ export function appendLedgerEntry(slug: string, entry: LedgerEntry): void {
  * what remains.
  */
 export function completionBlocker(markdown: string): string | null {
-	const { tasks, done } = parsePlanTasks(markdown);
-	if (tasks.length === 0) return "plan has no column-zero checkbox tasks to verify";
+	const { tasks, done } = parseSpecTasks(markdown);
+	if (tasks.length === 0) return "spec has no column-zero checkbox tasks to verify";
 	if (done < tasks.length) {
 		const remaining = tasks
 			.filter((t) => !t.checked && !t.blocked)
 			.slice(0, 10)
 			.map((t) => `- L${t.line}: ${t.title.slice(0, 80)}`);
 		const more = tasks.length - done - remaining.length;
-		return `plan still has ${tasks.length - done} unchecked task(s):\n${remaining.join("\n")}${
+		return `spec still has ${tasks.length - done} unchecked task(s):\n${remaining.join("\n")}${
 			more > 0 ? `\n- …and ${more} more` : ""
 		}`;
 	}
 	return null;
 }
 
-/** The plan's approval marker value (e.g. "tankdonut 2026-10-07"), or null when it carries none. */
+/** The spec's approval marker value (e.g. "tankdonut 2026-10-07"), or null when it carries none. */
 export function approvalMarker(markdown: string): string | null {
 	for (const line of markdown.split("\n")) {
 		const value = APPROVAL_RE.exec(line)?.[1]?.trim();
@@ -207,29 +207,29 @@ export function approvalMarker(markdown: string): string | null {
 }
 
 /**
- * Gate for work_start: null when the plan carries an approval marker —
- * "Approval: <user/date>" from an accepted plan, or the recorded
+ * Gate for work_start: null when the spec carries an approval marker —
+ * "Approval: <user/date>" from an accepted spec, or the recorded
  * "Approval: skipped (--yes)" escape — otherwise the blocking-message string.
  */
 export function approvalBlocker(markdown: string): string | null {
 	return approvalMarker(markdown) === null
-		? 'plan lacks an approval marker (add a line "Approval: <user/date>", or "Approval: skipped (--yes)" to bind without review)'
+		? 'spec lacks an approval marker (add a line "Approval: <user/date>", or "Approval: skipped (--yes)" to bind without review)'
 		: null;
 }
 
 /**
- * Gate for work_start: null when the plan passes the grammar lint (lintPlan),
+ * Gate for work_start: null when the spec passes the grammar lint (lintSpec),
  * otherwise a blocking string listing up to five line-addressed violations.
  * Runs unconditionally — assumeApproved does not bypass it.
  */
-export function planLintBlocker(markdown: string): string | null {
-	const violations = lintPlan(markdown);
+export function specLintBlocker(markdown: string): string | null {
+	const violations = lintSpec(markdown);
 	if (violations.length === 0) return null;
 	const shown = violations
 		.slice(0, 5)
 		.map((violation) => `line ${violation.line}: ${violation.message}`);
 	const more = violations.length - shown.length;
-	return `plan lint: ${shown.join("; ")}${more > 0 ? ` + ${more} more` : ""}`;
+	return `spec lint: ${shown.join("; ")}${more > 0 ? ` + ${more} more` : ""}`;
 }
 
 /**
@@ -297,11 +297,11 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_start",
 				label: "Work Start",
 				description:
-					'Bind a torus-plan plan file to this session as active work. Approval gate: refuses unless the plan carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the plan\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the plan\'s frontier (the next task, then the further tasks that can run now), and injects a work block into every turn until work_complete. Rebinding an existing plan resumes it (elapsed time spans runs). Use with the torus-execute skill. Parent sessions only — delegated children never rebind work.',
+					'Bind a torus spec file to this session as active work. Approval gate: refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the spec\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the spec\'s frontier (the next task, then the further tasks that can run now), and injects a work block into every turn until work_complete. Rebinding an existing spec resumes it (elapsed time spans runs). Use with the torus-execute skill. Parent sessions only — delegated children never rebind work.',
 				parameters: Type.Object({
 					plan: Type.String({
 						description:
-							"Plan reference: absolute path, or the file stem (full or unique prefix) under $TORUS_STATE_DIR/plans",
+							"Spec reference: absolute path, or the file stem (full or unique prefix) under $TORUS_STATE_DIR/plans",
 					}),
 					assumeApproved: Type.Optional(
 						Type.Boolean({
@@ -319,7 +319,7 @@ export function registerWork(pi: ExtensionAPI): void {
 							isError: true,
 						};
 					}
-					const resolved = resolvePlan(params.plan);
+					const resolved = resolveSpec(params.plan);
 					if ("error" in resolved) {
 						return {
 							content: [{ type: "text", text: resolved.error }],
@@ -329,17 +329,17 @@ export function registerWork(pi: ExtensionAPI): void {
 					}
 					let markdown: string;
 					try {
-						markdown = readFileSync(resolved.planPath, "utf-8");
+						markdown = readFileSync(resolved.specPath, "utf-8");
 					} catch {
 						return {
 							content: [
-								{ type: "text", text: `cannot read plan: ${displayPath(resolved.planPath)}` },
+								{ type: "text", text: `cannot read spec: ${displayPath(resolved.specPath)}` },
 							],
 							details: {},
 							isError: true,
 						};
 					}
-					const lint = planLintBlocker(markdown);
+					const lint = specLintBlocker(markdown);
 					if (lint) {
 						return {
 							content: [{ type: "text", text: `REFUSED — ${lint}` }],
@@ -347,13 +347,13 @@ export function registerWork(pi: ExtensionAPI): void {
 							isError: true,
 						};
 					}
-					const { tasks, done } = parsePlanTasks(markdown);
+					const { tasks, done } = parseSpecTasks(markdown);
 					if (tasks.length === 0) {
 						return {
 							content: [
 								{
 									type: "text",
-									text: "plan has no column-zero checkbox tasks (`- [ ]` / `- [x]` / `- [~]` N. title) — nothing to execute",
+									text: "spec has no column-zero checkbox tasks (`- [ ]` / `- [x]` / `- [~]` N. title) — nothing to execute",
 								},
 							],
 							details: {},
@@ -375,7 +375,7 @@ export function registerWork(pi: ExtensionAPI): void {
 					const prior = readWorkState(resolved.slug);
 					const state: WorkState = {
 						slug: resolved.slug,
-						planPath: resolved.planPath,
+						specPath: resolved.specPath,
 						sessionId,
 						status: "active",
 						createdAt: prior?.createdAt ?? now,
@@ -393,7 +393,7 @@ export function registerWork(pi: ExtensionAPI): void {
 					});
 					const frontier = frontierTasks(tasks);
 					const body = [
-						`${prior ? "Resumed" : "Started"}: ${displayPath(resolved.planPath)}`,
+						`${prior ? "Resumed" : "Started"}: ${displayPath(resolved.specPath)}`,
 						`Progress: ${done}/${tasks.length} tasks checked (${formatElapsed(now - state.startedAt)} elapsed)`,
 						...(frontier.length > 0
 							? frontierLines(frontier, Infinity)
@@ -410,7 +410,7 @@ export function registerWork(pi: ExtensionAPI): void {
 			name: "work_note",
 			label: "Work Note",
 			description:
-				"Append a typed evidence row to a work ledger ($TORUS_STATE_DIR/work/<slug>.ledger.jsonl). Without slug: the session's active work. With slug: that work — how delegated builders journal gotchas and decisions (the ledger is the plan's shared notepad; rows carry the writer's session id). Events: task-done (verification + evidence), verified (verifiedBy: lead|reviewer; declined lists each declined finding with the fix that retired it; lens verdict rows may also carry lens, verdict, round), blocked (blocker), wave-gate (command + exit code), note (anything durable), converge (cross-wave synthesis). Returns the tail for confirmation.",
+				"Append a typed evidence row to a work ledger ($TORUS_STATE_DIR/work/<slug>.ledger.jsonl). Without slug: the session's active work. With slug: that work — how delegated builders journal gotchas and decisions (the ledger is the spec's shared notepad; rows carry the writer's session id). Events: task-done (verification + evidence), verified (verifiedBy: lead|reviewer; declined lists each declined finding with the fix that retired it; lens verdict rows may also carry lens, verdict, round), blocked (blocker), wave-gate (command + exit code), note (anything durable), converge (cross-wave synthesis). Returns the tail for confirmation.",
 			parameters: Type.Object({
 				event: Type.Union(
 					[
@@ -579,7 +579,7 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_complete",
 				label: "Work Complete",
 				description:
-					"Parent sessions only. Mark the session's active plan execution complete. Machine gate: refuses while ANY column-zero checkbox in the plan is open (`- [ ]`; `- [x]` and `- [~]` both close a task, `~` with a recorded gap) or the plan is missing, listing what remains. On success records elapsed time, appends the complete ledger row, lists gap-closed tasks, and stops the per-turn work block.",
+					"Parent sessions only. Mark the session's active spec execution complete. Machine gate: refuses while ANY column-zero checkbox in the spec is open (`- [ ]`; `- [x]` and `- [~]` both close a task, `~` with a recorded gap) or the spec is missing, listing what remains. On success records elapsed time, appends the complete ledger row, lists gap-closed tasks, and stops the per-turn work block.",
 				parameters: Type.Object({
 					summary: Type.String({
 						description:
@@ -597,13 +597,13 @@ export function registerWork(pi: ExtensionAPI): void {
 					}
 					let markdown: string;
 					try {
-						markdown = readFileSync(active.state.planPath, "utf-8");
+						markdown = readFileSync(active.state.specPath, "utf-8");
 					} catch {
 						return {
 							content: [
 								{
 									type: "text",
-									text: `plan MISSING at ${displayPath(active.state.planPath)} — resolve the plan before completing`,
+									text: `spec MISSING at ${displayPath(active.state.specPath)} — resolve the spec before completing`,
 								},
 							],
 							details: {},
@@ -626,7 +626,7 @@ export function registerWork(pi: ExtensionAPI): void {
 						completedAt: now,
 					};
 					writeWorkState(state);
-					const { tasks } = parsePlanTasks(markdown);
+					const { tasks } = parseSpecTasks(markdown);
 					const ledgerRows = readLedger(state.slug, Number.POSITIVE_INFINITY);
 					appendLedgerEntry(state.slug, {
 						ts: new Date().toISOString(),
@@ -638,7 +638,7 @@ export function registerWork(pi: ExtensionAPI): void {
 					const gapRows = tasks.filter((t) => t.blocked);
 					const body = [
 						"WORK COMPLETE",
-						`PLAN: ${state.planPath}`,
+						`PLAN: ${state.specPath}`,
 						`TASKS: ${tasks.length}/${tasks.length}`,
 						`ELAPSED: ${formatElapsed(now - state.startedAt)}`,
 						`LEDGER ROWS: ${ledgerRows.length}`,

@@ -3,14 +3,14 @@
  *
  * The store is `<cwd>/<issuesPath>/` (`docs/issues` by default, per the
  * `tracker.issuesPath` knob): one directory per plan stem holding
- * the parent `issue.md` and one `NN-<slug>.md` per ticket, numbered in publish order.
- * Markdown a team can read, hand-edit, and commit is the point, so a ticket
+ * the parent `issue.md` and one `NN-<slug>.md` per task issue, numbered in publish order.
+ * Markdown a team can read, hand-edit, and commit is the point, so a task issue
  * file is a header block (`Key: value` lines up to the first blank line), the
  * published body verbatim, the edge and gap facts as lines closing the body
  * block, and a `## Comments` log of dated bullets. The spec records its one
- * label on a `Labels:` line, and so does a ticket published with labels of
+ * label on a `Labels:` line, and so does a task issue published with labels of
  * its own. The triage `State:` and `Category:` lines are header lines
- * `applyState` sets, and a ticket published with a state opens with its
+ * `applyState` sets, and a task issue published with a state opens with its
  * `State:` line; a file that predates them parses exactly as before. Every
  * write reparses the file and rewrites it from its parts, so a file nothing changed in renders
  * byte for byte and a hand edit elsewhere in it survives. Reads normalize a
@@ -24,7 +24,7 @@
  * A write never goes through a symbolic link: a symlinked directory on the
  * store's path (the store root's own directories, the store,
  * or plan directory) refuses it (exit code 2) before anything is created, a
- * symlinked spec or ticket file the store would create refuses it the same
+ * symlinked spec or task issue file the store would create refuses it the same
  * way, and the null-stem listing skips a symlinked plan directory (lstat,
  * not stat).
  * Sync `fs` only, nothing exits the process or touches the stdio streams,
@@ -43,7 +43,7 @@ import {
 import path from "node:path";
 import { hasCode } from "../fsutil.ts";
 import { DEFAULT_ISSUES_PATH, resolveRelativePath } from "./config.ts";
-import type { AttentionItem, Ref, Ticket, TrackerBackend } from "./core.ts";
+import type { AttentionItem, Ref, TaskIssue, TrackerBackend } from "./core.ts";
 import { attentionState } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { ResolvedLabels } from "./labels.ts";
@@ -70,9 +70,9 @@ export interface LocalBackendInput {
 /** The parent file every projection under one stem shares: the plan's spec, an initiative's spec, the same bytes. */
 const ISSUE_FILE_NAME = "issue.md";
 const COMMENTS_HEADING = "## Comments";
-/** A ticket file: `NN-<slug>.md`. */
-const TICKET_FILE_RE = /^(\d+)-.*\.md$/;
-/** The `NN-` prefix of every numbered entry in a plan directory, ticket or not. */
+/** A task issue file: `NN-<slug>.md`. */
+const TASK_ISSUE_FILE_RE = /^(\d+)-.*\.md$/;
+/** The `NN-` prefix of every numbered entry in a plan directory, task issue or not. */
 const NUMBERED_RE = /^(\d+)-/;
 /** A ref on a Blocked by line, written `#n` by the backend or bare `n` by a hand edit. */
 const BLOCKED_BY = "Blocked by:";
@@ -81,7 +81,7 @@ const MAX_SLUG_LENGTH = 40;
 const SEPARATOR_OR_NUL_RE = /[\\/\0]/;
 
 /** One store file split into its three blocks, every line verbatim. */
-interface TicketDoc {
+interface TaskIssueDoc {
 	/** Leading lines up to the first blank line. */
 	header: string[];
 	/** The body block: between that blank line and `## Comments`, trailing blank lines dropped. */
@@ -124,11 +124,11 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		return dir;
 	}
 
-	/** The plan directory and the `Plan:` header must agree: an input naming another plan is refused before anything is written. */
+	/** The plan directory and the `Spec:` header must agree: an input naming another plan is refused before anything is written. */
 	function requirePlan(plan: string, operation: string): void {
 		if (plan === stem) return;
 		throw new TrackerError(
-			`${operation} was given plan ${JSON.stringify(plan)} but this local backend holds plan ${JSON.stringify(stem)}: the plan directory and the Plan: header must agree`,
+			`${operation} was given plan ${JSON.stringify(plan)} but this local backend holds plan ${JSON.stringify(stem)}: the plan directory and the Spec: header must agree`,
 			1,
 		);
 	}
@@ -142,41 +142,41 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			.filter((dir) => lstatKind(dir) === "directory");
 	}
 
-	/** The file of ticket `ref`; when several names map to it (`1-x.md` beside `01-a.md`), the lexicographically smallest, so every write lands in the same file. */
-	function ticketName(dir: string, ref: Ref): string {
+	/** The file of task issue `ref`; when several names map to it (`1-x.md` beside `01-a.md`), the lexicographically smallest, so every write lands in the same file. */
+	function taskIssueName(dir: string, ref: Ref): string {
 		let found: string | null = null;
 		if (existsSync(dir)) {
 			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const match = TICKET_FILE_RE.exec(entry.name);
+				const match = TASK_ISSUE_FILE_RE.exec(entry.name);
 				if (!entry.isFile() || match === null || Number(match[1]) !== ref) continue;
 				if (found === null || byString(entry.name, found) < 0) found = entry.name;
 			}
 		}
 		if (found !== null) return found;
-		throw new TrackerError(`no local ticket #${ref} under ${dir}`, 1);
+		throw new TrackerError(`no local task issue #${ref} under ${dir}`, 1);
 	}
 
-	function update(operation: string, ref: Ref, change: (doc: TicketDoc) => void): void {
+	function update(operation: string, ref: Ref, change: (doc: TaskIssueDoc) => void): void {
 		const dir = writableDir(operation);
-		const name = ticketName(dir, ref);
+		const name = taskIssueName(dir, ref);
 		const doc = parseDoc(readFileSync(path.join(dir, name), "utf8"));
 		change(doc);
 		writeFileSync(path.join(dir, name), renderDoc(doc));
 	}
 
-	function readTickets(dir: string, out: Ticket[]): void {
+	function readTaskIssues(dir: string, out: TaskIssue[]): void {
 		if (!existsSync(dir)) return;
 		for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
 			byString(a.name, b.name),
 		)) {
-			const match = TICKET_FILE_RE.exec(entry.name);
+			const match = TASK_ISSUE_FILE_RE.exec(entry.name);
 			if (!entry.isFile() || match === null) continue;
 			const doc = parseDoc(readFileSync(path.join(dir, entry.name), "utf8"));
 			const task = headerValue(doc.header, "Task");
 			if (task === undefined) continue;
 			out.push({
 				ref: Number(match[1]),
-				plan: headerValue(doc.header, "Plan") ?? "",
+				plan: headerValue(doc.header, "Spec") ?? headerValue(doc.header, "Plan") ?? "",
 				task,
 				wave: parseWave(headerValue(doc.header, "Wave")),
 				title: bodyValue(doc.body, "Delivers"),
@@ -199,11 +199,11 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		return highest + 1;
 	}
 
-	/** The slug, or `-2`, `-3`, ... once an earlier ticket file in the plan directory already carries it. */
+	/** The slug, or `-2`, `-3`, ... once an earlier task issue file in the plan directory already carries it. */
 	function uniqueSlug(dir: string, slug: string): string {
 		const taken = new Set<string>();
 		for (const name of readdirSync(dir)) {
-			const match = TICKET_FILE_RE.exec(name);
+			const match = TASK_ISSUE_FILE_RE.exec(name);
 			if (match !== null) taken.add(name.slice((match[1]?.length ?? 0) + 1, -".md".length));
 		}
 		if (!taken.has(slug)) return slug;
@@ -223,7 +223,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			const label = spec.label ?? input.labels.kind.spec;
 			if (existsSync(file)) {
 				const existing = parseDoc(readFileSync(file, "utf8"));
-				const plan = headerValue(existing.header, "Plan");
+				const plan = headerValue(existing.header, "Spec") ?? headerValue(existing.header, "Plan");
 				if (plan === spec.plan) {
 					// A spec found by its label must be that kind of spec: a plan and a
 					// initiative under one stem would otherwise share a directory.
@@ -237,7 +237,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 					return 0;
 				}
 				throw new TrackerError(
-					`${file} carries Plan: ${plan ?? ""}, not ${spec.plan}; refusing to overwrite it`,
+					`${file} carries Spec: ${plan ?? ""}, not ${spec.plan}; refusing to overwrite it`,
 					1,
 				);
 			}
@@ -251,7 +251,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			}
 			mkdirSync(dir, { recursive: true });
 			const header = [
-				headerLine("Plan", spec.plan),
+				headerLine("Spec", spec.plan),
 				headerLine("Labels", label),
 				headerLine("Status", "open"),
 			];
@@ -267,9 +267,9 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			mkdirSync(dir, { recursive: true });
 			const ref = nextNumber(dir);
 			const name = `${String(ref).padStart(2, "0")}-${uniqueSlug(dir, slugify(ticket.title))}.md`;
-			const doc: TicketDoc = {
+			const doc: TaskIssueDoc = {
 				header: [
-					headerLine("Plan", ticket.plan),
+					headerLine("Spec", ticket.plan),
 					headerLine("Task", ticket.task),
 					headerLine("Wave", ticket.wave === null ? "" : String(ticket.wave)),
 				],
@@ -359,7 +359,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		async updateBody(ref, body) {
 			const dir = writableDir("updateBody");
 			const file =
-				ref === 0 ? path.join(dir, ISSUE_FILE_NAME) : path.join(dir, ticketName(dir, ref));
+				ref === 0 ? path.join(dir, ISSUE_FILE_NAME) : path.join(dir, taskIssueName(dir, ref));
 			let text: string;
 			try {
 				text = readFileSync(file, "utf8");
@@ -380,8 +380,8 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 		},
 
 		async listTickets() {
-			const tickets: Ticket[] = [];
-			for (const dir of planDirs()) readTickets(dir, tickets);
+			const tickets: TaskIssue[] = [];
+			for (const dir of planDirs()) readTaskIssues(dir, tickets);
 			tickets.sort((a, b) => byString(a.plan, b.plan) || a.ref - b.ref);
 			return tickets;
 		},
@@ -431,8 +431,8 @@ function lstatKind(component: string): "symlink" | "directory" | "other" {
 	}
 }
 
-/** A leading BOM and CRLF/CR endings go before the split, as parsePlan does for plans; every write renders LF. */
-function parseDoc(text: string): TicketDoc {
+/** A leading BOM and CRLF/CR endings go before the split, as parseSpec does for specs; every write renders LF. */
+function parseDoc(text: string): TaskIssueDoc {
 	const lines = text
 		.replace(/^\uFEFF/, "")
 		.replace(/\r\n?/g, "\n")
@@ -454,7 +454,7 @@ function parseDoc(text: string): TicketDoc {
 	};
 }
 
-function renderDoc(doc: TicketDoc): string {
+function renderDoc(doc: TaskIssueDoc): string {
 	const lines = [...doc.header, ""];
 	if (doc.body.length > 0) lines.push(...doc.body, "");
 	lines.push(COMMENTS_HEADING, "", ...doc.comments);
@@ -484,7 +484,7 @@ function headerValue(header: string[], key: string): string | undefined {
 	return line === undefined ? undefined : afterColon(line, key);
 }
 
-function setHeader(doc: TicketDoc, key: string, value: string): void {
+function setHeader(doc: TaskIssueDoc, key: string, value: string): void {
 	const index = doc.header.findIndex((candidate) => candidate.startsWith(`${key}:`));
 	if (index === -1) doc.header.push(headerLine(key, value));
 	else doc.header[index] = headerLine(key, value);
@@ -548,7 +548,7 @@ function blockersOf(body: string[]): Ref[] {
 }
 
 /** Rewrites the line as `#n` refs, ascending and deduplicated; a bare ref or a parenthesized note a human wrote there goes. */
-function setBlockedBy(doc: TicketDoc, refs: Ref[]): void {
+function setBlockedBy(doc: TaskIssueDoc, refs: Ref[]): void {
 	const line = `${BLOCKED_BY} ${[...new Set(refs)]
 		.sort((a, b) => a - b)
 		.map((ref) => `#${ref}`)
@@ -558,7 +558,7 @@ function setBlockedBy(doc: TicketDoc, refs: Ref[]): void {
 	else doc.body[index] = line;
 }
 
-function setGap(doc: TicketDoc, reason: string): void {
+function setGap(doc: TaskIssueDoc, reason: string): void {
 	const line = `${GAP} ${reason}`;
 	const index = doc.body.findIndex((candidate) => candidate.startsWith(GAP));
 	if (index === -1) appendFact(doc, line);
@@ -570,7 +570,7 @@ function setGap(doc: TicketDoc, reason: string): void {
  * blank line once the block carries any, so the published body above them
  * reads as it was written.
  */
-function appendFact(doc: TicketDoc, line: string): void {
+function appendFact(doc: TaskIssueDoc, line: string): void {
 	const hasFacts = doc.body.some(
 		(candidate) => candidate.startsWith(BLOCKED_BY) || candidate.startsWith(GAP),
 	);
@@ -583,7 +583,7 @@ function appendFact(doc: TicketDoc, line: string): void {
  * under the bullet with two spaces before every line, a blank one staying
  * blank. The evidence, when there is one, follows as an indented fenced block.
  */
-function appendComment(doc: TicketDoc, text: string, evidence?: string): void {
+function appendComment(doc: TaskIssueDoc, text: string, evidence?: string): void {
 	const [first, ...rest] = text.replace(/\n+$/, "").split("\n");
 	doc.comments.push(`- ${today()} ${first}`);
 	doc.comments.push(...rest.map((line) => (line === "" ? "" : `  ${line}`)));
@@ -632,7 +632,7 @@ function readAttention(labels: ResolvedLabels, dir: string, out: AttentionItem[]
 	for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
 		byString(a.name, b.name),
 	)) {
-		const match = TICKET_FILE_RE.exec(entry.name);
+		const match = TASK_ISSUE_FILE_RE.exec(entry.name);
 		if (!entry.isFile() || match === null) continue;
 		const file = path.join(dir, entry.name);
 		const doc = parseDoc(readFileSync(file, "utf8"));
@@ -658,13 +658,13 @@ function readAttention(labels: ResolvedLabels, dir: string, out: AttentionItem[]
 /** The body's lines with its closing newline dropped, so renderDoc can add exactly one back. */
 /**
  * The ticket body as the file's body block: the header lines the file
- * header already carries (`Plan:`, `Task:`, `Wave:`, in that order at the
+ * header already carries (`Spec:`, `Task:`, `Wave:`, in that order at the
  * top of every body `ticketBody` and `decisionTicketBody` write) and the
  * blank line after them are dropped, so the block opens on `Delivers:`.
  */
 function bodyLines(body: string): string[] {
 	const lines = body.replace(/\r\n?/g, "\n").split("\n");
-	while (/^(?:Plan|Task|Wave):/.test(lines[0] ?? "x")) lines.shift();
+	while (/^(?:Spec|Plan|Task|Wave):/.test(lines[0] ?? "x")) lines.shift();
 	if (lines[0] === "") lines.shift();
 	if (lines.at(-1) === "") lines.pop();
 	return lines;

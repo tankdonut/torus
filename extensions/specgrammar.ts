@@ -1,13 +1,13 @@
 /**
- * torus — plan grammar: the one parser for the plan file grammar.
+ * torus — spec grammar: the one parser for the spec file grammar.
  *
- * The plan skill (skills/torus-plan/SKILL.md) defines the grammar: wave
+ * The plan skill (skills/torus-spec/SKILL.md) defines the grammar: wave
  * headings, one column-zero checkbox task row per task with indented detail
  * lines beneath it, a final verification wave of F-tasks, and a Stopping
- * condition section. `parsePlan` reads a plan's markdown into that shape
+ * condition section. `parseSpec` reads a spec's markdown into that shape
  * (title, sections, waves, and tasks with their detail lines); the `work`
- * tools project the same rows (extensions/work/index.ts parsePlanTasks) for
- * progress and the completion gate, and `lintPlan` is the machine check over
+ * tools project the same rows (extensions/work/index.ts parseSpecTasks) for
+ * progress and the completion gate, and `lintSpec` is the machine check over
  * the same parse: line-addressed violations a CLI or test can assert on.
  *
  * Pure module: no imports, no environment reads. F-task rows are exempt
@@ -23,16 +23,16 @@
  * rows that exist and sit before its own.
  */
 
-export interface PlanLintViolation {
+export interface SpecLintViolation {
 	/** 1-based line number of the offending row; 0 for file-level absence. */
 	line: number;
 	message: string;
 }
 
 /** ` ` is open, `x`/`X` is done, `~` is closed with a recorded gap. */
-export type PlanTaskState = "open" | "done" | "gap";
+export type SpecTaskState = "open" | "done" | "gap";
 
-export interface PlanTask {
+export interface SpecTask {
 	/** The row's `N.` or `F<n>.` prefix without the dot; "" when the row has none. */
 	id: string;
 	/** 1-based line number of the checkbox row. */
@@ -41,29 +41,29 @@ export interface PlanTask {
 	wave: number | null;
 	/** The row text after the marker, without the id prefix. */
 	title: string;
-	state: PlanTaskState;
+	state: SpecTaskState;
 	/** The `Key: value` lines of the task's indented block, keyed exactly as written (the gap reason is the lowercase `blocked by:` key). */
 	detail: Record<string, string>;
 }
 
-export interface PlanWave {
+export interface SpecWave {
 	id: number;
-	tasks: PlanTask[];
+	tasks: SpecTask[];
 }
 
-export interface ParsedPlan {
+export interface ParsedSpec {
 	/** The first H1 with the `Plan — ` prefix removed; "" when there is no H1. */
 	title: string;
 	/** Each `## ` heading's text (trimmed) to its body (trimmed). */
 	sections: Map<string, string>;
 	/** The numbered waves in file order, each with its rows in file order. */
-	waves: PlanWave[];
+	waves: SpecWave[];
 	/** 1-based line of `### Final verification wave`; null when absent. */
 	finalWaveLine: number | null;
 	/** Rows inside the final verification wave, in file order (wave: null). */
-	finalTasks: PlanTask[];
+	finalTasks: SpecTask[];
 	/** Every column-zero task row in file order, whatever heading it sits under. */
-	tasks: PlanTask[];
+	tasks: SpecTask[];
 }
 
 /** Column-zero checkbox rows only — indented rows are detail, not tasks. */
@@ -91,7 +91,7 @@ const BLOCKED_BY_KEY = "Blocked by";
 /** Indented `Key: value` detail line of a task's block. */
 const DETAIL_RE = /^\s+([^:]+):\s*(.*)$/;
 
-const STATE_BY_MARKER: Record<string, PlanTaskState> = {
+const STATE_BY_MARKER: Record<string, SpecTaskState> = {
 	" ": "open",
 	x: "done",
 	X: "done",
@@ -99,7 +99,7 @@ const STATE_BY_MARKER: Record<string, PlanTaskState> = {
 };
 
 /**
- * Parse a plan's markdown into the grammar's shape: the title, the `##`
+ * Parse a spec's markdown into the grammar's shape: the title, the `##`
  * sections, the numbered waves with their task rows, the final verification
  * wave, and every task's indented `Key: value` detail lines. Lines are
  * 1-indexed; a leading BOM and CRLF/CR line endings are normalized first.
@@ -110,13 +110,13 @@ const STATE_BY_MARKER: Record<string, PlanTaskState> = {
  * heading) it is null. Any other `###` heading ends the current wave or
  * final-wave context; a `##` heading does not, matching the lint's rule.
  */
-export function parsePlan(markdown: string): ParsedPlan {
+export function parseSpec(markdown: string): ParsedSpec {
 	const lines = normalizeLines(markdown);
-	const waves: PlanWave[] = [];
-	const finalTasks: PlanTask[] = [];
-	const tasks: PlanTask[] = [];
+	const waves: SpecWave[] = [];
+	const finalTasks: SpecTask[] = [];
+	const tasks: SpecTask[] = [];
 	let finalWaveLine: number | null = null;
-	let wave: PlanWave | null = null;
+	let wave: SpecWave | null = null;
 	let inFinalWave = false;
 
 	for (let i = 0; i < lines.length; i += 1) {
@@ -159,17 +159,17 @@ export function parsePlan(markdown: string): ParsedPlan {
 }
 
 /**
- * Lint a plan's markdown against the plan grammar: wave headings, task
+ * Lint a spec's markdown against the spec grammar: wave headings, task
  * rows with Acceptance: detail lines, a final verification wave with
  * F-task rows, a Stopping condition section, task ids carried by one row
  * each, and `Blocked by` lines naming rows that exist and sit before their
  * own. Violations are 1-indexed by source line (0 for file-level absence),
  * sorted by line, deduplicated.
  */
-export function lintPlan(markdown: string): PlanLintViolation[] {
-	const violations: PlanLintViolation[] = [];
+export function lintSpec(markdown: string): SpecLintViolation[] {
+	const violations: SpecLintViolation[] = [];
 	const add = (line: number, message: string) => violations.push({ line, message });
-	const plan = parsePlan(markdown);
+	const plan = parseSpec(markdown);
 
 	if (plan.waves.length === 0 && plan.finalWaveLine === null) add(0, "no wave heading");
 	if (plan.tasks.length === 0) add(0, "no column-zero task row");
@@ -237,8 +237,8 @@ function parseTask(
 	rowIndex: number,
 	marker: string,
 	text: string,
-	wave: PlanWave | null,
-): PlanTask {
+	wave: SpecWave | null,
+): SpecTask {
 	const idMatch = TASK_ID_RE.exec(text);
 	const id = idMatch?.[1] ?? "";
 	const title = idMatch === null ? text : (idMatch[2] ?? "").trim();
@@ -368,7 +368,7 @@ function parseTitle(lines: string[]): string {
 }
 
 /** F-task rows (`F<n>. <title>`) carry their own detail lines, so no Acceptance: line is required of them; the tracker never publishes them. */
-export function isFTask(task: PlanTask): boolean {
+export function isFTask(task: SpecTask): boolean {
 	return F_TASK_RE.test(task.id === "" ? task.title : `${task.id}. ${task.title}`);
 }
 
@@ -377,16 +377,16 @@ export function isFTask(task: PlanTask): boolean {
  * value split on commas, each item trimmed, empty items dropped. A row
  * without the line names nothing.
  */
-export function taskBlockers(task: PlanTask): string[] {
+export function taskBlockers(task: SpecTask): string[] {
 	return (task.detail[BLOCKED_BY_KEY] ?? "")
 		.split(",")
 		.map((item) => item.trim())
 		.filter((item) => item !== "");
 }
 
-function dedupeByLine(violations: PlanLintViolation[]): PlanLintViolation[] {
+function dedupeByLine(violations: SpecLintViolation[]): SpecLintViolation[] {
 	const seen = new Set<string>();
-	const unique: PlanLintViolation[] = [];
+	const unique: SpecLintViolation[] = [];
 	for (const violation of violations) {
 		const key = `${violation.line}\u0000${violation.message}`;
 		if (seen.has(key)) continue;

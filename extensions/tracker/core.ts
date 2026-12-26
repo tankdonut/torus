@@ -3,29 +3,29 @@
  *
  * Every backend (GitHub through `gh`, or local markdown under
  * `<repo>/docs/issues/`) receives the same three things for a plan: a spec,
- * one ticket per wave task, and the edges between them. A roadmap projects
- * the same way, under the decision labels: a spec, one ticket per planned or
+ * one task issue per wave task, and the edges between them. A roadmap projects
+ * the same way, under the decision labels: a spec, one task issue per planned or
  * in-flight item, and the item's `Depends` edges. This module fixes what
  * those are (`SpecInput`, `TicketInput`), what a backend must do with them
  * (`TrackerBackend`), and what every backend agrees on wherever the bytes
- * live: which tickets a dispatcher may hand out next (`computeFrontier`) and
+ * live: which task issues a dispatcher may hand out next (`computeFrontier`) and
  * the markdown bodies a backend publishes verbatim.
  *
  * Pure module: no imports but types, no I/O, no environment reads.
  */
 
-import type { ParsedPlan, PlanLintViolation, PlanTask } from "../plangrammar.ts";
-import { isFTask } from "../plangrammar.ts";
+import type { ParsedSpec, SpecLintViolation, SpecTask } from "../specgrammar.ts";
+import { isFTask } from "../specgrammar.ts";
 import type { ResolvedLabels } from "./labels.ts";
 import type { Roadmap, RoadmapItem } from "./roadmap.ts";
 
-/** A GitHub issue number, the local ticket file's `NN` as an integer, or `0` for the local spec. */
+/** A GitHub issue number, the local task-issue file's `NN` as an integer, or `0` for the local spec. */
 export type Ref = number;
 
-/** One ticket as a backend lists it: the machine facts the frontier reads, regardless of the store. */
-export interface Ticket {
+/** One task issue as a backend lists it: the machine facts the frontier reads, regardless of the store. */
+export interface TaskIssue {
 	ref: Ref;
-	/** Plan stem the ticket belongs to. */
+	/** Plan stem the task issue belongs to. */
 	plan: string;
 	/** The plan task's id (`1`, `F2`), as written in the `Task:` header. */
 	task: string;
@@ -51,7 +51,7 @@ export interface SpecInput {
 	body: string;
 	/**
 	 * The label in place of the kind's spec label: a roadmap's spec wears the
-	 * decision label, and a rerun finds it by that label and its `Plan:` line.
+	 * decision label, and a rerun finds it by that label and its `Spec:` line.
 	 * Absent on a plan's spec.
 	 */
 	label?: string;
@@ -63,7 +63,7 @@ export interface TicketInput {
 	task: string;
 	wave: number | null;
 	title: string;
-	/** The ticket's markdown body (`ticketBody`). */
+	/** The task issue's markdown body (`taskIssueBody`). */
 	body: string;
 	/**
 	 * The labels of this ticket in place of the kind's ticket label, one per
@@ -186,7 +186,7 @@ export interface TrackerBackend {
 	 * writes nothing and returns false.
 	 */
 	updateBody(ref: Ref, body: string): Promise<boolean>;
-	listTickets(): Promise<Ticket[]>;
+	listTickets(): Promise<TaskIssue[]>;
 	/**
 	 * The raw issues and PRs triage reads, each bucket's raw material: the
 	 * items oldest first, with `reporterActivity` set only where the store
@@ -211,7 +211,7 @@ export interface TrackerBackend {
  * Order: by plan, then wave ascending with null last, then numeric task id
  * ascending with the non-numeric ids after them, sorted by string.
  */
-export function computeFrontier(tickets: Ticket[], stem: string | null): Ticket[] {
+export function computeFrontier(tickets: TaskIssue[], stem: string | null): TaskIssue[] {
 	const pending = new Set(tickets.filter(isPending).map((ticket) => key(ticket.plan, ticket.ref)));
 	return tickets
 		.filter(
@@ -222,7 +222,7 @@ export function computeFrontier(tickets: Ticket[], stem: string | null): Ticket[
 		.sort(compareTickets);
 }
 
-function isPending(ticket: Ticket): boolean {
+function isPending(ticket: TaskIssue): boolean {
 	return ticket.open && !ticket.gap;
 }
 
@@ -230,7 +230,7 @@ function key(plan: string, ref: Ref): string {
 	return JSON.stringify([plan, ref]);
 }
 
-function compareTickets(a: Ticket, b: Ticket): number {
+function compareTickets(a: TaskIssue, b: TaskIssue): number {
 	if (a.plan !== b.plan) return byString(a.plan, b.plan);
 	if (a.wave !== b.wave) {
 		if (a.wave === null) return 1;
@@ -263,15 +263,15 @@ const SPEC_SECTIONS = [
 ];
 
 /**
- * The spec's markdown body: `Plan: <stem>`, then each of the four plan
+ * The spec's markdown body: `Spec: <stem>`, then each of the four plan
  * sections that exists (`## <heading>`, a blank line, the section body
  * verbatim), then `## Tasks` with one open checkbox row per wave task in
  * wave-then-file order. Final verification (F) tasks are verification of the
  * plan, not work it delegates, so they stay out. Blocks are separated by one
  * blank line; the body ends with a single newline.
  */
-export function specBody(plan: ParsedPlan, stem: string): string {
-	const blocks: string[] = [`Plan: ${stem}`];
+export function specBody(plan: ParsedSpec, stem: string): string {
+	const blocks: string[] = [`Spec: ${stem}`];
 	for (const heading of SPEC_SECTIONS) {
 		const section = plan.sections.get(heading);
 		if (section !== undefined) blocks.push(`## ${heading}\n\n${section}`);
@@ -281,7 +281,7 @@ export function specBody(plan: ParsedPlan, stem: string): string {
 	return `${blocks.join("\n\n")}\n`;
 }
 
-function taskRow(task: PlanTask): string {
+function taskRow(task: SpecTask): string {
 	return task.id === "" ? `- [ ] ${task.title}` : `- [ ] ${task.id}. ${task.title}`;
 }
 
@@ -315,7 +315,7 @@ export function detailKey(key: string): string {
 }
 
 /**
- * A ticket's markdown body. Three bare lines open it, `Plan:`, `Task:`, and
+ * A ticket's markdown body. Three bare lines open it, `Spec:`, `Task:`, and
  * `Wave:` (empty for the final verification wave), which markdown folds into
  * one line and every backend reads back by their prefix (`lineValue`). Then
  * `Delivers: <title>` as a paragraph of its own, `Part of #<spec>` when the
@@ -331,9 +331,9 @@ export function detailKey(key: string): string {
  * Blocks are separated by one blank line; the body ends with a single
  * newline.
  */
-export function ticketBody(task: PlanTask, stem: string, spec?: Ref): string {
+export function taskIssueBody(task: SpecTask, stem: string, spec?: Ref): string {
 	const blocks = [
-		`Plan: ${stem}\nTask: ${task.id}\nWave: ${task.wave ?? ""}`,
+		`Spec: ${stem}\nTask: ${task.id}\nWave: ${task.wave ?? ""}`,
 		`Delivers: ${redactPathLines(task.title)}`,
 	];
 	if (spec !== undefined) blocks.push(`Part of #${spec}`);
@@ -345,7 +345,7 @@ export function ticketBody(task: PlanTask, stem: string, spec?: Ref): string {
 /**
  * The detail keys a ticket publishes, in written order, each normalized through `detailKey` and its value through `redactPathLines`: the plan-only keys and the backend's own fact lines stay out, and a key written both ways keeps its first position with the later value.
  */
-function publishedDetails(task: PlanTask): Map<string, string> {
+function publishedDetails(task: SpecTask): Map<string, string> {
 	const published = new Map<string, string>();
 	for (const [raw, value] of Object.entries(task.detail)) {
 		const key = detailKey(raw);
@@ -443,7 +443,7 @@ const PRIVATE_REFUSAL = "; the tracker is public, so write the reference reposit
  * The word budget one logical item of a published value keeps to: a bullet
  * with its continuation lines, or one blank-line-delimited paragraph. A
  * longer item is a prose wall — a sentence run-on a reader cannot scan —
- * and `ticketLint` refuses it.
+ * and `taskLint` refuses it.
  */
 export const PROSE_WALL_WORDS = 60;
 
@@ -500,8 +500,8 @@ export function proseWall(value: string): { words: number; bullet: boolean } | u
 	return flush();
 }
 
-export function ticketLint(plan: ParsedPlan, home = ""): PlanLintViolation[] {
-	const violations: PlanLintViolation[] = [];
+export function taskLint(plan: ParsedSpec, home = ""): SpecLintViolation[] {
+	const violations: SpecLintViolation[] = [];
 	for (const task of plan.waves.flatMap((wave) => wave.tasks)) {
 		if (isFTask(task)) continue;
 		const title = privatePathNames(task.title, home);
@@ -552,10 +552,10 @@ export function ticketLint(plan: ParsedPlan, home = ""): PlanLintViolation[] {
  * (`privatePathNames`), reported at the plan line the leak sits on (the
  * section text is verbatim, so the matched text locates it in the source;
  * a match the source cannot locate reports at the top and names itself in
- * the message). The published keys and titles are `ticketLint`'s half.
+ * the message). The published keys and titles are `taskLint`'s half.
  */
-export function specLint(plan: ParsedPlan, source: string, home = ""): PlanLintViolation[] {
-	const violations: PlanLintViolation[] = [];
+export function specLint(plan: ParsedSpec, source: string, home = ""): SpecLintViolation[] {
+	const violations: SpecLintViolation[] = [];
 	for (const heading of SPEC_SECTIONS) {
 		const section = plan.sections.get(heading);
 		if (section === undefined) continue;
@@ -572,7 +572,7 @@ export function specLint(plan: ParsedPlan, source: string, home = ""): PlanLintV
 }
 
 /**
- * A roadmap's spec body: `Plan: <stem>`, the line a rerun finds the spec by
+ * A roadmap's spec body: `Spec: <stem>`, the line a rerun finds the spec by
  * and every ticket of the projection names, then `Initiative: <stem>`, then
  * the roadmap's gist as the parser read it, one `## Now` / `## Next` / `## Later`
  * section per lane listing `- R<n>. <title> — <status>` in lane order (a
@@ -585,7 +585,7 @@ export function specLint(plan: ParsedPlan, source: string, home = ""): PlanLintV
  * with a single newline.
  */
 export function decisionSpecBody(roadmap: Roadmap, stem: string): string {
-	const blocks = [`Plan: ${stem}\nInitiative: ${stem}`];
+	const blocks = [`Spec: ${stem}\nInitiative: ${stem}`];
 	if (roadmap.gist !== "") blocks.push(roadmap.gist);
 	const byId = new Map(roadmap.items.map((item) => [item.id, item] as const));
 	for (const lane of ["Now", "Next", "Later"] as const) {
@@ -610,17 +610,17 @@ export function decisionSpecBody(roadmap: Roadmap, stem: string): string {
 }
 
 /**
- * A roadmap item's ticket body, shaped like `ticketBody`: `Plan:` and `Task:`
+ * A roadmap item's ticket body, shaped like `taskIssueBody`: `Spec:` and `Task:`
  * (the item's `R<n>`) on the opening lines, then `Delivers: <title>` (the line
  * every backend reads a ticket's title from), `Roadmap status:`, one `Note:`
  * paragraph per note row of the item, `Part of #<spec>` when the spec is an
  * issue, and, after a rule, the item's free prose, each as the roadmap wrote
- * them. As in `ticketBody`, path tokens lose their `:line` suffixes. Ends
+ * them. As in `taskIssueBody`, path tokens lose their `:line` suffixes. Ends
  * with a single newline.
  */
 export function decisionTicketBody(item: RoadmapItem, stem: string, spec?: Ref): string {
 	const blocks = [
-		`Plan: ${stem}\nTask: ${item.id}`,
+		`Spec: ${stem}\nTask: ${item.id}`,
 		`Delivers: ${redactPathLines(item.title)}`,
 		`Roadmap status: ${item.status}`,
 	];
@@ -637,7 +637,7 @@ export function decisionTicketBody(item: RoadmapItem, stem: string, spec?: Ref):
  * nested bullet wrote it (`- blocked by`), else a line saying none was
  * recorded, so a gap never reaches the tracker without a reason.
  */
-export function gapReason(task: PlanTask): string {
+export function gapReason(task: SpecTask): string {
 	const plain = task.detail["blocked by"];
 	if (plain) return plain;
 	const bulleted = task.detail["- blocked by"];

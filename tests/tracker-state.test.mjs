@@ -16,15 +16,15 @@ delete process.env.TORUS_TRACKER;
 process.env.TORUS_HOME = HOME;
 
 const { LABEL_VOCABULARY, resolveLabels } = await import("../extensions/tracker/labels.ts");
-const { parsePlan } = await import("../extensions/plangrammar.ts");
-const { specBody, ticketBody } = await import("../extensions/tracker/core.ts");
+const { parseSpec } = await import("../extensions/specgrammar.ts");
+const { specBody, taskIssueBody } = await import("../extensions/tracker/core.ts");
 const { createGithubBackend } = await import("../extensions/tracker/github.ts");
 const { createLocalBackend } = await import("../extensions/tracker/local.ts");
 
 const REPO = "acme/widgets";
 const STEM = "tracker-plan";
 const LABELS = resolveLabels({ warn: (line) => assert.fail(`unexpected warning: ${line}`) });
-const PARSED = parsePlan(
+const PARSED = parseSpec(
 	readFileSync(new URL("fixtures/tracker-plan.md", import.meta.url), "utf8"),
 );
 const TASK_1 = PARSED.waves[0].tasks[0];
@@ -360,7 +360,7 @@ async function publishOne(backend) {
 			task: TASK_1.id,
 			wave: TASK_1.wave,
 			title: TASK_1.title,
-			body: ticketBody(TASK_1, STEM),
+			body: taskIssueBody(TASK_1, STEM),
 		},
 		[],
 	);
@@ -397,7 +397,7 @@ test("local: applyState gains State and Category lines after the existing keys, 
 	const file = readFileSync(ticketFile(cwd, ref), "utf8");
 	assert.ok(
 		file.startsWith(
-			`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: needs-info\nCategory: bug\n\n`,
+			`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: needs-info\nCategory: bug\n\n`,
 		),
 		file,
 	);
@@ -430,7 +430,7 @@ test("local: a hand-written file that predates the State and Category keys parse
 	const backend = localBackend(cwd);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
 	const dir = path.join(cwd, "docs", "issues", STEM);
-	const legacy = `Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n\nDelivers: a hand-written ticket\n\nBlocked by: #1\n\n## Comments\n\n- 2026-01-01 an older note\n`;
+	const legacy = `Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n\nDelivers: a hand-written ticket\n\nBlocked by: #1\n\n## Comments\n\n- 2026-01-01 an older note\n`;
 	writeFileSync(path.join(dir, "01-legacy.md"), legacy);
 	const [ticket] = await backend.listTickets();
 	assert.equal(ticket.assignee, "Ada");

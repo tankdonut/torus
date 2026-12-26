@@ -8,41 +8,41 @@
  * | Command | Options | Does |
  * |---|---|---|
  * | `init` | none | ensures the labels; writes the pointer `docs/agents/tracker.md` when the repository lacks it; prints the kind, the repo, and the count |
- * | `publish-spec` | `--plan <file>` | lints the plan and publishes it as the spec |
- * | `publish-tickets` | `--plan <file>` | lints, ensures the spec, publishes every wave task the tracker lacks, each under the kind label and the ready-for-agent state |
- * | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one labelled ticket per planned or in-flight item, the `Depends` edges, and the retirement of an item that left those statuses |
- * | `frontier` | `[--plan <file> \| --stem <name>]` | lists the open, unclaimed, unblocked tickets, per plan |
+ * | `publish-spec` | `--spec <file>` | lints the plan and publishes it as the spec |
+ * | `publish-tasks` | `--spec <file>` | lints, ensures the spec, publishes every wave task the tracker lacks, each under the kind label and the ready-for-agent state |
+ * | `publish-decisions` | `--roadmap <file>` | lints the roadmap and projects it: the spec under the decision label, one labelled task issue per planned or in-flight item, the `Depends` edges, and the retirement of an item that left those statuses |
+ * | `frontier` | `[--spec <file> \| --stem <name>]` | lists the open, unclaimed, unblocked task issues, per plan |
  * | `attention` | `[--age <days>]` | lists the triage buckets, each oldest first: the raw issues with no state label, the needs-triage ones, the needs-info ones whose reporter spoke after the label went on, and the two-state conflicts as their own section; PRs are tagged and only external ones listed |
  * | `labels` | none | prints the resolved label vocabulary, one `group role label` line per role: the mapping every query and `state` call uses |
- * | `edge` | `--task <id> --blocked-by <id>` | makes one ticket wait on another |
- * | `close` | `--task <id> [--evidence-file <path>]` | closes a ticket with a dated `Done:` comment and a file as evidence |
- * | `block` | `--task <id> [--reason <text>]` | marks a ticket a gap |
- * | `claim` | `--task <id> [--as <login>]` | assigns a ticket |
- * | `state` | `--state <name> [--category <name>]`, with `--issue <n>` or the ticket form | sets one issue's triage state and/or category |
- * | `brief` | `--evidence-file <path>`, with `--issue <n>` or the ticket form | posts the file as one comment under the AI disclaimer |
- * | `sync` | `--plan <file>` | pushes the plan's checkbox state onto its tickets |
+ * | `edge` | `--task <id> --blocked-by <id>` | makes one task issue wait on another |
+ * | `close` | `--task <id> [--evidence-file <path>]` | closes a task issue with a dated `Done:` comment and a file as evidence |
+ * | `block` | `--task <id> [--reason <text>]` | marks a task issue a gap |
+ * | `claim` | `--task <id> [--as <login>]` | assigns a task issue |
+ * | `state` | `--state <name> [--category <name>]`, with `--issue <n>` or the task issue form | sets one issue's triage state and/or category |
+ * | `brief` | `--evidence-file <path>`, with `--issue <n>` or the task issue form | posts the file as one comment under the AI disclaimer |
+ * | `sync` | `--spec <file>` | pushes the spec's checkbox state onto its task issues |
  *
- * A command names its plan by `--stem <name>` or by `--plan <file>`, whose
+ * A command names its plan by `--stem <name>` or by `--spec <file>`, whose
  * basename without `.md` is the stem; a roadmap is named by `--roadmap
  * <file>`, whose basename is the stem the same way. Only the four publishing
  * commands read the file, so every other command works from the tracker
  * alone. `--cwd <dir>` is the repository the config, git, and the local store
- * read (the invoking directory by default); `--plan`, `--roadmap`, and
+ * read (the invoking directory by default); `--spec`, `--roadmap`, and
  * `--evidence-file` resolve against the invoking directory, never against
  * `--cwd`.
  *
- * `publish-decisions` projects an initiative file the way `publish-tickets`
- * projects a plan, under the decision labels: the spec and the ticket of each
+ * `publish-decisions` projects an initiative file the way `publish-tasks`
+ * projects a plan, under the decision labels: the spec and the task issue of each
  * planned or in-flight item wear `labels.decision.decision` (a typed item's
- * ticket its type's label as well), so the stem is a claim surface like a
- * plan's. Lanes are never projected: a ticket is open or closed as its item's
+ * task issue its type's label as well), so the stem is a claim surface like a
+ * plan's. Lanes are never projected: a task issue is open or closed as its item's
  * status says, and the initiative file stays the source, so no `sync` reads
  * an initiative.
  *
  * The stem is the initiative file's basename without `.md`, so two
  * initiatives in one repository get distinct stems unless they are named
  * alike. Before any write, a projection refuses (exit 2) a stem whose held
- * tickets deliver another initiative's items, naming the first ticket that
+ * task issues deliver another initiative's items, naming the first task issue that
  * does and both titles.
  *
  * `main` returns the exit status and writes through the injected sinks:
@@ -52,7 +52,7 @@
  * `<plan>:<line>: <message>` line per violation and exits 2; an initiative
  * file that fails its lint is one error (exit 2) carrying the same line per
  * violation.
- * A publish-tickets that fails once the tracker phase began adds one line
+ * A publish-tasks that fails once the tracker phase began adds one line
  * saying the rerun resumes, and so does a publish-decisions that fails there.
  * Anything else exits 1.
  */
@@ -63,15 +63,15 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { hasCode, hasSymlinkInPath } from "../fsutil.ts";
-import type { ParsedPlan } from "../plangrammar.ts";
-import { lintPlan, parsePlan, taskBlockers } from "../plangrammar.ts";
+import type { ParsedSpec } from "../specgrammar.ts";
+import { lintSpec, parseSpec, taskBlockers } from "../specgrammar.ts";
 import type { TrackerConfig } from "./config.ts";
 import { resolveTrackerConfig } from "./config.ts";
 import type {
 	AttentionItem,
 	Ref,
 	SpecInput,
-	Ticket,
+	TaskIssue,
 	TrackerBackend,
 	TriageChange,
 } from "./core.ts";
@@ -83,8 +83,8 @@ import {
 	redactPathLines,
 	specBody,
 	specLint,
-	ticketBody,
-	ticketLint,
+	taskIssueBody,
+	taskLint,
 } from "./core.ts";
 import { TrackerError } from "./errors.ts";
 import type { RunGh } from "./github.ts";
@@ -95,19 +95,21 @@ import {
 	defaultRunGh,
 } from "./github.ts";
 import type { ResolvedLabels } from "./labels.ts";
-import { LABEL_VOCABULARY } from "./labels.ts";
+import { LABEL_VOCABULARY, LEGACY_TICKET_LABEL } from "./labels.ts";
 import { createLocalBackend, validateStem } from "./local.ts";
 import type { Roadmap, RoadmapItem } from "./roadmap.ts";
 import { parseRoadmap } from "./roadmap.ts";
 
 export interface CliIo {
-	/** The invoking working directory: `--plan`, `--roadmap`, and `--evidence-file` resolve against it. */
+	/** The invoking working directory: `--spec`, `--roadmap`, and `--evidence-file` resolve against it. */
 	cwd: string;
 	stdout: (s: string) => void;
 	stderr: (s: string) => void;
 }
 
 const OPTIONS = {
+	/** The spec file; `plan` is the retired spelling, read as an alias. */
+	spec: { type: "string" },
 	plan: { type: "string" },
 	roadmap: { type: "string" },
 	stem: { type: "string" },
@@ -125,6 +127,8 @@ const OPTIONS = {
 } as const;
 
 interface Values {
+	spec?: string;
+	/** Retired spelling of `spec`, accepted as an alias. */
 	plan?: string;
 	roadmap?: string;
 	stem?: string;
@@ -143,39 +147,39 @@ interface Values {
 
 const USAGE = {
 	init: "publish init [--cwd <dir>]",
-	"publish-spec": "publish publish-spec --plan <file> [--cwd <dir>]",
-	"publish-tickets": "publish publish-tickets --plan <file> [--cwd <dir>]",
+	"publish-spec": "publish publish-spec --spec <file> [--cwd <dir>]",
+	"publish-tasks": "publish publish-tasks --spec <file> [--cwd <dir>]",
 	"publish-decisions": "publish publish-decisions --roadmap <file> [--cwd <dir>]",
-	frontier: "publish frontier [--plan <file> | --stem <name>] [--cwd <dir>]",
+	frontier: "publish frontier [--spec <file> | --stem <name>] [--cwd <dir>]",
 	attention: "publish attention [--age <days>] [--cwd <dir>]",
 	labels: "publish labels [--cwd <dir>]",
-	edge: "publish edge (--plan <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
+	edge: "publish edge (--spec <file> | --stem <name>) --task <id> --blocked-by <id> [--cwd <dir>]",
 	close:
-		"publish close (--plan <file> | --stem <name>) --task <id> [--evidence-file <path>] [--cwd <dir>]",
+		"publish close (--spec <file> | --stem <name>) --task <id> [--evidence-file <path>] [--cwd <dir>]",
 	block:
-		"publish block (--plan <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
-	claim: "publish claim (--plan <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
+		"publish block (--spec <file> | --stem <name>) --task <id> [--reason <text>] [--cwd <dir>]",
+	claim: "publish claim (--spec <file> | --stem <name>) --task <id> [--as <login>] [--cwd <dir>]",
 	state:
-		"publish state (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--force] [--cwd <dir>]",
+		"publish state (--issue <n> | (--spec <file> | --stem <name>) --task <id>) --state <name> [--category <name>] [--force] [--cwd <dir>]",
 	brief:
-		"publish brief (--issue <n> | (--plan <file> | --stem <name>) --task <id>) --evidence-file <path> [--cwd <dir>]",
-	sync: "publish sync --plan <file> [--cwd <dir>]",
+		"publish brief (--issue <n> | (--spec <file> | --stem <name>) --task <id>) --evidence-file <path> [--cwd <dir>]",
+	sync: "publish sync --spec <file> [--cwd <dir>]",
 } as const;
 
 type Command = keyof typeof USAGE;
-type PlanCommand = "publish-spec" | "publish-tickets" | "sync";
+type PlanCommand = "publish-spec" | "publish-tasks" | "sync";
 type TicketCommand = "edge" | "close" | "block" | "claim";
 
 const COMMANDS_USAGE = `usage: publish <${Object.keys(USAGE).join(" | ")}> ...`;
 
-/** One validated invocation. `repo` is the resolved `--cwd`; `stem` is the plan every ticket names, null when the command reads every plan; the triage commands carry a `target` instead. */
+/** One validated invocation. `repo` is the resolved `--cwd`; `stem` is the plan every task issue names, null when the command reads every plan; the triage commands carry a `target` instead. */
 type Invocation =
 	| { command: "init"; repo: string; stem: null }
 	| { command: "frontier"; repo: string; stem: string | null }
 	| { command: "attention"; repo: string; stem: null; age: number | undefined }
 	| { command: "labels"; repo: string; stem: null }
 	| { command: "publish-spec"; repo: string; stem: string; planFile: string }
-	| { command: "publish-tickets"; repo: string; stem: string; planFile: string }
+	| { command: "publish-tasks"; repo: string; stem: string; planFile: string }
 	| { command: "publish-decisions"; repo: string; stem: string; roadmapFile: string }
 	| { command: "sync"; repo: string; stem: string; planFile: string }
 	| { command: "edge"; repo: string; stem: string; task: string; blockedBy: string }
@@ -192,12 +196,12 @@ type Invocation =
 	  }
 	| { command: "brief"; repo: string; target: Target; evidenceFile: string };
 
-/** What a `state` or `brief` invocation addresses: a raw issue or PR number, or one published ticket. */
+/** What a `state` or `brief` invocation addresses: a raw issue or PR number, or one published task issue. */
 type Target = { kind: "issue"; number: number } | { kind: "ticket"; stem: string; task: string };
 
 /** The commands that read the plan file; `planFile` is as written on the command line and resolves against the invoking directory, as `publish-decisions` reads its `roadmapFile`. */
 type PlanInvocation = Extract<Invocation, { planFile: string }>;
-type PublishInvocation = Extract<PlanInvocation, { command: "publish-spec" | "publish-tickets" }>;
+type PublishInvocation = Extract<PlanInvocation, { command: "publish-spec" | "publish-tasks" }>;
 type Of<C extends Command> = Extract<Invocation, { command: C }>;
 interface PlanShape<C extends PlanCommand> {
 	command: C;
@@ -216,14 +220,14 @@ interface TicketShape<C extends TicketCommand> {
 const NO_REASON = "gap closed, no reason recorded";
 
 /**
- * The last stderr line of a publish-tickets or a publish-decisions that
+ * The last stderr line of a publish-tasks or a publish-decisions that
  * failed inside the tracker phase with exit 1: the command is safe to rerun.
- * The tracker is read before the first write, so a rerun reuses every ticket
+ * The tracker is read before the first write, so a rerun reuses every task issue
  * it already holds instead of creating it twice, and restates the parent and
  * blockers of one whose create landed without them.
  */
-function resumeHint(command: "publish-tickets" | "publish-decisions"): string {
-	return `rerun ${command} to resume: tickets the tracker already holds are reused, and one missing its parent or blockers has them restated`;
+function resumeHint(command: "publish-tasks" | "publish-decisions"): string {
+	return `rerun ${command} to resume: task issues the tracker already holds are reused, and one missing its parent or blockers has them restated`;
 }
 
 /** Variables a git hook or a worktree session leaves behind that would redirect a git lookup to another repository. */
@@ -232,7 +236,7 @@ const GIT_REDIRECTS = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON
 /**
  * The backend plus the one fact `TrackerBackend` cannot report: `publishSpec`
  * returns the same ref for a spec it created and for one it found, and
- * publish-tickets prints the spec line only for a created one. So the CLI
+ * publish-tasks prints the spec line only for a created one. So the CLI
  * looks itself: the local store keeps a plan's spec at
  * `<repo>/docs/issues/<stem>/issue.md`, and on GitHub the runner the CLI
  * injects counts the `issue create` calls.
@@ -246,7 +250,7 @@ interface Context {
 	io: CliIo;
 	config: TrackerConfig;
 	/** Builds the backend for the command; `main` disposes it before returning. */
-	open(plan?: ParsedPlan): Tracker;
+	open(plan?: ParsedSpec): Tracker;
 }
 
 export async function main(args: string[], io: CliIo): Promise<number> {
@@ -276,7 +280,7 @@ async function run(
 		return 0;
 	}
 	const spacingMs = config.kind === "github" ? spacingOverride() : undefined;
-	/** The stem the invocation scopes to: the plan and ticket commands name one, and a triage command's ticket target does. */
+	/** The stem the invocation scopes to: the plan and task issue commands name one, and a triage command's task issue target does. */
 	const stem =
 		"stem" in invocation
 			? invocation.stem
@@ -298,8 +302,8 @@ async function run(
 			return await init(ctx, invocation);
 		case "publish-spec":
 			return await publishSpec(ctx, invocation);
-		case "publish-tickets":
-			return await publishTickets(ctx, invocation);
+		case "publish-tasks":
+			return await publishTasks(ctx, invocation);
 		case "publish-decisions":
 			return await publishDecisions(ctx, invocation);
 		case "sync":
@@ -338,7 +342,9 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 		io.stderr(`tracker: ${describe(error)}\n${COMMANDS_USAGE}\n`);
 		return undefined;
 	}
-	const [name, ...extra] = parsed.positionals;
+	const [rawName, ...extra] = parsed.positionals;
+	// `publish-tickets` is the retired spelling of `publish-tasks`; it runs identically.
+	const name = rawName === "publish-tickets" ? "publish-tasks" : rawName;
 	if (name === undefined || !isCommand(name)) {
 		const shown = name === undefined ? "(none given)" : JSON.stringify(name);
 		io.stderr(`tracker: unknown command ${shown}\n${COMMANDS_USAGE}\n`);
@@ -350,7 +356,7 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 	}
 	const values: Values = parsed.values;
 	const repo = values.cwd === undefined ? io.cwd : path.resolve(io.cwd, values.cwd);
-	const planFile = values.plan;
+	const planFile = values.spec ?? values.plan;
 	const fromPlan = planFile === undefined ? undefined : stemOf(planFile);
 	const hint = (missing: string): undefined => {
 		io.stderr(`usage: ${USAGE[name]} (${missing} is missing)\n`);
@@ -374,7 +380,7 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 			return { command: name, repo, stem: null };
 		case "publish-spec":
 			return planInvocation(name, values, planFile, repo, hint);
-		case "publish-tickets":
+		case "publish-tasks":
 			return planInvocation(name, values, planFile, repo, hint);
 		case "publish-decisions": {
 			const roadmapFile = values.roadmap;
@@ -433,7 +439,7 @@ function stemOf(planFile: string): string {
 	return base.endsWith(".md") ? base.slice(0, -".md".length) : base;
 }
 
-/** The invocation of a command that reads the plan file, or undefined after the `--plan` hint was printed. */
+/** The invocation of a command that reads the plan file, or undefined after the `--spec` hint was printed. */
 function planInvocation<C extends PlanCommand>(
 	command: C,
 	values: Values,
@@ -441,12 +447,12 @@ function planInvocation<C extends PlanCommand>(
 	repo: string,
 	hint: (missing: string) => undefined,
 ): PlanShape<C> | undefined {
-	if (planFile === undefined) return hint("--plan <file>");
+	if (planFile === undefined) return hint("--spec <file>");
 	return { command, repo, stem: values.stem ?? stemOf(planFile), planFile };
 }
 
 /**
- * The part every one-ticket command shares once its required flags are
+ * The part every one-task-issue command shares once its required flags are
  * present: the stem (`--stem`, or the plan file's) and `--task`. Undefined
  * after the missing flag's hint was printed through `hint`.
  */
@@ -458,7 +464,7 @@ function ticketInvocation<C extends TicketCommand>(
 	hint: (missing: string) => undefined,
 ): TicketShape<C> | undefined {
 	const stem = values.stem ?? fromPlan;
-	if (stem === undefined) return hint("--plan <file> or --stem <name>");
+	if (stem === undefined) return hint("--spec <file> or --stem <name>");
 	const task = values.task;
 	if (task === undefined) return hint("--task <id>");
 	return { command, repo, stem, task };
@@ -466,9 +472,9 @@ function ticketInvocation<C extends TicketCommand>(
 
 /**
  * The issue a `state` or `brief` invocation addresses: `--issue <n>`, or the
- * ticket form (`--stem` or `--plan` plus `--task`). Undefined after the
+ * task issue form (`--stem` or `--spec` plus `--task`). Undefined after the
  * reason reached stderr: the two forms mixed, a non-numeric `--issue`, or a
- * missing piece of the ticket form.
+ * missing piece of the task issue form.
  */
 function targetOf(
 	command: "state" | "brief",
@@ -481,10 +487,11 @@ function targetOf(
 	const ticketForm =
 		values.task !== undefined ||
 		values.stem !== undefined ||
+		values.spec !== undefined ||
 		values.plan !== undefined ||
 		fromPlan !== undefined;
 	if (issue !== undefined && ticketForm) {
-		return hint("--issue <n> or the ticket form, not both");
+		return hint("--issue <n> or the task issue form, not both");
 	}
 	if (issue !== undefined) {
 		if (!/^\d+$/.test(issue)) {
@@ -496,7 +503,7 @@ function targetOf(
 		return { kind: "issue", number: Number(issue) };
 	}
 	const stem = values.stem ?? fromPlan;
-	if (stem === undefined) return hint("--issue <n> or (--plan <file> | --stem <name>) --task <id>");
+	if (stem === undefined) return hint("--issue <n> or (--spec <file> | --stem <name>) --task <id>");
 	const task = values.task;
 	if (task === undefined) return hint("--task <id>");
 	return { kind: "ticket", stem, task };
@@ -547,7 +554,7 @@ function buildTracker(
 	config: TrackerConfig,
 	repo: string,
 	stem: string | null,
-	plan: ParsedPlan | undefined,
+	plan: ParsedSpec | undefined,
 	spacingMs: number | undefined,
 ): Tracker {
 	if (config.kind === "github") {
@@ -666,8 +673,8 @@ function trackerPointer(config: TrackerConfig): string {
 		"# Tracker",
 		"",
 		github
-			? "The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one ticket per wave task. Raw issues and external pull requests go through triage on the same tracker."
-			: `The tracker keeps torus plans as committed markdown under \`${config.issuesPath}/\`: one spec per plan, one ticket per wave task. Triage applies to those tickets; the store holds no raw issues.`,
+			? "The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one task issue per wave task. Raw issues and external pull requests go through triage on the same tracker."
+			: `The tracker keeps torus plans as committed markdown under \`${config.issuesPath}/\`: one spec per plan, one task issue per wave task. Triage applies to those task issues; the store holds no raw issues.`,
 		"",
 		"This file points at the backend, the label vocabulary, and the conventions without copying any of them. `init` wrote it and leaves it alone from then on, so edit it freely.",
 		"",
@@ -694,7 +701,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"The CLI is `skills/torus-publish/bin/publish.mjs` (`<skill dir of torus-publish>` above is its directory, wherever the harness installed the skill). The command prints one `group role label` line per role, the mapping every query and every `state` call uses, resolved from the torus config exactly as the CLI resolves it.",
 		github
 			? "`init` from the same CLI creates every label the repository lacks, so the repository's own labels are the vocabulary in use."
-			: "The local store keeps no labels: the `State:` and `Category:` lines of each ticket file carry these names.",
+			: "The local store keeps no labels: the `State:` and `Category:` lines of each task issue file carry these names.",
 		"- Read `skills/torus-publish/SKILL.md` for what each role means.",
 		"",
 		"`tracker.labels` in the torus config renames a role per repository, so resolve the vocabulary before you query by label.",
@@ -707,11 +714,11 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		"- Refer to an issue by its title, so the reader learns what you mean without opening the tracker.",
 		"- Open every AI comment with the disclaimer below. `brief` adds it for you.",
-		"- Keep file paths and code snippets out of text bound for a ticket, because they go stale, and point at nothing that lives only in a plan file: a ticket is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.",
-		"- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-plan route (torus-plan writes the plan, publish projects it). A third route does not exist: an issue shaped like a ticket but carrying no `Plan:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.",
+		"- Keep file paths and code snippets out of text bound for a task issue, because they go stale, and point at nothing that lives only in the spec file: a task issue is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.",
+		"- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-plan route (torus-plan writes the plan, publish projects it). A third route does not exist: an issue shaped like a task issue but carrying no `Spec:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.",
 		github
-			? "- A kind label, the one publish applies per spec and per ticket, is publish output: never hand-apply one. Take a route instead: plan the work as a one-task mini-plan and publish it, or keep it a raw issue and brief it."
-			: "- A ticket file exists only as publish output: never hand-write one outside the grammar. Route the work through torus-plan's one-task mini-plan and publish it, so the file carries the `Plan:` and `Task:` lines the machinery reads.",
+			? "- A kind label, the one publish applies per spec and per task issue, is publish output: never hand-apply one. Take a route instead: plan the work as a one-task mini-plan and publish it, or keep it a raw issue and brief it."
+			: "- A task issue file exists only as publish output: never hand-write one outside the grammar. Route the work through torus-plan's one-task mini-plan and publish it, so the file carries the `Spec:` and `Task:` lines the machinery reads.",
 		"",
 		"The disclaimer:",
 		"",
@@ -741,7 +748,7 @@ async function publishSpec({ io, open }: Context, inv: PublishInvocation): Promi
 	return 0;
 }
 
-async function publishTickets(
+async function publishTasks(
 	{ config, io, open }: Context,
 	inv: PublishInvocation,
 ): Promise<number> {
@@ -751,7 +758,7 @@ async function publishTickets(
 	const repeated = ids.find((id, index) => ids.indexOf(id) !== index);
 	if (repeated !== undefined) {
 		throw new TrackerError(
-			`task ${repeated} appears more than once in the plan; publish-tickets refuses`,
+			`task ${repeated} appears more than once in the spec; publish-tasks refuses`,
 			1,
 		);
 	}
@@ -761,7 +768,7 @@ async function publishTickets(
 		await publishPlan(plan, tracker, inv.stem, config.kind === "github", io);
 	} catch (error) {
 		const status = report(error, io);
-		io.stderr(`${resumeHint("publish-tickets")}\n`);
+		io.stderr(`${resumeHint("publish-tasks")}\n`);
 		return status;
 	}
 	return 0;
@@ -770,7 +777,7 @@ async function publishTickets(
 /**
  * `publish-decisions`: the lint and the publish limits refuse before the
  * tracker opens, then the projection runs. A failure (exit 1) once the
- * tracker phase began adds the resume line, as publish-tickets does; a
+ * tracker phase began adds the resume line, as publish-tasks does; a
  * refusal there, a stem that names a spec published under another label or
  * whose tickets deliver another initiative's items (exit 2), stands alone,
  * since a rerun would be refused the same way.
@@ -802,8 +809,8 @@ async function publishDecisions(
 }
 
 /**
- * The projection itself. The tracker's tickets are read first and the stem
- * is refused when a held ticket delivers another initiative's item
+ * The projection itself. The tracker's task issues are read first and the stem
+ * is refused when a held task issue delivers another initiative's item
  * (`refuseForeignTickets`), before anything is written. Then the spec is
  * ensured, and its map body refreshed when the initiative moved since the
  * last render (`map <stem> -> #<ref>` printed only then); a ticket is
@@ -843,7 +850,7 @@ async function publishRoadmap(
 	if (await backend.updateBody(spec.ref, decisionSpecBody(roadmap, stem))) {
 		io.stdout(`map ${stem} -> #${spec.ref}\n`);
 	}
-	const projected: Array<{ item: RoadmapItem; ref: Ref; held: Ticket | undefined }> = [];
+	const projected: Array<{ item: RoadmapItem; ref: Ref; held: TaskIssue | undefined }> = [];
 	for (const item of roadmap.items.filter(isOpen)) {
 		const known = held.get(key(stem, item.id));
 		if (known !== undefined) {
@@ -861,7 +868,7 @@ async function publishRoadmap(
 			},
 			[],
 		);
-		io.stdout(`publish-ticket ${item.id} -> #${ref}\n`);
+		io.stdout(`publish-task ${item.id} -> #${ref}\n`);
 		projected.push({ item, ref, held: undefined });
 	}
 	const refOf = (id: string): Ref | undefined =>
@@ -911,7 +918,7 @@ function isOpen(item: RoadmapItem): boolean {
  * ticket of an id the initiative no longer lists is not this run's to touch,
  * so it is not checked.
  */
-function refuseForeignTickets(held: Map<string, Ticket>, roadmap: Roadmap, stem: string): void {
+function refuseForeignTickets(held: Map<string, TaskIssue>, roadmap: Roadmap, stem: string): void {
 	const items = new Map(roadmap.items.map((item) => [key(stem, item.id), item]));
 	for (const [id, ticket] of held) {
 		const item = items.get(id);
@@ -974,7 +981,7 @@ const MAX_BLOCKERS_PER_TICKET = 50;
  * when an earlier task row carries it, the only rows that resolve to a
  * ticket.
  */
-function refuseOverLimits(plan: ParsedPlan): void {
+function refuseOverLimits(plan: ParsedSpec): void {
 	assertPublishLimits(plan.waves);
 	const published = new Set<string>();
 	let previousWave: string[] = [];
@@ -1005,7 +1012,7 @@ function refuseOverLimits(plan: ParsedPlan): void {
  * beside the ticket, so there the line is left out.
  */
 async function publishPlan(
-	plan: ParsedPlan,
+	plan: ParsedSpec,
 	tracker: Tracker,
 	stem: string,
 	specIsIssue: boolean,
@@ -1039,12 +1046,12 @@ async function publishPlan(
 					task: task.id,
 					wave: wave.id,
 					title: task.title,
-					body: ticketBody(task, stem, specIsIssue ? spec.ref : undefined),
+					body: taskIssueBody(task, stem, specIsIssue ? spec.ref : undefined),
 					state: PUBLISHED_TICKET_STATE,
 				},
 				blockers,
 			);
-			io.stdout(`publish-ticket ${task.id} -> #${ref}\n`);
+			io.stdout(`publish-task ${task.id} -> #${ref}\n`);
 			refOf.set(task.id, ref);
 			waveRefs.push(ref);
 		}
@@ -1061,7 +1068,7 @@ async function publishPlan(
  */
 async function rewire(
 	backend: TrackerBackend,
-	ticket: Ticket,
+	ticket: TaskIssue,
 	blockers: Ref[],
 	parent: Ref,
 	io: CliIo,
@@ -1077,7 +1084,7 @@ async function rewire(
 }
 
 async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
-	const plan = parsePlan(readInvokedFile("plan", inv.planFile, io));
+	const plan = parseSpec(readInvokedFile("spec", inv.planFile, io));
 	const { backend } = open(plan);
 	const tickets = await ticketsOf(backend, inv.stem);
 	const date = today();
@@ -1135,7 +1142,7 @@ async function frontier({ io, open }: Context, stem: string | null): Promise<num
 		io.stdout("frontier: none\n");
 		return 0;
 	}
-	const byPlan = new Map<string, Ticket[]>();
+	const byPlan = new Map<string, TaskIssue[]>();
 	for (const ticket of frontier) {
 		const group = byPlan.get(ticket.plan);
 		if (group === undefined) byPlan.set(ticket.plan, [ticket]);
@@ -1170,7 +1177,11 @@ async function attention({ io, open, config }: Context, age: number | undefined)
 	const needsTriage: AttentionItem[] = [];
 	const needsInfo: AttentionItem[] = [];
 	const conflicts: AttentionItem[] = [];
-	const kindLabels = new Set([config.labels.kind.spec, config.labels.kind.ticket]);
+	const kindLabels = new Set([
+		config.labels.kind.spec,
+		config.labels.kind.task,
+		LEGACY_TICKET_LABEL,
+	]);
 	for (const item of items) {
 		if (age !== undefined && !olderThan(item.createdAt, age)) continue;
 		if (item.isPr && item.authorAssociation !== null && INSIDERS.has(item.authorAssociation)) {
@@ -1353,14 +1364,14 @@ function refuseRawIssue(config: TrackerConfig, target: Target): void {
 }
 
 /** The plan's tickets as the tracker lists them: every ticket carries its plan stem, so the stem is the filter. */
-async function ticketsOf(backend: TrackerBackend, stem: string): Promise<Ticket[]> {
+async function ticketsOf(backend: TrackerBackend, stem: string): Promise<TaskIssue[]> {
 	return (await backend.listTickets()).filter((ticket) => ticket.plan === stem);
 }
 
-function ticketOf(tickets: Ticket[], id: string): Ticket {
+function ticketOf(tickets: TaskIssue[], id: string): TaskIssue {
 	const ticket = tickets.find((candidate) => candidate.task === id);
 	if (ticket === undefined)
-		throw new TrackerError(`task ${id} is not published; run publish-tickets`, 1);
+		throw new TrackerError(`task ${id} is not published; run publish-tasks`, 1);
 	return ticket;
 }
 
@@ -1368,12 +1379,12 @@ function key(plan: string, task: string): string {
 	return `${plan}\u0000${task}`;
 }
 
-function specOf(stem: string, plan: ParsedPlan): SpecInput {
+function specOf(stem: string, plan: ParsedSpec): SpecInput {
 	return { plan: stem, title: plan.title, body: specBody(plan, stem) };
 }
 
-/** The text of a file the command line named (`--plan`, `--roadmap`), resolved against the invoking directory; one that cannot be read is a failure naming it. */
-function readInvokedFile(what: "plan" | "roadmap", file: string, io: CliIo): string {
+/** The text of a file the command line named (`--spec`, `--roadmap`), resolved against the invoking directory; one that cannot be read is a failure naming it. */
+function readInvokedFile(what: "spec" | "roadmap", file: string, io: CliIo): string {
 	try {
 		return readFileSync(path.resolve(io.cwd, file), "utf8");
 	} catch (error) {
@@ -1383,17 +1394,17 @@ function readInvokedFile(what: "plan" | "roadmap", file: string, io: CliIo): str
 
 /**
  * The parsed plan once it passes both lints: the plan grammar's
- * (`lintPlan`) and the ticket-bound one (`ticketLint`, the publish gate).
+ * (`lintSpec`) and the ticket-bound one (`taskLint`, the publish gate).
  * Null after the violations reached stderr, one `<plan>:<line>: <message>`
  * line each: the caller returns 2 and nothing is written.
  */
-function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedPlan | null {
-	const source = readInvokedFile("plan", inv.planFile, io);
-	const plan = parsePlan(source);
+function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedSpec | null {
+	const source = readInvokedFile("spec", inv.planFile, io);
+	const plan = parseSpec(source);
 	const home = homedir();
 	const violations = [
-		...lintPlan(source),
-		...ticketLint(plan, home),
+		...lintSpec(source),
+		...taskLint(plan, home),
 		...specLint(plan, source, home),
 	].sort((a, b) => a.line - b.line);
 	for (const violation of violations) {

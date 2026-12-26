@@ -28,7 +28,7 @@ const { TrackerError } = await import("../extensions/tracker/errors.ts");
 const { LABEL_VOCABULARY, resolveLabels } = await import("../extensions/tracker/labels.ts");
 const { resolveTrackerConfig } = await import("../extensions/tracker/config.ts");
 const { _resetConfigCache, configFilePath } = await import("../extensions/config/loader.ts");
-const { parsePlan } = await import("../extensions/plangrammar.ts");
+const { parseSpec } = await import("../extensions/specgrammar.ts");
 const {
 	computeFrontier,
 	detailKey,
@@ -37,13 +37,13 @@ const {
 	redactPathLines,
 	specBody,
 	specLint,
-	ticketBody,
-	ticketLint,
+	taskIssueBody,
+	taskLint,
 } = await import("../extensions/tracker/core.ts");
 const { createLocalBackend } = await import("../extensions/tracker/local.ts");
 
 const DEFAULT_LABELS = {
-	kind: { spec: "torus:spec", ticket: "torus:ticket" },
+	kind: { spec: "torus:spec", task: "torus:task" },
 	execution: { gap: "torus:gap" },
 	state: {
 		"needs-triage": "needs-triage",
@@ -133,14 +133,14 @@ test("labels: the vocabulary holds the fifteen labels across the five groups", (
 			role: "spec",
 			label: "torus:spec",
 			color: "5319E7",
-			description: "A torus plan published as the parent issue",
+			description: "A torus spec published as the parent issue",
 		},
 		{
 			group: "kind",
-			role: "ticket",
-			label: "torus:ticket",
+			role: "task",
+			label: "torus:task",
 			color: "0075CA",
-			description: "One wave task of a published plan",
+			description: "One wave task of a published spec",
 		},
 		{
 			group: "execution",
@@ -204,7 +204,7 @@ test("labels: the vocabulary holds the fifteen labels across the five groups", (
 			role: "decision",
 			label: "torus:decision",
 			color: "5319E7",
-			description: "A decision ticket projected from an initiative",
+			description: "A decision task issue projected from an initiative",
 		},
 		{
 			group: "decision",
@@ -247,11 +247,11 @@ test("labels: no overrides resolves the defaults without warning", () => {
 test("labels: a user group override wins whole over the project's for that group only", () => {
 	const out = sink();
 	const resolved = resolveLabels({
-		user: { tracker: { labels: { kind: { spec: "acme:plan", ticket: "acme:task" } } } },
+		user: { tracker: { labels: { kind: { spec: "acme:plan", task: "acme:task" } } } },
 		project: {
 			tracker: {
 				labels: {
-					kind: { spec: "proj:plan", ticket: "proj:task" },
+					kind: { spec: "proj:plan", task: "proj:task" },
 					execution: { gap: "proj:gap" },
 				},
 			},
@@ -260,7 +260,7 @@ test("labels: a user group override wins whole over the project's for that group
 	});
 	assert.deepEqual(resolved, {
 		...DEFAULT_LABELS,
-		kind: { spec: "acme:plan", ticket: "acme:task" },
+		kind: { spec: "acme:plan", task: "acme:task" },
 		execution: { gap: "proj:gap" },
 	});
 	assert.equal(out.lines.length, 0);
@@ -279,20 +279,20 @@ test("labels: a project-only override applies", () => {
 test("labels: an override colliding with a default name falls back with one warning naming the group", () => {
 	const out = sink();
 	const resolved = resolveLabels({
-		user: { tracker: { labels: { execution: { gap: "torus:ticket" } } } },
+		user: { tracker: { labels: { execution: { gap: "torus:spec" } } } },
 		warn: out.stderr,
 	});
 	assert.deepEqual(resolved, DEFAULT_LABELS);
 	assert.equal(out.lines.length, 1);
 	assert.match(out.lines[0], /execution/);
-	assert.match(out.lines[0], /"torus:ticket"/);
+	assert.match(out.lines[0], /"torus:spec"/);
 });
 
 test("labels: an invalid user group falls back to the defaults, not to the project group", () => {
 	const out = sink();
 	const resolved = resolveLabels({
 		user: { tracker: { labels: { kind: { spec: "" } } } },
-		project: { tracker: { labels: { kind: { spec: "proj:plan", ticket: "proj:task" } } } },
+		project: { tracker: { labels: { kind: { spec: "proj:plan", task: "proj:task" } } } },
 		warn: out.stderr,
 	});
 	assert.deepEqual(resolved, DEFAULT_LABELS);
@@ -302,8 +302,8 @@ test("labels: an invalid user group falls back to the defaults, not to the proje
 
 test("labels: an empty or non-string role value falls the group back with one warning", () => {
 	for (const [kind, offending] of [
-		[{ spec: "", ticket: "acme:task" }, '""'],
-		[{ spec: "acme:plan", ticket: 42 }, "42"],
+		[{ spec: "", task: "acme:task" }, '""'],
+		[{ spec: "acme:plan", task: 42 }, "42"],
 	]) {
 		const out = sink();
 		const resolved = resolveLabels({
@@ -319,11 +319,8 @@ test("labels: an empty or non-string role value falls the group back with one wa
 
 test("labels: a role value starting with a dash falls the group back with one warning naming the role and the value", () => {
 	for (const [kind, warning] of [
-		[{ spec: "-spec", ticket: "acme:task" }, /"spec" is "-spec", which gh would read as a flag/],
-		[
-			{ spec: "acme:plan", ticket: "--task" },
-			/"ticket" is "--task", which gh would read as a flag/,
-		],
+		[{ spec: "-spec", task: "acme:task" }, /"spec" is "-spec", which gh would read as a flag/],
+		[{ spec: "acme:plan", task: "--task" }, /"task" is "--task", which gh would read as a flag/],
 	]) {
 		const out = sink();
 		const resolved = resolveLabels({
@@ -349,13 +346,28 @@ test("labels: a role value starting with a dash falls the group back with one wa
 test("labels: a missing role falls the group back with one warning", () => {
 	const out = sink();
 	const resolved = resolveLabels({
-		project: { tracker: { labels: { kind: { ticket: "acme:task" } } } },
+		project: { tracker: { labels: { kind: { task: "acme:task" } } } },
 		warn: out.stderr,
 	});
 	assert.deepEqual(resolved, DEFAULT_LABELS);
 	assert.equal(out.lines.length, 1);
 	assert.match(out.lines[0], /project config "kind"/);
 	assert.match(out.lines[0], /"spec" is missing/);
+});
+
+test("labels: a kind override spelled with the retired ticket key warns once and resolves as task", () => {
+	const out = sink();
+	const resolved = resolveLabels({
+		user: { tracker: { labels: { kind: { spec: "acme:plan", ticket: "acme:task" } } } },
+		warn: out.stderr,
+	});
+	assert.deepEqual(resolved, {
+		...DEFAULT_LABELS,
+		kind: { spec: "acme:plan", task: "acme:task" },
+	});
+	assert.equal(out.lines.length, 1);
+	assert.match(out.lines[0], /user config "kind"/);
+	assert.match(out.lines[0], /"ticket" is the retired spelling of "task"/);
 });
 
 test("labels: a group override that is not an object falls back with one warning naming the value", () => {
@@ -375,7 +387,7 @@ test("labels: two colliding user overrides leave every name at the defaults with
 	const resolved = resolveLabels({
 		user: {
 			tracker: {
-				labels: { kind: { spec: "custom:x", ticket: "acme:task" }, execution: { gap: "custom:x" } },
+				labels: { kind: { spec: "custom:x", task: "acme:task" }, execution: { gap: "custom:x" } },
 			},
 		},
 		warn: out.stderr,
@@ -748,7 +760,7 @@ test("config: a user tracker.labels kind override beats the project's through re
 	const file = configFilePath();
 	writeFileSync(
 		file,
-		`${JSON.stringify({ tracker: { labels: { kind: { spec: "user:plan", ticket: "user:task" } } } })}\n`,
+		`${JSON.stringify({ tracker: { labels: { kind: { spec: "user:plan", task: "user:task" } } } })}\n`,
 	);
 	_resetConfigCache();
 	try {
@@ -756,7 +768,7 @@ test("config: a user tracker.labels kind override beats the project's through re
 		const cwd = withProjectConfig(gitRepo("git@github.com:acme/widgets.git"), {
 			tracker: {
 				labels: {
-					kind: { spec: "proj:plan", ticket: "proj:task" },
+					kind: { spec: "proj:plan", task: "proj:task" },
 					execution: { gap: "proj:gap" },
 				},
 			},
@@ -768,7 +780,7 @@ test("config: a user tracker.labels kind override beats the project's through re
 			...PATHS,
 			labels: {
 				...DEFAULT_LABELS,
-				kind: { spec: "user:plan", ticket: "user:task" },
+				kind: { spec: "user:plan", task: "user:task" },
 				execution: { gap: "proj:gap" },
 			},
 		});
@@ -848,7 +860,7 @@ test("config: the resolved issuesPath drives the local backend's store, and noth
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
 	assert.match(
 		readFileSync(path.join(cwd, "state", "tickets", STEM, "issue.md"), "utf8"),
-		/^Plan: tracker-plan$/m,
+		/^Spec: tracker-plan$/m,
 	);
 	assert.ok(!existsSync(path.join(cwd, "docs")), "no default store was created");
 });
@@ -883,11 +895,11 @@ test("errors: TrackerError carries its name, exit code, argv, and stderr", () =>
 
 const STEM = "tracker-plan";
 const FIXTURE = readFileSync(new URL("fixtures/tracker-plan.md", import.meta.url), "utf8");
-const PARSED = parsePlan(FIXTURE);
+const PARSED = parseSpec(FIXTURE);
 const FIXTURE_TASKS = PARSED.waves.flatMap((wave) => wave.tasks);
-/** The body block a local ticket file holds: `ticketBody` without its header block of three lines, which the file header carries instead. */
+/** The body block a local ticket file holds: `taskIssueBody` without its header block of three lines, which the file header carries instead. */
 const localBody = (task) => {
-	const body = ticketBody(task, STEM);
+	const body = taskIssueBody(task, STEM);
 	return body.slice(body.indexOf("\n\n") + 2);
 };
 
@@ -944,7 +956,7 @@ async function publishFixture(backend, stem = STEM) {
 						task: task.id,
 						wave: task.wave,
 						title: task.title,
-						body: ticketBody(task, stem),
+						body: taskIssueBody(task, stem),
 					},
 					previous,
 				),
@@ -1068,7 +1080,7 @@ test("core: specBody renders the Plan line, the four sections the plan has, and 
 	const rows = FIXTURE_TASKS.map((task) => `- [ ] ${task.id}. ${task.title}`);
 	assert.equal(
 		body,
-		`${["Plan: tracker-plan", ...sections, `## Tasks\n\n${rows.join("\n")}`].join("\n\n")}\n`,
+		`${["Spec: tracker-plan", ...sections, `## Tasks\n\n${rows.join("\n")}`].join("\n\n")}\n`,
 	);
 	// The ideal-state table goes in verbatim, and the `## Waves` section stays out: its rows are the Tasks block.
 	assert.ok(body.includes(`\n\n## Affected user & ideal state\n\n| User | Today | After |\n`));
@@ -1087,7 +1099,7 @@ test("core: specBody renders the Plan line, the four sections the plan has, and 
 });
 
 test("core: specBody renders all four sections in order and a task row without an id", () => {
-	const plan = parsePlan(
+	const plan = parseSpec(
 		[
 			"# Plan — Four sections",
 			"## Stopping condition",
@@ -1116,7 +1128,7 @@ test("core: specBody renders all four sections in order and a task row without a
 	assert.equal(
 		specBody(plan, "four"),
 		`${[
-			"Plan: four",
+			"Spec: four",
 			"## Destination\n\nThere.",
 			"## Affected user & ideal state\n\nFor x.",
 			"## Constraints\n\n- None",
@@ -1126,7 +1138,7 @@ test("core: specBody renders all four sections in order and a task row without a
 	);
 });
 
-test("core: ticketBody renders the header lines, Delivers, a rule, and one section per detail key but Files, References, and Executor", () => {
+test("core: taskIssueBody renders the header lines, Delivers, a rule, and one section per detail key but Files, References, and Executor", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "2");
 	assert.deepEqual(Object.keys(task.detail), [
 		"Files",
@@ -1137,11 +1149,11 @@ test("core: ticketBody renders the header lines, Delivers, a rule, and one secti
 		"Executor",
 		"Closes",
 	]);
-	const body = ticketBody(task, STEM);
+	const body = taskIssueBody(task, STEM);
 	assert.equal(
 		body,
 		[
-			"Plan: tracker-plan",
+			"Spec: tracker-plan",
 			"Task: 2",
 			"Wave: 1",
 			"",
@@ -1169,33 +1181,33 @@ test("core: ticketBody renders the header lines, Delivers, a rule, and one secti
 	);
 	// A null wave leaves `Wave: ` empty, and the plan row's lowercase gap key is just another detail section.
 	const gapTask = FIXTURE_TASKS.find((candidate) => candidate.id === "5");
-	const gapBody = ticketBody({ ...gapTask, wave: null }, STEM);
+	const gapBody = taskIssueBody({ ...gapTask, wave: null }, STEM);
 	assert.ok(
 		gapBody.startsWith(
-			"Plan: tracker-plan\nTask: 5\nWave: \n\nDelivers: Surface gap reasons\n\n---\n\n## blocked by\n\nfixture gap\n",
+			"Spec: tracker-plan\nTask: 5\nWave: \n\nDelivers: Surface gap reasons\n\n---\n\n## blocked by\n\nfixture gap\n",
 		),
 		gapBody,
 	);
 });
 
-test("core: ticketBody names the spec issue between Delivers and the rule only when given one", () => {
+test("core: taskIssueBody names the spec issue between Delivers and the rule only when given one", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "2");
-	const withSpec = ticketBody(task, STEM, 173);
+	const withSpec = taskIssueBody(task, STEM, 173);
 	assert.ok(
 		withSpec.startsWith(
-			"Plan: tracker-plan\nTask: 2\nWave: 1\n\nDelivers: Parse the plan once\n\nPart of #173\n\n---\n\n## Change\n",
+			"Spec: tracker-plan\nTask: 2\nWave: 1\n\nDelivers: Parse the plan once\n\nPart of #173\n\n---\n\n## Change\n",
 		),
 		withSpec,
 	);
-	assert.equal(ticketBody(task, STEM).includes("Part of"), false);
+	assert.equal(taskIssueBody(task, STEM).includes("Part of"), false);
 	assert.deepEqual(
-		withSpec.split("\n").filter((line) => /^(?:Plan|Task|Wave|Delivers):/.test(line)),
-		["Plan: tracker-plan", "Task: 2", "Wave: 1", "Delivers: Parse the plan once"],
+		withSpec.split("\n").filter((line) => /^(?:Spec|Task|Wave|Delivers):/.test(line)),
+		["Spec: tracker-plan", "Task: 2", "Wave: 1", "Delivers: Parse the plan once"],
 	);
 });
 
 test("core: a detail value with continuation lines renders under its section with the list or fence intact", () => {
-	const task = parsePlan(
+	const task = parseSpec(
 		[
 			"### Wave 1 — Build",
 			"",
@@ -1212,9 +1224,9 @@ test("core: a detail value with continuation lines renders under its section wit
 		].join("\n"),
 	).waves[0].tasks[0];
 	assert.equal(
-		ticketBody(task, STEM),
+		taskIssueBody(task, STEM),
 		[
-			"Plan: tracker-plan",
+			"Spec: tracker-plan",
 			"Task: 1",
 			"Wave: 1",
 			"",
@@ -1243,7 +1255,7 @@ test("core: a detail value with continuation lines renders under its section wit
 test("core: a host:port in a detail value survives the redaction", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "3");
 	assert.ok(task.detail["- QA"].includes("at localhost:3000/tracker."));
-	assert.ok(ticketBody(task, STEM).includes(`## QA\n\n${task.detail["- QA"]}`));
+	assert.ok(taskIssueBody(task, STEM).includes(`## QA\n\n${task.detail["- QA"]}`));
 });
 
 test("core: the published body of the bullet-style fixture task carries QA once and no Files, References, or Executor section", () => {
@@ -1257,11 +1269,11 @@ test("core: the published body of the bullet-style fixture task carries QA once 
 		"- Executor",
 		"- Closes",
 	]);
-	const body = ticketBody(task, STEM);
+	const body = taskIssueBody(task, STEM);
 	assert.equal(
 		body,
 		[
-			"Plan: tracker-plan",
+			"Spec: tracker-plan",
 			"Task: 3",
 			"Wave: 1",
 			"",
@@ -1311,8 +1323,8 @@ test("core: redactPathLines drops the :line suffix from path tokens and leaves e
 	for (const [input, expected] of cases) assert.equal(redactPathLines(input), expected, input);
 });
 
-// Built through parsePlan so the detail keys are spelled as a plan file's rows spell them.
-const FORGED_TASK = parsePlan(
+// Built through parseSpec so the detail keys are spelled as a plan file's rows spell them.
+const FORGED_TASK = parseSpec(
 	[
 		"# Plan — Forged facts",
 		"## Waves",
@@ -1327,9 +1339,9 @@ const FORGED_TASK = parsePlan(
 	].join("\n"),
 ).waves[0].tasks[0];
 
-test("core: ticketBody leaves the Gap key out, and a plan row's Blocked by becomes the ticket's edges and never a body line", () => {
+test("core: taskIssueBody leaves the Gap key out, and a plan row's Blocked by becomes the ticket's edges and never a body line", () => {
 	assert.deepEqual(Object.keys(FORGED_TASK.detail), ["Change", "Blocked by", "QA", "Gap"]);
-	const body = ticketBody(FORGED_TASK, STEM);
+	const body = taskIssueBody(FORGED_TASK, STEM);
 	assert.equal(body.includes("\nGap:"), false);
 	assert.equal(body.includes("## Gap\n"), false);
 	assert.equal(body.includes("\nBlocked by:"), false);
@@ -1338,8 +1350,8 @@ test("core: ticketBody leaves the Gap key out, and a plan row's Blocked by becom
 	assert.ok(body.includes(`## QA\n\n${FORGED_TASK.detail["QA"]}\n`));
 });
 
-// Built through parsePlan so the detail keys are spelled as a plan file's nested bullets spell them.
-const BULLETED_TASK = parsePlan(
+// Built through parseSpec so the detail keys are spelled as a plan file's nested bullets spell them.
+const BULLETED_TASK = parseSpec(
 	[
 		"# Plan — Nested bullets",
 		"## Waves",
@@ -1377,7 +1389,7 @@ test("core: detailKey strips every leading bullet marker and leaves every other 
 	for (const [key, expected] of cases) assert.equal(detailKey(key), expected, JSON.stringify(key));
 });
 
-test("core: ticketBody renders bullet-style detail keys under their normalized name, once, and leaves Files, References, Executor, Gap, and Blocked by out however they are written", () => {
+test("core: taskIssueBody renders bullet-style detail keys under their normalized name, once, and leaves Files, References, Executor, Gap, and Blocked by out however they are written", () => {
 	assert.deepEqual(Object.keys(BULLETED_TASK.detail), [
 		"Change",
 		"Acceptance",
@@ -1389,11 +1401,11 @@ test("core: ticketBody renders bullet-style detail keys under their normalized n
 		"- Blocked by",
 		"QA",
 	]);
-	const body = ticketBody(BULLETED_TASK, STEM);
+	const body = taskIssueBody(BULLETED_TASK, STEM);
 	assert.equal(
 		body,
 		[
-			"Plan: tracker-plan",
+			"Spec: tracker-plan",
 			"Task: 3",
 			"Wave: 1",
 			"",
@@ -1420,7 +1432,7 @@ test("core: ticketBody renders bullet-style detail keys under their normalized n
 	}
 	// Written the other way round, the bullet key comes later and wins the same way.
 	const { "- QA": bullet, QA: plain, ...rest } = BULLETED_TASK.detail;
-	const reversed = ticketBody(
+	const reversed = taskIssueBody(
 		{ ...BULLETED_TASK, detail: { ...rest, QA: plain, "- QA": bullet } },
 		STEM,
 	);
@@ -1432,8 +1444,8 @@ test("core: ticketBody renders bullet-style detail keys under their normalized n
 	);
 });
 
-// Built through parsePlan so the detail keys are spelled as a plan file's rows spell them; the fixture carries no Seams row.
-const SEAMS_TASK = parsePlan(
+// Built through parseSpec so the detail keys are spelled as a plan file's rows spell them; the fixture carries no Seams row.
+const SEAMS_TASK = parseSpec(
 	[
 		"# Plan — Seams",
 		"## Waves",
@@ -1448,11 +1460,11 @@ const SEAMS_TASK = parsePlan(
 
 test("core: a plan row whose only detail lines are Seams and Acceptance publishes both, in written order, after Delivers, and no Files or Executor section", () => {
 	assert.deepEqual(Object.keys(SEAMS_TASK.detail), ["Seams", "Acceptance"]);
-	const body = ticketBody(SEAMS_TASK, STEM);
+	const body = taskIssueBody(SEAMS_TASK, STEM);
 	assert.equal(
 		body,
 		[
-			"Plan: tracker-plan",
+			"Spec: tracker-plan",
 			"Task: 1",
 			"Wave: 1",
 			"",
@@ -1475,8 +1487,8 @@ test("core: a plan row whose only detail lines are Seams and Acceptance publishe
 	}
 });
 
-// Built through parsePlan so the lint reads the plan as publish does; References and the F-task carry the pointers a plan may keep.
-const POINTING_PLAN = parsePlan(
+// Built through parseSpec so the lint reads the plan as publish does; References and the F-task carry the pointers a plan may keep.
+const POINTING_PLAN = parseSpec(
 	[
 		"### Wave 1 — Build",
 		"",
@@ -1497,18 +1509,16 @@ const POINTING_PLAN = parsePlan(
 	].join("\n"),
 );
 
-test("core: ticketLint refuses every published key that points into the plan file, at the task's row, naming the key and the pointer", () => {
+test("core: taskLint refuses every published key that points into the plan file, at the task's row, naming the key and the pointer", () => {
 	const refusal =
 		"; the tracker publishes no plan file, so carry the text in the key or move the pointer to References";
 	const privacy = "; the tracker is public, so write the reference repository-relative";
-	assert.deepEqual(ticketLint(POINTING_PLAN), [
+	assert.deepEqual(taskLint(POINTING_PLAN), [
 		{ line: 3, message: `Change names a plan section (\`## Edit text\`)${refusal}` },
 		{ line: 3, message: `QA carries the state directory (\`$TORUS_STATE_DIR\`)${privacy}` },
 	]);
 	const one = (change) =>
-		ticketLint(
-			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${change}\n  Acceptance: none\n`),
-		);
+		taskLint(parseSpec(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${change}\n  Acceptance: none\n`));
 	assert.match(
 		one("at `:214` and `:535-551`")[0]?.message ?? "",
 		/^Change names a bare line number/,
@@ -1525,27 +1535,27 @@ test("core: ticketLint refuses every published key that points into the plan fil
 	assert.equal(one("F2 under `## Edit text`").length, 1);
 });
 
-test("core: ticketLint passes the fixture and a key that keeps to the ticket, and never reads References or an F-task", () => {
-	assert.deepEqual(ticketLint(PARSED), []);
+test("core: taskLint passes the fixture and a key that keeps to the ticket, and never reads References or an F-task", () => {
+	assert.deepEqual(taskLint(PARSED), []);
 	const second = POINTING_PLAN.waves[0].tasks[1];
 	assert.deepEqual(
-		ticketLint({ ...POINTING_PLAN, waves: [{ ...POINTING_PLAN.waves[0], tasks: [second] }] }),
+		taskLint({ ...POINTING_PLAN, waves: [{ ...POINTING_PLAN.waves[0], tasks: [second] }] }),
 		[],
 	);
 	// Every violation sits on the first task's row: References is a plan-only key and the F-task never publishes.
 	assert.deepEqual(
-		ticketLint(POINTING_PLAN).map((violation) => violation.line),
+		taskLint(POINTING_PLAN).map((violation) => violation.line),
 		[3, 3],
 	);
-	const bulleted = parsePlan(
+	const bulleted = parseSpec(
 		"### Wave 1 — B\n\n- [ ] 1. t\n  Acceptance: none\n  - QA: see $TORUS_STATE_DIR\n",
 	);
-	assert.match(ticketLint(bulleted)[0]?.message ?? "", /^QA carries the state directory/);
+	assert.match(taskLint(bulleted)[0]?.message ?? "", /^QA carries the state directory/);
 });
 
-test("core: ticketLint refuses a published key whose single bullet or paragraph runs past 60 words, and passes bullets, a fence, and the boundary", () => {
+test("core: taskLint refuses a published key whose single bullet or paragraph runs past 60 words, and passes bullets, a fence, and the boundary", () => {
 	const run = (value) =>
-		ticketLint(parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${value}\n  Acceptance: none\n`));
+		taskLint(parseSpec(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${value}\n  Acceptance: none\n`));
 	const runOn = Array.from({ length: 61 }, (_, i) => `word${i}`).join(" ");
 	assert.match(
 		run(runOn)[0]?.message ?? "",
@@ -1616,11 +1626,11 @@ test("core: privatePathNames names the authoring home's layout, the tilde state 
 	});
 });
 
-test("core: ticketLint refuses a private filesystem path in a key or the Delivers title; the empty home disables only the home-prefix leg", () => {
+test("core: taskLint refuses a private filesystem path in a key or the Delivers title; the empty home disables only the home-prefix leg", () => {
 	const home = "/home/alice";
 	const one = (change) =>
-		ticketLint(
-			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${change}\n  Acceptance: none\n`),
+		taskLint(
+			parseSpec(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${change}\n  Acceptance: none\n`),
 			home,
 		);
 	assert.deepEqual(one("the gate runs at /home/alice/gates/plan.gate.md"), [
@@ -1638,10 +1648,10 @@ test("core: ticketLint refuses a private filesystem path in a key or the Deliver
 		},
 	]);
 	// A title leak reports at Delivers.
-	const titled = parsePlan(
+	const titled = parseSpec(
 		`### Wave 1 — B\n\n- [ ] 1. Fix /home/alice/tools/hook\n  Change: the hook fires\n  Acceptance: none\n`,
 	);
-	assert.deepEqual(ticketLint(titled, home), [
+	assert.deepEqual(taskLint(titled, home), [
 		{
 			line: 3,
 			message:
@@ -1650,14 +1660,14 @@ test("core: ticketLint refuses a private filesystem path in a key or the Deliver
 	]);
 	// Without a home, a foreign home path is not machine detail; the tilde spell still is.
 	assert.deepEqual(
-		ticketLint(
-			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: /home/alice/x\n  Acceptance: none\n`),
+		taskLint(
+			parseSpec(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: /home/alice/x\n  Acceptance: none\n`),
 		),
 		[],
 	);
 	assert.match(
-		ticketLint(
-			parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ~/.torus/x\n  Acceptance: none\n`),
+		taskLint(
+			parseSpec(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ~/.torus/x\n  Acceptance: none\n`),
 		)[0]?.message ?? "",
 		/^Change carries a state directory under the home/,
 	);
@@ -1678,7 +1688,7 @@ test("core: specLint refuses a private filesystem path in a published spec secti
 		"- Standard paths (/etc/passwd) publish.",
 		"",
 	].join("\n");
-	const plan = parsePlan(source);
+	const plan = parseSpec(source);
 	assert.deepEqual(specLint(plan, source, home), [
 		{
 			line: 9,
@@ -1688,7 +1698,7 @@ test("core: specLint refuses a private filesystem path in a published spec secti
 	]);
 	// A section the spec body does not publish is never read.
 	const filesOnly = "# Plan — L\n\n## Files\n\n/home/alice/x\n\n## Stopping condition\n\nclean\n";
-	assert.deepEqual(specLint(parsePlan(filesOnly), filesOnly, home), []);
+	assert.deepEqual(specLint(parseSpec(filesOnly), filesOnly, home), []);
 });
 
 test("core: gapReason reads the plain blocked by key, then the bullet key, else says no reason was recorded", () => {
@@ -1705,7 +1715,7 @@ test("core: gapReason reads the plain blocked by key, then the bullet key, else 
 		"gap closed, no reason recorded",
 	);
 	assert.equal(gapReason(gapRow({ Blocked: "not the key" })), "gap closed, no reason recorded");
-	const rows = parsePlan(
+	const rows = parseSpec(
 		[
 			"### Wave 2 — Sync",
 			"",
@@ -1753,8 +1763,8 @@ test("core: redactPathLines drops line, range, and column suffixes from path tok
 	for (const [input, expected] of cases) assert.equal(redactPathLines(input), expected, input);
 });
 
-test("core: a ticketBody detail line loses a file:line:column and keeps a hostname with its port", () => {
-	const task = parsePlan(
+test("core: a taskIssueBody detail line loses a file:line:column and keeps a hostname with its port", () => {
+	const task = parseSpec(
 		[
 			"# Plan — Positions",
 			"## Waves",
@@ -1766,7 +1776,7 @@ test("core: a ticketBody detail line loses a file:line:column and keeps a hostna
 			"",
 		].join("\n"),
 	).waves[0].tasks[0];
-	const body = ticketBody(task, STEM);
+	const body = taskIssueBody(task, STEM);
 	assert.ok(
 		body.includes(
 			"## Change\n\nFix the Biome error at extensions/foo.ts and the staging redirect at staging.example.com:8443/.\n",
@@ -1790,7 +1800,7 @@ test("local: publishing the fixture writes issue.md and five ticket files number
 	]);
 	assert.equal(
 		readFileSync(path.join(dir, "issue.md"), "utf8"),
-		`Plan: ${STEM}\nLabels: torus:spec\nStatus: open\n\n${specBody(PARSED, STEM)}`,
+		`Spec: ${STEM}\nLabels: torus:spec\nStatus: open\n\n${specBody(PARSED, STEM)}`,
 	);
 	for (const ref of [4, 5]) {
 		const text = readFileSync(ticketFile(cwd, STEM, ref), "utf8");
@@ -1798,7 +1808,7 @@ test("local: publishing the fixture writes issue.md and five ticket files number
 	}
 	const first = readFileSync(ticketFile(cwd, STEM, 1), "utf8");
 	assert.ok(
-		first.startsWith(`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\n\n`),
+		first.startsWith(`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\n\n`),
 		first,
 	);
 	assert.equal(first.includes("Blocked by:"), false);
@@ -1813,13 +1823,13 @@ test("local: a ticket published with a state opens with its State line after Ass
 		task: "1",
 		wave: 1,
 		title: "First",
-		body: ticketBody(FIXTURE_TASKS[0], STEM),
+		body: taskIssueBody(FIXTURE_TASKS[0], STEM),
 		state: "ready-for-agent",
 	};
 	assert.equal(await backend.publishTicket(input, []), 1);
 	assert.equal(
 		readFileSync(ticketFile(cwd, STEM, 1), "utf8"),
-		`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent\n\n${localBody(FIXTURE_TASKS[0])}\n## Comments\n\n`,
+		`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: ready-for-agent\n\n${localBody(FIXTURE_TASKS[0])}\n## Comments\n\n`,
 	);
 	assert.deepEqual(await backend.listTickets(), [AS_PUBLISHED[0]]);
 
@@ -1827,7 +1837,7 @@ test("local: a ticket published with a state opens with its State line after Ass
 	const retriaged = readFileSync(ticketFile(cwd, STEM, 1), "utf8");
 	assert.ok(
 		retriaged.startsWith(
-			`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: needs-info\n\n`,
+			`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: needs-info\n\n`,
 		),
 		retriaged,
 	);
@@ -1842,7 +1852,7 @@ test("local: a ticket published with a state opens with its State line after Ass
 	const renamed = readFileSync(ticketFile(other, STEM, 1), "utf8");
 	assert.ok(
 		renamed.startsWith(
-			`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: grab-it\n\n`,
+			`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee:\nState: grab-it\n\n`,
 		),
 		renamed,
 	);
@@ -1878,7 +1888,7 @@ test("local: updateBody rewrites the spec body and returns true, with the header
 	assert.equal(await backend.updateBody(0, "## Goal\n\nRewritten body.\n"), true);
 	assert.equal(
 		readFileSync(file, "utf8"),
-		`Plan: ${STEM}\nLabels: torus:spec\nStatus: open\n\n## Goal\n\nRewritten body.\n\n## Comments\n\n`,
+		`Spec: ${STEM}\nLabels: torus:spec\nStatus: open\n\n## Goal\n\nRewritten body.\n\n## Comments\n\n`,
 	);
 });
 
@@ -1899,11 +1909,11 @@ test("local: updateBody with an unchanged body, even one differing only in line 
 test("local: an issue.md carrying another plan's Plan line is refused rather than overwritten", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);
-	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Plan: tracker-plan\n" });
+	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Spec: tracker-plan\n" });
 	const file = path.join(cwd, "docs", "issues", STEM, "issue.md");
-	writeFileSync(file, readFileSync(file, "utf8").replace(`Plan: ${STEM}`, "Plan: other-plan"));
+	writeFileSync(file, readFileSync(file, "utf8").replace(`Spec: ${STEM}`, "Spec: other-plan"));
 	await assert.rejects(
-		() => backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Plan: tracker-plan\n" }),
+		() => backend.publishSpec({ plan: STEM, title: PARSED.title, body: "Spec: tracker-plan\n" }),
 		(error) =>
 			error instanceof TrackerError &&
 			error.exitCode === 1 &&
@@ -1923,7 +1933,7 @@ test("local: a later publishTicket continues the numbering from the highest numb
 			task: "6",
 			wave: 2,
 			title: "Sixth task",
-			body: ticketBody(FIXTURE_TASKS[0], STEM),
+			body: taskIssueBody(FIXTURE_TASKS[0], STEM),
 		},
 		[5],
 	);
@@ -1931,7 +1941,7 @@ test("local: a later publishTicket continues the numbering from the highest numb
 	assert.ok(readdirSync(path.join(cwd, "docs", "issues", STEM)).includes("06-sixth-task.md"));
 	assert.equal(
 		await backend.publishTicket(
-			{ plan: STEM, task: "6", wave: 2, title: "Sixth task", body: "Plan: tracker-plan\n" },
+			{ plan: STEM, task: "6", wave: 2, title: "Sixth task", body: "Spec: tracker-plan\n" },
 			[],
 		),
 		7,
@@ -1939,7 +1949,7 @@ test("local: a later publishTicket continues the numbering from the highest numb
 	const fresh = localBackend(tmpDir("torus-tracker-local-"), STEM);
 	assert.equal(
 		await fresh.publishTicket(
-			{ plan: STEM, task: "1", wave: 1, title: "First", body: "Plan: x\n" },
+			{ plan: STEM, task: "1", wave: 1, title: "First", body: "Spec: x\n" },
 			[],
 		),
 		1,
@@ -2039,7 +2049,7 @@ test("local: claim writes the assignee header and an empty claim clears it", asy
 	await backend.claim(1, "Ada");
 	const first = readFileSync(ticketFile(cwd, STEM, 1), "utf8");
 	assert.ok(
-		first.startsWith(`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n\n`),
+		first.startsWith(`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n\n`),
 		first,
 	);
 	assert.equal((await backend.listTickets())[0].assignee, "Ada");
@@ -2081,7 +2091,7 @@ test("local: every write on a null-stem backend throws TrackerError with exit co
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = createLocalBackend({ cwd, stem: null, labels: DEFAULT_LABELS });
 	const spec = { plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) };
-	const one = { plan: STEM, task: "1", wave: 1, title: "One", body: "Plan: tracker-plan\n" };
+	const one = { plan: STEM, task: "1", wave: 1, title: "One", body: "Spec: tracker-plan\n" };
 	for (const [operation, call] of [
 		["publishSpec", () => backend.publishSpec(spec)],
 		["publishTicket", () => backend.publishTicket(one, [])],
@@ -2131,7 +2141,7 @@ test("local: rewriting a ticket with nothing changed leaves the file byte for by
 test("local: ensureLabels and dispose do nothing", async () => {
 	const cwd = tmpDir("torus-tracker-local-");
 	const backend = localBackend(cwd, STEM);
-	await backend.ensureLabels([DEFAULT_LABELS.kind.spec, DEFAULT_LABELS.kind.ticket]);
+	await backend.ensureLabels([DEFAULT_LABELS.kind.spec, DEFAULT_LABELS.kind.task]);
 	backend.dispose();
 	assert.equal(existsSync(path.join(cwd, ".torus")), false);
 });
@@ -2143,7 +2153,7 @@ test("local: a numbered file without a Task header, an unnumbered file, and issu
 	const dir = path.join(cwd, "docs", "issues", STEM);
 	writeFileSync(
 		path.join(dir, "06-notes.md"),
-		`Plan: ${STEM}\nStatus: open\n\nNotes, not a ticket.\n`,
+		`Spec: ${STEM}\nStatus: open\n\nNotes, not a task issue.\n`,
 	);
 	writeFileSync(path.join(dir, "notes.md"), "Task: 9\n");
 	writeFileSync(path.join(dir, "07.txt"), "Task: 9\n");
@@ -2153,7 +2163,7 @@ test("local: a numbered file without a Task header, an unnumbered file, and issu
 	);
 	// Numbering still steps past the numbered intruder so no file is ever replaced.
 	const ref = await backend.publishTicket(
-		{ plan: STEM, task: "6", wave: null, title: "Sixth", body: "Plan: tracker-plan\n" },
+		{ plan: STEM, task: "6", wave: null, title: "Sixth", body: "Spec: tracker-plan\n" },
 		[],
 	);
 	assert.equal(ref, 7);
@@ -2165,7 +2175,7 @@ test("local: slugs are lowercase alphanumerics, cut at 40 characters, `task` whe
 	const backend = localBackend(cwd, STEM);
 	const publish = (title) =>
 		backend.publishTicket(
-			{ plan: STEM, task: "1", wave: 1, title, body: "Plan: tracker-plan\n" },
+			{ plan: STEM, task: "1", wave: 1, title, body: "Spec: tracker-plan\n" },
 			[],
 		);
 	for (const title of [
@@ -2201,7 +2211,7 @@ test("local: an empty, aliasing, separator-bearing, or NUL-bearing stem throws T
 
 test("local: every write on a symlinked docs, issues directory, or plan directory throws TrackerError with exit code 2 and writes nothing into the target", async () => {
 	const spec = { plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) };
-	const one = { plan: STEM, task: "1", wave: 1, title: "One", body: `Plan: ${STEM}\n` };
+	const one = { plan: STEM, task: "1", wave: 1, title: "One", body: `Spec: ${STEM}\n` };
 	const writes = (backend) => [
 		["publishSpec", () => backend.publishSpec(spec)],
 		["publishTicket", () => backend.publishTicket(one, [])],
@@ -2300,7 +2310,7 @@ test("local: a pre-planted ticket name that is a symlink is never followed by pu
 	const backend = localBackend(cwd, STEM);
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
 	const first = await backend.publishTicket(
-		{ plan: STEM, task: "1", wave: 1, title: "One", body: `Plan: ${STEM}\n` },
+		{ plan: STEM, task: "1", wave: 1, title: "One", body: `Spec: ${STEM}\n` },
 		[],
 	);
 	const dir = path.join(cwd, "docs", "issues", STEM);
@@ -2311,7 +2321,7 @@ test("local: a pre-planted ticket name that is a symlink is never followed by pu
 	const target = path.join(dir, "missing-ticket-target");
 	symlinkSync(target, path.join(dir, `${String(first + 1).padStart(2, "0")}-one-2.md`));
 	const second = await backend.publishTicket(
-		{ plan: STEM, task: "2", wave: 1, title: "One", body: `Plan: ${STEM}\n` },
+		{ plan: STEM, task: "2", wave: 1, title: "One", body: `Spec: ${STEM}\n` },
 		[],
 	);
 	assert.equal(second, first + 2, "the planted name forced a fresh number instead of a follow");
@@ -2371,7 +2381,7 @@ test("local: a plan-shaped stem is accepted and its publish lands under docs/iss
 			"issue.md",
 		]);
 		assert.ok(
-			readFileSync(path.join(issues, stem, "issue.md"), "utf8").startsWith(`Plan: ${stem}\n`),
+			readFileSync(path.join(issues, stem, "issue.md"), "utf8").startsWith(`Spec: ${stem}\n`),
 		);
 		assert.deepEqual(
 			(await backend.listTickets()).map((t) => t.plan),
@@ -2388,7 +2398,7 @@ test("local: a ticket published from a task with Gap and Blocked by details list
 			task: FORGED_TASK.id,
 			wave: FORGED_TASK.wave,
 			title: FORGED_TASK.title,
-			body: ticketBody(FORGED_TASK, STEM),
+			body: taskIssueBody(FORGED_TASK, STEM),
 		},
 		[],
 	);
@@ -2405,7 +2415,7 @@ test("local: ticket files rewritten with CRLF list as the same tickets", async (
 	const cwd = tmpDir("torus-tracker-crlf-");
 	const backend = localBackend(cwd, STEM);
 	const ref = await backend.publishTicket(
-		{ plan: STEM, task: "1", wave: 1, title: "First", body: ticketBody(FIXTURE_TASKS[0], STEM) },
+		{ plan: STEM, task: "1", wave: 1, title: "First", body: taskIssueBody(FIXTURE_TASKS[0], STEM) },
 		[2],
 	);
 	assert.equal(ref, 1);
@@ -2434,7 +2444,7 @@ test("local: closing a CRLF ticket rewrites it with LF, one ## Comments heading,
 	const cwd = tmpDir("torus-tracker-crlf-");
 	const backend = localBackend(cwd, STEM);
 	await backend.publishTicket(
-		{ plan: STEM, task: "1", wave: 1, title: "First", body: ticketBody(FIXTURE_TASKS[0], STEM) },
+		{ plan: STEM, task: "1", wave: 1, title: "First", body: taskIssueBody(FIXTURE_TASKS[0], STEM) },
 		[2],
 	);
 	const file = ticketFile(cwd, STEM, 1);
@@ -2445,7 +2455,7 @@ test("local: closing a CRLF ticket rewrites it with LF, one ## Comments heading,
 	assert.equal(text.includes("\r"), false);
 	assert.equal(text.match(/^## Comments$/gm).length, 1);
 	assert.ok(
-		text.startsWith(`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: closed\nAssignee:\n\n`),
+		text.startsWith(`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: closed\nAssignee:\n\n`),
 		text,
 	);
 	assert.equal(text, `${lf.replace("Status: open", "Status: closed")}- ${today()} done\n`);
@@ -2466,8 +2476,47 @@ test("local: a ticket file with a leading BOM lists as published, and its next r
 	await backend.claim(1, "Ada");
 	assert.ok(
 		readFileSync(file, "utf8").startsWith(
-			`Plan: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n`,
+			`Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n`,
 		),
+	);
+});
+
+test("local: store files published under the retired `Plan:` header still read and are reused by a rerun", async () => {
+	const cwd = tmpDir("torus-tracker-legacy-header-");
+	const backend = localBackend(cwd, STEM);
+	await publishFixture(backend);
+	const dir = path.join(cwd, "docs", "issues", STEM);
+	// Rewrite every `Spec:` header the publish wrote back to the retired `Plan:`.
+	for (const name of readdirSync(dir)) {
+		const file = path.join(dir, name);
+		writeFileSync(file, readFileSync(file, "utf8").replaceAll(`Spec: ${STEM}`, `Plan: ${STEM}`));
+	}
+	const tickets = await backend.listTickets();
+	assert.equal(tickets.length, FIXTURE_TASKS.length);
+	assert.ok(
+		tickets.every((ticket) => ticket.plan === STEM),
+		"the legacy header still names the stem",
+	);
+	// publishSpec reuses the spec file found by its legacy header instead of refusing it.
+	assert.equal(
+		await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) }),
+		0,
+	);
+	// The read task issue carries the facts the legacy header names.
+	assert.deepEqual(
+		tickets.find((ticket) => ticket.task === "1"),
+		{
+			ref: 1,
+			plan: STEM,
+			task: "1",
+			wave: 1,
+			title: "Write the shared fixture",
+			open: true,
+			gap: false,
+			blockers: [],
+			assignee: null,
+			parent: 0,
+		},
 	);
 });
 
@@ -2548,7 +2597,7 @@ test("local: publishSpec and publishTicket refuse an input naming another plan t
 	const cwd = tmpDir("torus-tracker-plan-");
 	const backend = localBackend(cwd, STEM);
 	const spec = { plan: "other", title: PARSED.title, body: specBody(PARSED, "other") };
-	const one = { plan: "other", task: "1", wave: 1, title: "One", body: "Plan: other\n" };
+	const one = { plan: "other", task: "1", wave: 1, title: "One", body: "Spec: other\n" };
 	for (const [operation, call] of [
 		["publishSpec", () => backend.publishSpec(spec)],
 		["publishTicket", () => backend.publishTicket(one, [])],
@@ -2566,7 +2615,7 @@ test("local: publishSpec and publishTicket refuse an input naming another plan t
 		assert.equal(existsSync(path.join(cwd, ".torus")), false, operation);
 	}
 	assert.equal(await backend.publishSpec({ ...spec, plan: STEM, body: specBody(PARSED, STEM) }), 0);
-	assert.equal(await backend.publishTicket({ ...one, plan: STEM, body: `Plan: ${STEM}\n` }, []), 1);
+	assert.equal(await backend.publishTicket({ ...one, plan: STEM, body: `Spec: ${STEM}\n` }, []), 1);
 	assert.deepEqual(
 		(await backend.listTickets()).map((t) => t.plan),
 		[STEM],
@@ -2576,14 +2625,14 @@ test("local: publishSpec and publishTicket refuse an input naming another plan t
 test("local: a Blocked by line reads its refs item by item, so a note after a ref or a number inside a note is never a blocker", async () => {
 	const cwd = tmpDir("torus-tracker-blocked-by-");
 	const backend = createLocalBackend({ cwd, stem: "p", labels: DEFAULT_LABELS });
-	await backend.publishSpec({ plan: "p", title: "T", body: "Plan: p\n" });
+	await backend.publishSpec({ plan: "p", title: "T", body: "Spec: p\n" });
 	await backend.publishTicket(
 		{
 			plan: "p",
 			task: "1",
 			wave: 1,
 			title: "One",
-			body: "Plan: p\nTask: 1\nWave: 1\nDelivers: One\n",
+			body: "Spec: p\nTask: 1\nWave: 1\nDelivers: One\n",
 		},
 		[],
 	);

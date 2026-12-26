@@ -1,8 +1,8 @@
 /**
  * torus tracker — the label vocabulary and its config-driven resolution.
  *
- * A published plan marks its issues with three labels: `torus:spec` on the
- * parent issue, `torus:ticket` on each wave task, and `torus:gap` on an issue
+ * A published spec marks its issues with three labels: `torus:spec` on the
+ * parent issue, `torus:task` on each wave task, and `torus:gap` on an issue
  * closed with a gap. LABEL_VOCABULARY is the default names plus the colors and
  * descriptions a backend creates the labels with; `tracker.labels` in the user
  * or project config renames them one group at a time. Pure module: no I/O,
@@ -20,7 +20,7 @@ export interface LabelEntry {
 	/** Role inside the group. Roles are unique across groups, so they double as flat keys. */
 	role:
 		| "spec"
-		| "ticket"
+		| "task"
 		| "gap"
 		| "needs-triage"
 		| "needs-info"
@@ -42,20 +42,23 @@ export interface LabelEntry {
 	description: string;
 }
 
+/** The kind task label repositories published under the retired vocabulary; a backend reads it as well as the resolved one. */
+export const LEGACY_TICKET_LABEL = "torus:ticket";
+
 export const LABEL_VOCABULARY: readonly LabelEntry[] = [
 	{
 		group: "kind",
 		role: "spec",
 		label: "torus:spec",
 		color: "5319E7",
-		description: "A torus plan published as the parent issue",
+		description: "A torus spec published as the parent issue",
 	},
 	{
 		group: "kind",
-		role: "ticket",
-		label: "torus:ticket",
+		role: "task",
+		label: "torus:task",
 		color: "0075CA",
-		description: "One wave task of a published plan",
+		description: "One wave task of a published spec",
 	},
 	{
 		group: "execution",
@@ -119,7 +122,7 @@ export const LABEL_VOCABULARY: readonly LabelEntry[] = [
 		role: "decision",
 		label: "torus:decision",
 		color: "5319E7",
-		description: "A decision ticket projected from an initiative",
+		description: "A decision task issue projected from an initiative",
 	},
 	{
 		group: "decision",
@@ -153,7 +156,7 @@ export const LABEL_VOCABULARY: readonly LabelEntry[] = [
 
 /** Roles of each group, in vocabulary order. */
 const GROUP_ROLES = {
-	kind: ["spec", "ticket"],
+	kind: ["spec", "task"],
 	execution: ["gap"],
 	state: ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"],
 	category: ["bug", "enhancement"],
@@ -178,7 +181,7 @@ const GROUPS: readonly Group[] = [...new Set(LABEL_VOCABULARY.map((entry) => ent
 
 /** The resolved label names, by group. */
 export interface ResolvedLabels {
-	kind: { spec: string; ticket: string };
+	kind: { spec: string; task: string };
 	execution: { gap: string };
 	state: {
 		"needs-triage": string;
@@ -210,39 +213,32 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function entryFor(role: Role): LabelEntry {
-	const entry = LABEL_VOCABULARY.find((candidate) => candidate.role === role);
-	if (entry === undefined) throw new Error(`tracker label vocabulary lacks the "${role}" role`);
+function entryFor(group: Group, role: string): LabelEntry {
+	const entry = LABEL_VOCABULARY.find(
+		(candidate) => candidate.group === group && candidate.role === role,
+	);
+	if (entry === undefined)
+		throw new Error(`tracker label vocabulary lacks the "${group}.${role}" role`);
 	return entry;
 }
 
-function pathOf(role: Role): RolePath {
-	const entry = entryFor(role);
+function pathOf(entry: LabelEntry): RolePath {
 	return `${entry.group}.${entry.role}` as RolePath;
 }
 
 function defaultsOf(group: Group): string {
-	return GROUP_ROLES[group].map((role) => entryFor(role).label).join(", ");
+	return GROUP_ROLES[group].map((role) => entryFor(group, role).label).join(", ");
 }
 
-function defaultNames(): Record<Role, string> {
-	return {
-		spec: entryFor("spec").label,
-		ticket: entryFor("ticket").label,
-		gap: entryFor("gap").label,
-		"needs-triage": entryFor("needs-triage").label,
-		"needs-info": entryFor("needs-info").label,
-		"ready-for-agent": entryFor("ready-for-agent").label,
-		"ready-for-human": entryFor("ready-for-human").label,
-		wontfix: entryFor("wontfix").label,
-		bug: entryFor("bug").label,
-		enhancement: entryFor("enhancement").label,
-		decision: entryFor("decision").label,
-		research: entryFor("research").label,
-		prototype: entryFor("prototype").label,
-		grilling: entryFor("grilling").label,
-		task: entryFor("task").label,
-	};
+/** The default label names, one record per group (roles repeat across groups, so a flat role map cannot hold them). */
+function defaultNames(): Record<Group, Record<Role, string>> {
+	const names = {} as Record<Group, Record<Role, string>>;
+	for (const group of GROUPS) {
+		const groupNames = {} as Record<Role, string>;
+		for (const role of GROUP_ROLES[group]) groupNames[role] = entryFor(group, role).label;
+		names[group] = groupNames;
+	}
+	return names;
 }
 
 /** `config.tracker.labels`: the override groups of one tier, or empty when absent or not an object. */
@@ -265,7 +261,7 @@ function overrideGroups(config: Record<string, unknown> | undefined): Record<str
  * dotted role path (`state.needs-triage`).
  */
 function applyGroup(
-	names: Record<Role, string>,
+	names: Record<Group, Record<Role, string>>,
 	group: Group,
 	override: unknown,
 ): string | undefined {
@@ -285,7 +281,7 @@ function applyGroup(
 		}
 		values.set(role, value);
 	}
-	for (const [role, value] of values) names[role] = value;
+	for (const [role, value] of values) names[group][role] = value;
 	return undefined;
 }
 
@@ -293,14 +289,18 @@ function applyGroup(
  * One warning clause per name carried by more than one role, naming the
  * roles in vocabulary order and the config tier behind each overridden one.
  */
-function sharedNameClauses(names: Record<Role, string>, overridden: Map<Group, Origin>): string[] {
+function sharedNameClauses(
+	names: Record<Group, Record<Role, string>>,
+	overridden: Map<Group, Origin>,
+): string[] {
 	const byName = new Map<string, string[]>();
 	for (const entry of LABEL_VOCABULARY) {
-		const path = pathOf(entry.role);
+		const path = pathOf(entry);
 		const origin = overridden.get(entry.group);
 		const clause = origin === undefined ? path : `${path} (${origin} config)`;
-		const users = byName.get(names[entry.role]);
-		if (users === undefined) byName.set(names[entry.role], [clause]);
+		const name = names[entry.group][entry.role];
+		const users = byName.get(name);
+		if (users === undefined) byName.set(name, [clause]);
 		else users.push(clause);
 	}
 	return [...byName]
@@ -340,7 +340,21 @@ export function resolveLabels(input: ResolveLabelsInput): ResolvedLabels {
 		const tier = tiers.find(([, groups]) => Object.hasOwn(groups, group));
 		if (tier === undefined) continue;
 		const [origin, groups] = tier;
-		const problem = applyGroup(names, group, groups[group]);
+		let override: unknown = groups[group];
+		// The kind task role was spelled "ticket"; a legacy override naming only
+		// "ticket" still resolves, with one warning naming the retired key.
+		if (
+			group === "kind" &&
+			isPlainObject(override) &&
+			override["task"] === undefined &&
+			typeof override["ticket"] === "string"
+		) {
+			input.warn(
+				`tracker labels: ${origin} config "kind" labels: "ticket" is the retired spelling of "task"; using its value`,
+			);
+			override = { ...override, task: override["ticket"] };
+		}
+		const problem = applyGroup(names, group, override);
 		if (problem !== undefined) {
 			input.warn(
 				`tracker labels: ${origin} config "${group}" labels: ${problem}; using the default ${group} labels (${defaultsOf(group)})`,
@@ -352,29 +366,29 @@ export function resolveLabels(input: ResolveLabelsInput): ResolvedLabels {
 	const clashes = sharedNameClauses(names, overridden);
 	if (clashes.length > 0) {
 		for (const group of overridden.keys()) {
-			for (const role of GROUP_ROLES[group]) names[role] = entryFor(role).label;
+			for (const role of GROUP_ROLES[group]) names[group][role] = entryFor(group, role).label;
 			input.warn(
 				`tracker labels: ${clashes.join("; ")}; using the default ${group} labels (${defaultsOf(group)})`,
 			);
 		}
 	}
 	return {
-		kind: { spec: names.spec, ticket: names.ticket },
-		execution: { gap: names.gap },
+		kind: { spec: names.kind["spec"], task: names.kind["task"] },
+		execution: { gap: names.execution["gap"] },
 		state: {
-			"needs-triage": names["needs-triage"],
-			"needs-info": names["needs-info"],
-			"ready-for-agent": names["ready-for-agent"],
-			"ready-for-human": names["ready-for-human"],
-			wontfix: names.wontfix,
+			"needs-triage": names.state["needs-triage"],
+			"needs-info": names.state["needs-info"],
+			"ready-for-agent": names.state["ready-for-agent"],
+			"ready-for-human": names.state["ready-for-human"],
+			wontfix: names.state["wontfix"],
 		},
-		category: { bug: names.bug, enhancement: names.enhancement },
+		category: { bug: names.category["bug"], enhancement: names.category["enhancement"] },
 		decision: {
-			decision: names.decision,
-			research: names.research,
-			prototype: names.prototype,
-			grilling: names.grilling,
-			task: names.task,
+			decision: names.decision["decision"],
+			research: names.decision["research"],
+			prototype: names.decision["prototype"],
+			grilling: names.decision["grilling"],
+			task: names.decision["task"],
 		},
 	};
 }
