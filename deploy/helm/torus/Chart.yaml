@@ -6,6 +6,6 @@ sources:
   - https://github.com/tankdonut/torus
 type: application
 # Chart version: follows the torus release; release-please bumps the marked lines, and CI publishes the chart at the release tag.
-version: 0.26.0 # x-release-please-version
+version: 0.27.0 # x-release-please-version
 # App version tracks package.json (release-please bumps both; tests/helm-chart.test.mjs asserts they match).
-appVersion: "0.26.0" # x-release-please-version
+appVersion: "0.27.0" # x-release-please-version
