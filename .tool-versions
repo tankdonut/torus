@@ -1,6 +1,6 @@
 # Single source of truth for toolchain pins; consumed by CI (setup-node node-version-file, setup-bun bun-version-file), ./make.sh image, and the Dockerfile build args, and read by the image's asdf seed step and the toolchain extension. The biome pin resolves the asdf shim so the bare `biome` command (lint, LSP server) runs from any cwd inside the repo.
 nodejs 26.15.0
-bun 1.4.5
+bun 1.5.0
 biome 2.6.2
 golang 1.27.5
 helm 3.22.2
