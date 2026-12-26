@@ -47,7 +47,8 @@ jobs:
           node runtime/bin/torus.mjs --list-models
 
   # The chart's render tests need only the helm binary (no cluster); the
-  # runner image ships it, so a missing helm is a broken gate, not a skip.
+  # gate installs the binary at the .tool-versions pin, so it tests the
+  # toolchain the image ships, not whatever the runner image happens to carry.
   helm:
     runs-on: ubuntu-latest
     steps:
@@ -56,6 +57,11 @@ jobs:
         with:
           node-version-file: .tool-versions
       - run: npm ci
+      - name: Resolve the helm pin
+        run: echo "HELM_VERSION=v$(awk '$1=="helm"{print $2}' .tool-versions)" >> "$GITHUB_ENV"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
       - run: helm lint --strict --quiet deploy/helm/torus
       - run: node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/helm-chart.test.mjs
 
@@ -512,6 +518,11 @@ jobs:
           echo "::error::publishing workflow copied to ${GITHUB_REPOSITORY}"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Resolve the helm pin
+        run: echo "HELM_VERSION=v$(awk '$1=="helm"{print $2}' .tool-versions)" >> "$GITHUB_ENV"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
       - name: Lint and package the chart
         run: |
           set -euo pipefail
