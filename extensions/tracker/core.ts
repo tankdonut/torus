@@ -373,8 +373,9 @@ const PLAN_POINTERS: Array<[RegExp, string]> = [
 
 /**
  * The ticket-bound violations of a plan: one per published detail key whose
- * value names the plan file (`PLAN_POINTERS`), reported at the task's row
- * with the key and the pointer named (the first pointer in the text). The
+ * value names the plan file (`PLAN_POINTERS`) or reads as a prose wall
+ * (`proseWall`), reported at the task's row with the key and the offense
+ * named (the first pointer in the text). The
  * plan-only keys (Files, References, Executor) and the F-tasks, which never
  * publish, are not read. Unlike `lintPlan` this is a publish gate, not the
  * plan grammar: a plan may carry the pointers while it is worked, and the
@@ -438,6 +439,67 @@ export function privatePathNames(
 /** The message a privacy leak carries, wherever in the published text it sits. */
 const PRIVATE_REFUSAL = "; the tracker is public, so write the reference repository-relative";
 
+/**
+ * The word budget one logical item of a published value keeps to: a bullet
+ * with its continuation lines, or one blank-line-delimited paragraph. A
+ * longer item is a prose wall — a sentence run-on a reader cannot scan —
+ * and `ticketLint` refuses it.
+ */
+export const PROSE_WALL_WORDS = 60;
+
+/**
+ * The first prose wall in a published value: a logical item (one bullet with
+ * its continuation lines, or one paragraph between blank lines) longer than
+ * `PROSE_WALL_WORDS` words. Fenced blocks are commands, not prose, and never
+ * count. Returns the item's word count and whether it is a bullet, for the
+ * message; undefined when every item keeps to the budget.
+ */
+export function proseWall(value: string): { words: number; bullet: boolean } | undefined {
+	const count = (text: string) =>
+		text
+			.trim()
+			.replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+			.split(/\s+/)
+			.filter(Boolean).length;
+	let fence = false;
+	let words = 0;
+	let bullet = false;
+	let open = false;
+	const flush = () => {
+		if (open && words > PROSE_WALL_WORDS) return { words, bullet };
+		return undefined;
+	};
+	for (const raw of value.split("\n")) {
+		if (/^\s*(```|~~~)/.test(raw)) {
+			const wall = flush();
+			if (wall !== undefined) return wall;
+			fence = !fence;
+			open = false;
+			words = 0;
+			continue;
+		}
+		if (fence) continue;
+		if (raw.trim() === "") {
+			const wall = flush();
+			if (wall !== undefined) return wall;
+			open = false;
+			words = 0;
+			continue;
+		}
+		const starts = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(raw);
+		if (starts || !open) {
+			const wall = flush();
+			if (wall !== undefined) return wall;
+			open = true;
+			bullet = starts;
+			words = count(raw);
+		} else {
+			words += count(raw);
+		}
+	}
+	return flush();
+}
+
 export function ticketLint(plan: ParsedPlan, home = ""): PlanLintViolation[] {
 	const violations: PlanLintViolation[] = [];
 	for (const task of plan.waves.flatMap((wave) => wave.tasks)) {
@@ -465,11 +527,20 @@ export function ticketLint(plan: ParsedPlan, home = ""): PlanLintViolation[] {
 					first = { index: match.index, names };
 				}
 			}
-			if (first === undefined) continue;
-			violations.push({
-				line: task.line,
-				message: `${key} names ${first.names}; the tracker publishes no plan file, so carry the text in the key or move the pointer to References`,
-			});
+			if (first !== undefined) {
+				violations.push({
+					line: task.line,
+					message: `${key} names ${first.names}; the tracker publishes no plan file, so carry the text in the key or move the pointer to References`,
+				});
+				continue;
+			}
+			const wall = proseWall(value);
+			if (wall !== undefined) {
+				violations.push({
+					line: task.line,
+					message: `${key} reads as a prose wall (${wall.words} words in one ${wall.bullet ? "bullet" : "paragraph"}); write the value as bullets, one claim per bullet`,
+				});
+			}
 		}
 	}
 	return violations;

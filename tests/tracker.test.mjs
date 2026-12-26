@@ -1543,6 +1543,36 @@ test("core: ticketLint passes the fixture and a key that keeps to the ticket, an
 	assert.match(ticketLint(bulleted)[0]?.message ?? "", /^QA carries the state directory/);
 });
 
+test("core: ticketLint refuses a published key whose single bullet or paragraph runs past 60 words, and passes bullets, a fence, and the boundary", () => {
+	const run = (value) =>
+		ticketLint(parsePlan(`### Wave 1 — B\n\n- [ ] 1. t\n  Change: ${value}\n  Acceptance: none\n`));
+	const runOn = Array.from({ length: 61 }, (_, i) => `word${i}`).join(" ");
+	assert.match(
+		run(runOn)[0]?.message ?? "",
+		/^Change reads as a prose wall \(61 words in one paragraph\); write the value as bullets, one claim per bullet$/,
+	);
+	const bulletedRunOn = Array.from({ length: 61 }, (_, i) => `word${i}`).join("\n    ");
+	assert.match(
+		run(`- ${bulletedRunOn}`)[0]?.message ?? "",
+		/^Change reads as a prose wall \(61 words in one bullet\)/,
+	);
+	// Given short one-claim bullets and a fenced command, the wall budget reads neither; exactly 60 words closes it.
+	assert.deepEqual(
+		run(
+			[
+				"- adds the wrapper and bakes it as the ENTRYPOINT",
+				"- drops the CMD line",
+				"",
+				"```sh",
+				runOn,
+				"```",
+			].join("\n    "),
+		),
+		[],
+	);
+	assert.deepEqual(run(Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ")), []);
+});
+
 test("core: privatePathNames names the authoring home's layout, the tilde state spell, and the state dir, and passes container paths", () => {
 	const home = "/home/alice";
 	assert.deepEqual(privatePathNames("reads /home/alice/secret/work", home), {
