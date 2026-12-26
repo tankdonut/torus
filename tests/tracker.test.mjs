@@ -1142,7 +1142,7 @@ test("core: specBody renders all four sections in order and a task row without a
 	);
 });
 
-test("core: taskIssueBody renders the header lines, Delivers, a rule, and one section per detail key but Files, References, and Executor", () => {
+test("core: taskIssueBody renders the header lines, Delivers, a rule, and one section per detail key in written order, Files, References, and Executor included", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "2");
 	assert.deepEqual(Object.keys(task.detail), [
 		"Files",
@@ -1165,9 +1165,17 @@ test("core: taskIssueBody renders the header lines, Delivers, a rule, and one se
 			"",
 			"---",
 			"",
+			"## Files",
+			"",
+			"extensions/specgrammar.ts, extensions/work/index.ts",
+			"",
 			"## Change",
 			"",
 			"Make the import at extensions/work/index.ts pull the one parser and keep the task wrapper thin.",
+			"",
+			"## References",
+			"",
+			"extensions/specgrammar.ts, extensions/work/index.ts",
 			"",
 			"## Acceptance",
 			"",
@@ -1176,6 +1184,10 @@ test("core: taskIssueBody renders the header lines, Delivers, a rule, and one se
 			"## QA",
 			"",
 			task.detail["QA"],
+			"",
+			"## Executor",
+			"",
+			"builder",
 			"",
 			"## Closes",
 			"",
@@ -1199,7 +1211,7 @@ test("core: taskIssueBody names the spec issue between Delivers and the rule onl
 	const withSpec = taskIssueBody(task, STEM, 173);
 	assert.ok(
 		withSpec.startsWith(
-			"Spec: tracker-plan\nTask: 2\nWave: 1\n\nDelivers: Parse the plan once\n\nPart of #173\n\n---\n\n## Change\n",
+			"Spec: tracker-plan\nTask: 2\nWave: 1\n\nDelivers: Parse the plan once\n\nPart of #173\n\n---\n\n## Files\n",
 		),
 		withSpec,
 	);
@@ -1262,7 +1274,7 @@ test("core: a host:port in a detail value survives the redaction", () => {
 	assert.ok(taskIssueBody(task, STEM).includes(`## QA\n\n${task.detail["- QA"]}`));
 });
 
-test("core: the published body of the bullet-style fixture task carries QA once and no Files, References, or Executor section", () => {
+test("core: the published body of the bullet-style fixture task carries QA once and Files, References, and Executor under their normalized names", () => {
 	const task = FIXTURE_TASKS.find((candidate) => candidate.id === "3");
 	assert.deepEqual(Object.keys(task.detail), [
 		"Change",
@@ -1293,9 +1305,21 @@ test("core: the published body of the bullet-style fixture task carries QA once 
 			"",
 			task.detail["Acceptance"],
 			"",
+			"## Files",
+			"",
+			"site/src/pages/tracker.astro",
+			"",
+			"## References",
+			"",
+			"site/src/pages/tracker.astro, site/AGENTS.md",
+			"",
 			"## QA",
 			"",
 			task.detail["- QA"],
+			"",
+			"## Executor",
+			"",
+			"builder",
 			"",
 			"## Closes",
 			"",
@@ -1304,7 +1328,7 @@ test("core: the published body of the bullet-style fixture task carries QA once 
 		].join("\n"),
 	);
 	for (const key of ["Files", "References", "Executor"]) {
-		assert.equal(body.includes(`## ${key}\n`) || body.includes(`\n${key}:`), false, key);
+		assert.ok(body.includes(`## ${key}\n`), key);
 	}
 });
 
@@ -1393,7 +1417,7 @@ test("core: detailKey strips every leading bullet marker and leaves every other 
 	for (const [key, expected] of cases) assert.equal(detailKey(key), expected, JSON.stringify(key));
 });
 
-test("core: taskIssueBody renders bullet-style detail keys under their normalized name, once, and leaves Files, References, Executor, Gap, and Blocked by out however they are written", () => {
+test("core: taskIssueBody renders bullet-style detail keys under their normalized name, once, Files, References, and Executor included, and leaves Gap and Blocked by out however they are written", () => {
 	assert.deepEqual(Object.keys(BULLETED_TASK.detail), [
 		"Change",
 		"Acceptance",
@@ -1425,15 +1449,29 @@ test("core: taskIssueBody renders bullet-style detail keys under their normalize
 			"",
 			"lintPlan reports nothing",
 			"",
+			"## Files",
+			"",
+			"site/src/pages/tracker.astro",
+			"",
+			"## References",
+			"",
+			"site/src/pages/tracker.astro, site/AGENTS.md",
+			"",
 			"## QA",
 			"",
 			"Happy path: a second QA line. Failure path: it is dropped.",
 			"",
+			"## Executor",
+			"",
+			"builder",
+			"",
 		].join("\n"),
 	);
-	for (const key of ["Files", "References", "Executor", "Gap", "Blocked by"]) {
-		assert.equal(body.includes(`## ${key}\n`) || body.includes(`\n${key}:`), false, key);
+	for (const key of ["Gap", "Blocked by"]) {
+		assert.equal(body.includes(`## ${key}\n`), false, key);
 	}
+	// The References value is verbatim after redaction: the path keeps, the `:line` suffixes go.
+	assert.ok(body.includes("## References\n\nsite/src/pages/tracker.astro, site/AGENTS.md\n"), body);
 	// Written the other way round, the bullet key comes later and wins the same way.
 	const { "- QA": bullet, QA: plain, ...rest } = BULLETED_TASK.detail;
 	const reversed = taskIssueBody(
@@ -1462,7 +1500,7 @@ const SEAMS_TASK = parseSpec(
 	].join("\n"),
 ).waves[0].tasks[0];
 
-test("core: a plan row whose only detail lines are Seams and Acceptance publishes both, in written order, after Delivers, and no Files or Executor section", () => {
+test("core: a plan row whose only detail lines are Seams and Acceptance publishes both, in written order, after Delivers", () => {
 	assert.deepEqual(Object.keys(SEAMS_TASK.detail), ["Seams", "Acceptance"]);
 	const body = taskIssueBody(SEAMS_TASK, STEM);
 	assert.equal(
@@ -1486,12 +1524,9 @@ test("core: a plan row whose only detail lines are Seams and Acceptance publishe
 			"",
 		].join("\n"),
 	);
-	for (const key of ["Files", "Executor"]) {
-		assert.equal(body.includes(`## ${key}\n`), false, key);
-	}
 });
 
-// Built through parseSpec so the lint reads the plan as publish does; References and the F-task carry the pointers a plan may keep.
+// Built through parseSpec so the lint reads the plan as publish does; the F-task carries the pointers a plan may keep, and the first task's References shows References is read too.
 const POINTING_PLAN = parseSpec(
 	[
 		"### Wave 1 — Build",
@@ -1519,6 +1554,7 @@ test("core: taskLint refuses every published key that points into the plan file,
 	const privacy = "; the tracker is public, so write the reference repository-relative";
 	assert.deepEqual(taskLint(POINTING_PLAN), [
 		{ line: 3, message: `Change names a plan section (\`## Edit text\`)${refusal}` },
+		{ line: 3, message: `References names a plan section (\`## Edit text\`)${refusal}` },
 		{ line: 3, message: `QA carries the state directory (\`$TORUS_STATE_DIR\`)${privacy}` },
 	]);
 	const one = (change) =>
@@ -1539,22 +1575,46 @@ test("core: taskLint refuses every published key that points into the plan file,
 	assert.equal(one("F2 under `## Edit text`").length, 1);
 });
 
-test("core: taskLint passes the fixture and a key that keeps to the ticket, and never reads References or an F-task", () => {
+test("core: taskLint passes the fixture and a key that keeps to the ticket, reads References, and never an F-task", () => {
 	assert.deepEqual(taskLint(PARSED), []);
 	const second = POINTING_PLAN.waves[0].tasks[1];
 	assert.deepEqual(
 		taskLint({ ...POINTING_PLAN, waves: [{ ...POINTING_PLAN.waves[0], tasks: [second] }] }),
 		[],
 	);
-	// Every violation sits on the first task's row: References is a plan-only key and the F-task never publishes.
+	// Every violation sits on the first task's row: the F-task never publishes, and References is read like any key.
 	assert.deepEqual(
 		taskLint(POINTING_PLAN).map((violation) => violation.line),
-		[3, 3],
+		[3, 3, 3],
 	);
 	const bulleted = parseSpec(
 		"### Wave 1 — B\n\n- [ ] 1. t\n  Acceptance: none\n  - QA: see $TORUS_STATE_DIR\n",
 	);
 	assert.match(taskLint(bulleted)[0]?.message ?? "", /^QA carries the state directory/);
+});
+
+// Built through parseSpec so the lint reads the plan as publish does: References is the sanctioned pointer home.
+const REFS_PLAN = parseSpec(
+	[
+		"### Wave 1 — Build",
+		"",
+		"- [ ] 1. Read the references",
+		"  References: `extensions/tracker/github.ts:535-551`, `runtime/bin/torus.mjs:202-232`, tests/tracker.test.mjs",
+		"  Acceptance: npm test exits 0",
+		"",
+	].join("\n"),
+);
+
+test("core: taskLint lets a References value carry backticked repo pointers and skips the bare-line-number leg there alone, while a bare `:539` in Change still refuses", () => {
+	assert.deepEqual(taskLint(REFS_PLAN), []);
+	const bare = parseSpec(
+		"### Wave 1 — B\n\n- [ ] 1. t\n  References: see the parser, `:539`\n  Acceptance: none\n",
+	);
+	assert.deepEqual(taskLint(bare), []);
+	const change = parseSpec(
+		"### Wave 1 — B\n\n- [ ] 1. t\n  Change: at `:539`\n  Acceptance: none\n",
+	);
+	assert.match(taskLint(change)[0]?.message ?? "", /^Change names a bare line number/);
 });
 
 test("core: taskLint refuses a published key whose single bullet or paragraph runs past 60 words, and passes bullets, a fence, and the boundary", () => {

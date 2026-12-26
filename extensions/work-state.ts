@@ -62,9 +62,43 @@ export function safeReaddir(dir: string): string[] {
 
 export type WorkStatus = "active" | "paused" | "complete";
 
+/** One other open task issue of the bound plan, as the bind-time snapshot held it. */
+export interface WorkIssueFrontierEntry {
+	/** The tracker's ref for the task issue. */
+	ref: number;
+	/** The plan task's id (`1`, `F2`), as written in the `Task:` header. */
+	task: string;
+	title: string;
+	/** True when the snapshot saw open blockers on the issue. */
+	blocked: boolean;
+}
+
+/**
+ * The tracker task issue a work binding was started from, snapshotted at bind
+ * time: the issue body is the contract, and the frontier lists every other
+ * open task issue of the same plan stem. Readers branch on which field is
+ * present — `issue` for an issue binding, `specPath` for a file binding.
+ */
+export interface WorkIssue {
+	/** The tracker's ref for the bound task issue. */
+	ref: number;
+	/** The plan stem the task issue belongs to; the work slug keys off it. */
+	stem: string;
+	/** The plan task's id (`1`, `F2`), as written in the `Task:` header. */
+	task: string;
+	title: string;
+	/** The issue body as the tracker held it at bind time. */
+	body: string;
+	/** Every other open task issue of the same plan stem, tracker order. */
+	frontier: WorkIssueFrontierEntry[];
+}
+
 export interface WorkState {
 	slug: string;
-	specPath: string;
+	/** File binding: the bound spec file. Absent on an issue binding, which carries `issue` instead. */
+	specPath?: string;
+	/** Issue binding: the bound tracker task issue. Absent on a file binding. */
+	issue?: WorkIssue;
 	sessionId: string;
 	status: WorkStatus;
 	createdAt: number;
@@ -166,7 +200,7 @@ export function frontierTasks(tasks: ParsedTask[]): ParsedTask[] {
 }
 
 /** `Frontier:` lines name at most nine tasks; a tenth line counts the rest. */
-const FRONTIER_TASK_LINES = 9;
+export const FRONTIER_TASK_LINES = 9;
 
 /**
  * `Next:` naming the first frontier task, then a `Frontier:` line per further
@@ -347,30 +381,49 @@ export function formatElapsed(ms: number): string {
  * session restarts; only the session→work binding is cached (see
  * activeWorkCache), and any mutation clears it. `Next:` and `Frontier:` name
  * the plan's frontier (frontierTasks); when open tasks all wait on open
- * blockers, a `Blocked:` line stands in for them.
+ * blockers, a `Blocked:` line stands in for them. An issue binding renders
+ * the snapshot instead: the issue body is the contract, and the frontier is
+ * the bind-time snapshot of the plan's other open task issues.
  */
 export function workContextBlock(sessionId: string | null): string {
 	const state = activeWorkFor(sessionId);
 	if (!state) return "";
+	const tail = readLedger(state.slug, 2);
+	const tailLines =
+		tail.length > 0
+			? `\nLedger tail:\n${tail.map((e) => `- [${e.event}] ${e.text.slice(0, 120)}`).join("\n")}`
+			: "";
+	if (state.issue) {
+		const issue = state.issue;
+		const shown = issue.frontier
+			.slice(0, FRONTIER_TASK_LINES)
+			.map((t) => `Frontier: ${t.task}. ${t.title} (${t.blocked ? "blocked" : "open"})`);
+		const unshown = issue.frontier.length - shown.length;
+		if (unshown > 0) shown.push(`Frontier: …and ${unshown} more`);
+		const lines = [`Next: ${issue.task}. ${issue.title}`, ...shown];
+		return torusContextBlock(
+			"work",
+			`Active task-issue execution; the issue body is the contract, resume from it and the ledger, never from memory
+Task issue: #${issue.ref} — ${issue.title}
+${lines.join("\n")}${tailLines}
+Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`,
+		);
+	}
+	const specPath = state.specPath ?? "";
 	let markdown = "";
 	try {
-		markdown = readFileSync(state.specPath, "utf-8");
+		markdown = readFileSync(specPath, "utf-8");
 	} catch {
 		return torusContextBlock(
 			"work",
 			`Active plan execution.
-Plan MISSING at ${displayPath(state.specPath)} — surface this to the user before doing anything else.`,
+Plan MISSING at ${displayPath(specPath)} — surface this to the user before doing anything else.`,
 		);
 	}
 	const { tasks, done } = parseSpecTasks(markdown);
 	const gaps = tasks.filter((t) => t.blocked).length;
 	const frontier = frontierTasks(tasks);
 	const open = tasks.filter(isOpen).length;
-	const tail = readLedger(state.slug, 2);
-	const tailLines =
-		tail.length > 0
-			? `\nLedger tail:\n${tail.map((e) => `- [${e.event}] ${e.text.slice(0, 120)}`).join("\n")}`
-			: "";
 	const elapsed = formatElapsed(Date.now() - state.startedAt);
 	const progress =
 		gaps > 0
@@ -387,7 +440,7 @@ Plan MISSING at ${displayPath(state.specPath)} — surface this to the user befo
 	return torusContextBlock(
 		"work",
 		`Active spec execution; the spec file is the contract, resume from it and the ledger, never from memory
-Spec: ${displayPath(state.specPath)} — ${progress}
+Spec: ${displayPath(specPath)} — ${progress}
 ${pick.join("\n")}${tailLines}
 Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`,
 	);
@@ -402,9 +455,16 @@ export function workTitleLine(sessionId: string | null): string {
 	if (!sessionId) return "";
 	const state = activeWorkFor(sessionId);
 	if (!state) return "";
+	// Issue binding: data-only title from the bind-time snapshot — the frontier
+	// carries no done count, so the bound task reads as open.
+	if (state.issue) {
+		const subject = state.issue.stem.replace(/^\d{4}-\d{2}-\d{2}-/, "");
+		return `spec ${subject}: task ${state.issue.task} open`;
+	}
+	const specPath = state.specPath ?? "";
 	let markdown = "";
 	try {
-		markdown = readFileSync(state.specPath, "utf-8");
+		markdown = readFileSync(specPath, "utf-8");
 	} catch {
 		return "";
 	}

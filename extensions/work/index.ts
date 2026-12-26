@@ -10,18 +10,29 @@
  * work_complete succeeds.
  */
 
+import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	type AgentToolResult,
+	defineTool,
+	type ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { displayPath, projectStateDir, torusHome } from "../fsutil.ts";
 import { TORUS_MARKER } from "../markers.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { currentSessionId } from "../registry.ts";
 import { lintSpec } from "../specgrammar.ts";
+import { resolveTrackerConfig } from "../tracker/config.ts";
+import type { TrackerBackend } from "../tracker/core.ts";
+import { createGithubBackend } from "../tracker/github.ts";
+import type { ResolvedLabels } from "../tracker/labels.ts";
+import { createLocalBackend } from "../tracker/local.ts";
 import {
 	activeWorkCache,
 	activeWorkFor,
+	FRONTIER_TASK_LINES,
 	formatElapsed,
 	frontierLines,
 	frontierTasks,
@@ -32,6 +43,7 @@ import {
 	readLedger,
 	readWorkState,
 	safeReaddir,
+	type WorkIssue,
 	type WorkState,
 	workContextBlock,
 	workDir,
@@ -271,6 +283,296 @@ function refreshLastActive(state: WorkState): WorkState {
 	return { ...state, lastActiveAt: Date.now() };
 }
 
+/** A tracker backend open for work binding, plus the kind that names the claimant. */
+interface WorkTracker {
+	backend: TrackerBackend;
+	kind: "github" | "local";
+}
+
+/**
+ * Test-only tracker factory override: returns the backend work_start and
+ * work_complete open, or null to stand in for a tracker that is off. Null
+ * itself restores the real factory (resolveTrackerConfig + the CLI's
+ * createGithubBackend / createLocalBackend).
+ */
+let trackerFactoryOverride: (() => WorkTracker | null) | null = null;
+export function _setWorkTrackerFactory(factory: (() => WorkTracker | null) | null): void {
+	trackerFactoryOverride = factory;
+}
+
+const TRACKER_OFF =
+	"the tracker is off or cannot be detected in this repository — bind a spec file instead";
+
+/**
+ * The tracker backend for the current repository, resolved the way the tracker
+ * CLI resolves it (config + `git remote get-url origin`), or the refusal line
+ * when the tracker is off or detection fails. A `stem` scopes the local
+ * backend to one plan: reads work stemless, writes (claim, close) need it.
+ * Callers dispose the backend.
+ */
+async function openTracker(stem?: string): Promise<WorkTracker | string> {
+	if (trackerFactoryOverride !== null) {
+		return trackerFactoryOverride() ?? TRACKER_OFF;
+	}
+	let kind: "github" | "local";
+	let repo: string | null = null;
+	let issuesPath: string;
+	let labels: ResolvedLabels;
+	try {
+		const config = await resolveTrackerConfig({ cwd: process.cwd(), stderr: () => {} });
+		if (config.kind === "off") return TRACKER_OFF;
+		kind = config.kind;
+		repo = config.repo;
+		issuesPath = config.issuesPath;
+		labels = config.labels;
+	} catch {
+		return TRACKER_OFF;
+	}
+	if (kind === "github") {
+		if (repo === null) return TRACKER_OFF;
+		return { backend: createGithubBackend({ repo, labels }), kind };
+	}
+	return {
+		backend: createLocalBackend({
+			cwd: process.cwd(),
+			stem: stem ?? null,
+			labels,
+			issuesPath,
+		}),
+		kind,
+	};
+}
+
+/** Runs `fn` against an opened tracker backend, disposing it either way; a string is the tracker-off refusal. */
+async function withTracker<T>(
+	stem: string | undefined,
+	fn: (tracker: WorkTracker) => Promise<T>,
+): Promise<T | string> {
+	const tracker = await openTracker(stem);
+	if (typeof tracker === "string") return tracker;
+	try {
+		return await fn(tracker);
+	} finally {
+		tracker.backend.dispose();
+	}
+}
+
+/** Who claims on the local backend: the repository's `git config user.name`, else `$USER`, else `unknown`. */
+function localClaimant(cwd: string): string {
+	const env = { ...process.env };
+	for (const name of ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) {
+		delete env[name];
+	}
+	const result = spawnSync("git", ["config", "user.name"], { cwd, env, encoding: "utf8" });
+	const configured = result.status === 0 ? result.stdout.trim() : "";
+	for (const name of [configured, process.env["USER"]]) {
+		if (name !== undefined && name !== "") return name;
+	}
+	return "unknown";
+}
+
+/** Today's local date as `yyyy-mm-dd`, the way the tracker CLI dates its close comments. */
+function today(): string {
+	const now = new Date();
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** The uniform tool refusal shape: one text line, isError. */
+function refusedResult(text: string): AgentToolResult<unknown> {
+	return { content: [{ type: "text", text }], details: {}, isError: true };
+}
+
+/** File binding: the pre-issue work_start body, unchanged. */
+async function startSpecBinding(
+	sessionId: string,
+	specRef: string,
+	assumeApproved: boolean,
+): Promise<AgentToolResult<unknown>> {
+	const resolved = resolveSpec(specRef);
+	if ("error" in resolved) {
+		return refusedResult(resolved.error);
+	}
+	let markdown: string;
+	try {
+		markdown = readFileSync(resolved.specPath, "utf-8");
+	} catch {
+		return refusedResult(`cannot read spec: ${displayPath(resolved.specPath)}`);
+	}
+	const lint = specLintBlocker(markdown);
+	if (lint) {
+		return refusedResult(`REFUSED — ${lint}`);
+	}
+	const { tasks, done } = parseSpecTasks(markdown);
+	if (tasks.length === 0) {
+		return refusedResult(
+			"spec has no column-zero checkbox tasks (`- [ ]` / `- [x]` / `- [~]` N. title) — nothing to execute",
+		);
+	}
+	const marker = approvalMarker(markdown);
+	const blocker = assumeApproved ? null : approvalBlocker(markdown);
+	if (blocker) {
+		return refusedResult(`REFUSED — ${blocker}`);
+	}
+	const approval = assumeApproved ? "assumed" : (marker ?? "");
+	const now = Date.now();
+	const prior = readWorkState(resolved.slug);
+	const state: WorkState = {
+		slug: resolved.slug,
+		specPath: resolved.specPath,
+		sessionId,
+		status: "active",
+		createdAt: prior?.createdAt ?? now,
+		startedAt: prior?.startedAt ?? now,
+		lastActiveAt: now,
+		completedAt: null,
+	};
+	writeWorkState(state);
+	appendLedgerEntry(resolved.slug, {
+		ts: new Date().toISOString(),
+		sessionId,
+		event: "start",
+		text: prior ? "work rebound to a new session (resume)" : "work started",
+		approval,
+	});
+	const frontier = frontierTasks(tasks);
+	const body = [
+		`${prior ? "Resumed" : "Started"}: ${displayPath(resolved.specPath)}`,
+		`Progress: ${done}/${tasks.length} tasks checked (${formatElapsed(now - state.startedAt)} elapsed)`,
+		...(frontier.length > 0
+			? frontierLines(frontier, Infinity)
+			: ["All tasks checked — run the final verification wave, then work_complete"]),
+	].join("\n");
+	return { content: [{ type: "text", text: body }], details: { slug: resolved.slug } };
+}
+
+/**
+ * Issue binding: claim the open task issue through the tracker backend and
+ * snapshot it. The claim is the approval — no marker gate. The ledger slug
+ * keys off the issue's plan stem, exactly as a file binding keys off its
+ * spec's stem.
+ */
+async function startIssueBinding(
+	sessionId: string,
+	issueRef: number,
+): Promise<AgentToolResult<unknown>> {
+	const listed = await withTracker(undefined, async ({ backend }) => backend.listTaskIssues());
+	if (typeof listed === "string") return refusedResult(`REFUSED — ${listed}`);
+	const bound = listed.find((t) => t.ref === issueRef);
+	if (bound === undefined) {
+		return refusedResult(`REFUSED — no task issue #${issueRef} in the tracker`);
+	}
+	if (!bound.open) {
+		return refusedResult(`REFUSED — task issue #${issueRef} (${bound.title}) is already closed`);
+	}
+	const started = await withTracker<AgentToolResult<unknown>>(
+		bound.plan,
+		async ({ backend, kind }) => {
+			await backend.claim(bound.ref, kind === "github" ? "@me" : localClaimant(process.cwd()));
+			const body = await backend.readBody(bound.ref);
+			const frontier = listed
+				.filter((t) => t.plan === bound.plan && t.open && t.ref !== bound.ref)
+				.map((t) => ({ ref: t.ref, task: t.task, title: t.title, blocked: t.blockers.length > 0 }));
+			const slug = slugFor(bound.plan);
+			const now = Date.now();
+			const prior = readWorkState(slug);
+			const state: WorkState = {
+				slug,
+				issue: {
+					ref: bound.ref,
+					stem: bound.plan,
+					task: bound.task,
+					title: bound.title,
+					body,
+					frontier,
+				},
+				sessionId,
+				status: "active",
+				createdAt: prior?.createdAt ?? now,
+				startedAt: prior?.startedAt ?? now,
+				lastActiveAt: now,
+				completedAt: null,
+			};
+			writeWorkState(state);
+			appendLedgerEntry(slug, {
+				ts: new Date().toISOString(),
+				sessionId,
+				event: "start",
+				text: prior
+					? `work rebound to task issue #${bound.ref} (resume)`
+					: `work started on task issue #${bound.ref}`,
+				approval: `claim #${bound.ref}`,
+			});
+			const frontierShown = frontier
+				.slice(0, FRONTIER_TASK_LINES)
+				.map((t) => `Frontier: ${t.task}. ${t.title} (${t.blocked ? "blocked" : "open"})`);
+			const unshown = frontier.length - frontierShown.length;
+			if (unshown > 0) frontierShown.push(`Frontier: …and ${unshown} more`);
+			const text = [
+				`${prior ? "Resumed" : "Started"}: task issue #${bound.ref} — ${bound.title} (${bound.plan})`,
+				`Task: ${bound.task}`,
+				`Next: ${bound.task}. ${bound.title}`,
+				...frontierShown,
+			].join("\n");
+			return { content: [{ type: "text", text }], details: { slug } };
+		},
+	);
+	if (typeof started === "string") return refusedResult(`REFUSED — ${started}`);
+	return started;
+}
+
+/**
+ * Issue binding completion: the backend runs live — a closed bound issue is a
+ * refusal — then the complete ledger row lands and the issue closes with the
+ * ledger file as its evidence. State completes only after the ledger row is
+ * in, so a close that throws leaves the work active and retryable.
+ */
+async function completeIssueBinding(
+	active: WorkState,
+	issue: WorkIssue,
+	summary: string,
+): Promise<AgentToolResult<unknown>> {
+	const done = await withTracker<AgentToolResult<unknown>>(issue.stem, async ({ backend }) => {
+		const issues = await backend.listTaskIssues();
+		const bound = issues.find((t) => t.ref === issue.ref);
+		if (bound === undefined || !bound.open) {
+			return refusedResult(
+				`REFUSED — task issue #${issue.ref} (${issue.title}) is already closed; nothing to complete`,
+			);
+		}
+		const now = Date.now();
+		const state: WorkState = {
+			...active,
+			status: "complete",
+			lastActiveAt: now,
+			completedAt: now,
+		};
+		const ledgerRows = readLedger(state.slug, Number.POSITIVE_INFINITY);
+		writeWorkState(state);
+		appendLedgerEntry(state.slug, {
+			ts: new Date().toISOString(),
+			sessionId: currentSessionId() ?? "unknown",
+			event: "complete",
+			text: summary.slice(0, 500),
+		});
+		let evidence: string | undefined;
+		try {
+			evidence = readFileSync(ledgerFile(state.slug), "utf-8");
+		} catch {}
+		await backend.close(issue.ref, `Done: task ${issue.task} closed ${today()}`, evidence);
+		const body = [
+			"WORK COMPLETE",
+			`ISSUE: #${issue.ref} ${issue.title}`,
+			`TASK: ${issue.task}`,
+			`ELAPSED: ${formatElapsed(now - state.startedAt)}`,
+			`LEDGER ROWS: ${ledgerRows.length}`,
+		].join("\n");
+		return { content: [{ type: "text", text: body }], details: { complete: true } };
+	});
+	if (typeof done === "string") return refusedResult(`REFUSED — ${done}`);
+	return done;
+}
+
 export function registerWork(pi: ExtensionAPI): void {
 	// Bind the session-entry mirror (see appendLedgerEntry); guarded because
 	// test fakes and older engines may not expose appendEntry.
@@ -297,12 +599,19 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_start",
 				label: "Work Start",
 				description:
-					'Bind a torus spec file to this session as active work. Approval gate: refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the spec\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the spec\'s frontier (the next task, then the further tasks that can run now), and injects a work block into every turn until work_complete. Rebinding an existing spec resumes it (elapsed time spans runs). Use with the torus-execute skill. Parent sessions only — delegated children never rebind work.',
+					'Bind a torus spec file (spec) or a tracker task issue (issue) to this session as active work — exactly one of the two. Spec binding: approval gate refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the spec\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the spec\'s frontier (the next task, then the further tasks that can run now). Issue binding: claims the open task issue through the tracker backend (refuses when the tracker is off, the number is unknown, or the issue is closed) and snapshots its body and the plan\'s other open task issues as the frontier — no approval marker, the claim is the approval. Both bindings inject a work block into every turn until work_complete. Rebinding an existing work resumes it (elapsed time spans runs). Parent sessions only — delegated children never rebind work.',
 				parameters: Type.Object({
-					spec: Type.String({
-						description:
-							"Spec reference: absolute path, or the file stem (full or unique prefix) under $TORUS_STATE_DIR/plans",
-					}),
+					spec: Type.Optional(
+						Type.String({
+							description:
+								"Spec reference: absolute path, or the file stem (full or unique prefix) under $TORUS_STATE_DIR/plans",
+						}),
+					),
+					issue: Type.Optional(
+						Type.Number({
+							description: "Tracker task issue number to bind as active work",
+						}),
+					),
 					assumeApproved: Type.Optional(
 						Type.Boolean({
 							description:
@@ -319,87 +628,19 @@ export function registerWork(pi: ExtensionAPI): void {
 							isError: true,
 						};
 					}
-					const resolved = resolveSpec(params.spec);
-					if ("error" in resolved) {
-						return {
-							content: [{ type: "text", text: resolved.error }],
-							details: {},
-							isError: true,
-						};
+					const spec = params.spec;
+					const issue = params.issue;
+					if ((spec === undefined) === (issue === undefined)) {
+						return refusedResult(
+							`REFUSED — pass exactly one of spec (bind a spec file) or issue (bind a tracker task issue): got ${
+								spec !== undefined ? "both" : "neither"
+							}`,
+						);
 					}
-					let markdown: string;
-					try {
-						markdown = readFileSync(resolved.specPath, "utf-8");
-					} catch {
-						return {
-							content: [
-								{ type: "text", text: `cannot read spec: ${displayPath(resolved.specPath)}` },
-							],
-							details: {},
-							isError: true,
-						};
+					if (issue !== undefined) {
+						return await startIssueBinding(sessionId, issue);
 					}
-					const lint = specLintBlocker(markdown);
-					if (lint) {
-						return {
-							content: [{ type: "text", text: `REFUSED — ${lint}` }],
-							details: {},
-							isError: true,
-						};
-					}
-					const { tasks, done } = parseSpecTasks(markdown);
-					if (tasks.length === 0) {
-						return {
-							content: [
-								{
-									type: "text",
-									text: "spec has no column-zero checkbox tasks (`- [ ]` / `- [x]` / `- [~]` N. title) — nothing to execute",
-								},
-							],
-							details: {},
-							isError: true,
-						};
-					}
-					const assume = params.assumeApproved ?? false;
-					const marker = approvalMarker(markdown);
-					const blocker = assume ? null : approvalBlocker(markdown);
-					if (blocker) {
-						return {
-							content: [{ type: "text", text: `REFUSED — ${blocker}` }],
-							details: {},
-							isError: true,
-						};
-					}
-					const approval = assume ? "assumed" : (marker ?? "");
-					const now = Date.now();
-					const prior = readWorkState(resolved.slug);
-					const state: WorkState = {
-						slug: resolved.slug,
-						specPath: resolved.specPath,
-						sessionId,
-						status: "active",
-						createdAt: prior?.createdAt ?? now,
-						startedAt: prior?.startedAt ?? now,
-						lastActiveAt: now,
-						completedAt: null,
-					};
-					writeWorkState(state);
-					appendLedgerEntry(resolved.slug, {
-						ts: new Date().toISOString(),
-						sessionId,
-						event: "start",
-						text: prior ? "work rebound to a new session (resume)" : "work started",
-						approval,
-					});
-					const frontier = frontierTasks(tasks);
-					const body = [
-						`${prior ? "Resumed" : "Started"}: ${displayPath(resolved.specPath)}`,
-						`Progress: ${done}/${tasks.length} tasks checked (${formatElapsed(now - state.startedAt)} elapsed)`,
-						...(frontier.length > 0
-							? frontierLines(frontier, Infinity)
-							: ["All tasks checked — run the final verification wave, then work_complete"]),
-					].join("\n");
-					return { content: [{ type: "text", text: body }], details: { slug: resolved.slug } };
+					return await startSpecBinding(sessionId, spec ?? "", params.assumeApproved ?? false);
 				},
 			}),
 		);
@@ -579,7 +820,7 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_complete",
 				label: "Work Complete",
 				description:
-					"Parent sessions only. Mark the session's active spec execution complete. Machine gate: refuses while ANY column-zero checkbox in the spec is open (`- [ ]`; `- [x]` and `- [~]` both close a task, `~` with a recorded gap) or the spec is missing, listing what remains. On success records elapsed time, appends the complete ledger row, lists gap-closed tasks, and stops the per-turn work block.",
+					"Parent sessions only. Mark the session's active work complete. A spec-file binding is gated machine-side: refuses while ANY column-zero checkbox in the spec is open (`- [ ]`; `- [x]` and `- [~]` both close a task, `~` with a recorded gap) or the spec is missing, listing what remains. An issue binding runs the tracker live: refuses when the bound task issue is already closed, otherwise appends the complete ledger row and closes the issue with the session's ledger file as evidence. On success records elapsed time, appends the complete ledger row, lists gap-closed tasks, and stops the per-turn work block.",
 				parameters: Type.Object({
 					summary: Type.String({
 						description:
@@ -595,15 +836,20 @@ export function registerWork(pi: ExtensionAPI): void {
 							isError: true,
 						};
 					}
+					const issue = active.state.issue;
+					if (issue) {
+						return await completeIssueBinding(active.state, issue, params.summary);
+					}
+					const specPath = active.state.specPath ?? "";
 					let markdown: string;
 					try {
-						markdown = readFileSync(active.state.specPath, "utf-8");
+						markdown = readFileSync(specPath, "utf-8");
 					} catch {
 						return {
 							content: [
 								{
 									type: "text",
-									text: `spec MISSING at ${displayPath(active.state.specPath)} — resolve the spec before completing`,
+									text: `spec MISSING at ${displayPath(specPath)} — resolve the spec before completing`,
 								},
 							],
 							details: {},

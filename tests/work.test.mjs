@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	statSync,
 	writeFileSync,
@@ -37,6 +38,7 @@ const {
 	appendLedgerEntry,
 	ledgerAppendError,
 	resolveLedgerSlug,
+	_setWorkTrackerFactory,
 } = await import("../extensions/work/index.ts");
 const { setCurrentSessionId } = await import("../extensions/registry.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
@@ -1357,4 +1359,294 @@ test("work_note refuses declined on events other than verified and task-done", a
 	assert.ok(out.isError, "a note row cannot carry declined");
 	assert.match(out.content[0].text, /REFUSED/);
 	assert.match(out.content[0].text, /verified and task-done/);
+});
+
+// ---- issue bindings (tracker backends, stubbed) ----
+
+/** An in-memory task issue as a backend lists it. */
+function trackerIssue(overrides) {
+	return {
+		ref: 1,
+		plan: "2026-10-08-issue-work",
+		task: "1",
+		wave: 1,
+		title: "One",
+		open: true,
+		gap: false,
+		blockers: [],
+		assignee: null,
+		...overrides,
+	};
+}
+
+/**
+ * A stub tracker factory injected through the work entry's test-only override:
+ * claims and closes are recorded, a close flips the issue's open flag live,
+ * and dispose is counted. Claims under the GitHub claimant so the assertion
+ * never depends on the runner's git identity.
+ */
+function stubTracker(issues, kind = "github") {
+	const calls = { claimed: [], closed: [], disposed: 0 };
+	const backend = {
+		async listTaskIssues() {
+			return issues.map((issue) => ({ ...issue, blockers: [...issue.blockers] }));
+		},
+		async claim(ref, who) {
+			calls.claimed.push([ref, who]);
+		},
+		async readBody(ref) {
+			const issue = issues.find((candidate) => candidate.ref === ref);
+			return issue === undefined ? "" : `body of #${ref}`;
+		},
+		async close(ref, comment, evidence) {
+			calls.closed.push({ ref, comment, evidence });
+			const issue = issues.find((candidate) => candidate.ref === ref);
+			if (issue) issue.open = false;
+		},
+		dispose() {
+			calls.disposed += 1;
+		},
+	};
+	_setWorkTrackerFactory(() => ({ backend, kind }));
+	return calls;
+}
+
+test("work_start binds a tracker task issue: claims it, snapshots the body and frontier, keys the ledger off the plan stem", async () => {
+	setCurrentSessionId("ses-issue");
+	const issues = [
+		trackerIssue({ ref: 12, task: "1", title: "One" }),
+		trackerIssue({ ref: 13, task: "2", title: "Two", blockers: [12] }),
+		trackerIssue({ ref: 14, task: "3", title: "Three" }),
+		trackerIssue({ ref: 15, task: "4", title: "Closed", open: false }),
+		trackerIssue({ ref: 20, plan: "other-plan", task: "1", title: "Elsewhere" }),
+	];
+	const calls = stubTracker(issues);
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", { issue: 12 });
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	assert.equal(out.details.slug, "2026-10-08-issue-work", "the slug is the issue's plan stem");
+	assert.deepEqual(calls.claimed, [[12, "@me"]]);
+	const state = readWorkState("2026-10-08-issue-work");
+	assert.equal(state?.specPath, undefined, "an issue binding carries no specPath");
+	assert.deepEqual(state?.issue, {
+		ref: 12,
+		stem: "2026-10-08-issue-work",
+		task: "1",
+		title: "One",
+		body: "body of #12",
+		frontier: [
+			{ ref: 13, task: "2", title: "Two", blocked: true },
+			{ ref: 14, task: "3", title: "Three", blocked: false },
+		],
+	});
+	const rows = readLedger("2026-10-08-issue-work", 5);
+	assert.equal(rows.length, 1);
+	assert.equal(rows[0]?.event, "start");
+	assert.equal(rows[0]?.approval, "claim #12");
+	assert.equal(calls.disposed, 2, "both the read and the write backend are disposed");
+	_setWorkTrackerFactory(null);
+});
+
+test("work_start refuses when both or neither of spec and issue are given", async () => {
+	setCurrentSessionId("ses-issue-forms");
+	const calls = stubTracker([]);
+	const { work_start } = workTools();
+	const both = await work_start.execute("t", { spec: "whatever", issue: 12 });
+	assert.equal(both.isError, true);
+	assert.match(both.content[0].text, /exactly one of spec .* or issue /);
+	assert.match(both.content[0].text, /got both/);
+	const neither = await work_start.execute("t", {});
+	assert.equal(neither.isError, true);
+	assert.match(neither.content[0].text, /got neither/);
+	assert.deepEqual(calls.claimed, [], "no claim on a malformed call");
+	_setWorkTrackerFactory(null);
+});
+
+test("work_start refuses an unknown ref, a closed ref, and a tracker that is off", async () => {
+	setCurrentSessionId("ses-issue-refs");
+	stubTracker([
+		trackerIssue({ ref: 12 }),
+		trackerIssue({ ref: 13, open: false, task: "2", title: "Closed" }),
+	]);
+	const { work_start } = workTools();
+	const unknown = await work_start.execute("t", { issue: 99 });
+	assert.equal(unknown.isError, true);
+	assert.match(unknown.content[0].text, /no task issue #99/);
+	const closed = await work_start.execute("t", { issue: 13 });
+	assert.equal(closed.isError, true);
+	assert.match(closed.content[0].text, /#13 \(Closed\) is already closed/);
+	_setWorkTrackerFactory(null);
+	_setWorkTrackerFactory(() => null);
+	const off = await work_start.execute("t", { issue: 12 });
+	assert.equal(off.isError, true);
+	assert.match(off.content[0].text, /REFUSED — the tracker is off/);
+	_setWorkTrackerFactory(null);
+});
+
+test("the work block renders an issue binding: task line, Next, Frontier with states, footer", async () => {
+	setCurrentSessionId("ses-issue-block");
+	const plan = "2026-10-09-issue-block";
+	stubTracker([
+		trackerIssue({ ref: 12, task: "1", title: "One", plan }),
+		trackerIssue({ ref: 13, task: "2", title: "Two", blockers: [12], plan }),
+		trackerIssue({ ref: 14, task: "3", title: "Three", plan }),
+	]);
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", { issue: 12 });
+	assert.equal(out.isError, undefined);
+	const block = workContextBlock("ses-issue-block");
+	const at = block.indexOf("Active task-issue execution");
+	assert.ok(at !== -1, block);
+	const lines = block.slice(at).split("\n");
+	assert.deepEqual(lines.slice(0, 5), [
+		"Active task-issue execution; the issue body is the contract, resume from it and the ledger, never from memory",
+		"Task issue: #12 — One",
+		"Next: 1. One",
+		"Frontier: 2. Two (blocked)",
+		"Frontier: 3. Three (open)",
+	]);
+	assert.ok(
+		lines.includes(
+			"Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.",
+		),
+		"the work_note footer closes the block",
+	);
+	_setWorkTrackerFactory(null);
+});
+
+test("the issue block caps the frontier at nine lines, then counts the rest", async () => {
+	setCurrentSessionId("ses-issue-cap");
+	const issues = [trackerIssue({ ref: 1, task: "1", title: "Bound" })];
+	for (let n = 2; n <= 12; n += 1) {
+		issues.push(trackerIssue({ ref: n, task: String(n), title: `T${n}` }));
+	}
+	stubTracker(issues);
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", { issue: 1 });
+	assert.equal(out.isError, undefined);
+	const block = workContextBlock("ses-issue-cap");
+	const frontier = block.split("\n").filter((line) => line.startsWith("Frontier:"));
+	assert.equal(frontier.length, 10);
+	assert.equal(frontier.at(-1), "Frontier: …and 2 more");
+	_setWorkTrackerFactory(null);
+});
+
+test("workTitleLine titles an issue binding from the snapshot", async () => {
+	setCurrentSessionId("ses-issue-title");
+	stubTracker([trackerIssue({ ref: 12, task: "2", title: "Two" })]);
+	const { work_start } = workTools();
+	await work_start.execute("t", { issue: 12 });
+	assert.equal(workTitleLine("ses-issue-title"), "spec issue-work: task 2 open");
+	_setWorkTrackerFactory(null);
+});
+
+test("work_complete closes the bound issue with the ledger as evidence, and refuses once it is closed", async () => {
+	setCurrentSessionId("ses-issue-complete");
+	const issues = [trackerIssue({ ref: 12, task: "1", title: "One" })];
+	const calls = stubTracker(issues);
+	const { work_start, work_complete } = workTools();
+	const started = await work_start.execute("t", { issue: 12 });
+	assert.equal(started.isError, undefined, started.content?.[0]?.text);
+	appendLedgerEntry("2026-10-08-issue-work", {
+		ts: "1",
+		sessionId: "ses-issue-complete",
+		event: "note",
+		text: "halfway there",
+	});
+	const done = await work_complete.execute("t", { summary: "ship it" });
+	assert.equal(done.isError, undefined, done.content?.[0]?.text);
+	assert.ok(done.content[0].text.includes("WORK COMPLETE"), done.content[0].text);
+	assert.ok(done.content[0].text.includes("ISSUE: #12 One"), done.content[0].text);
+	assert.equal(calls.closed.length, 1);
+	const closed = calls.closed[0];
+	assert.equal(closed.ref, 12);
+	assert.match(closed.comment, /^Done: task 1 closed \d{4}-\d{2}-\d{2}$/);
+	assert.ok(closed.evidence.includes("ship it"), "the complete row rides the evidence");
+	assert.ok(closed.evidence.includes("halfway there"), "the whole ledger travels as evidence");
+	assert.equal(readWorkState("2026-10-08-issue-work")?.status, "complete");
+	assert.equal(issues[0].open, false, "the backend saw the close");
+	assert.equal(workContextBlock("ses-issue-complete"), "", "completion stops the work block");
+
+	// Another actor closes the issue before the session completes: refusal.
+	setCurrentSessionId("ses-issue-complete-2");
+	const issues2 = [trackerIssue({ ref: 30, task: "5", title: "Five" })];
+	stubTracker(issues2);
+	const started2 = await work_start.execute("t", { issue: 30 });
+	assert.equal(started2.isError, undefined);
+	issues2[0].open = false;
+	const refused = await work_complete.execute("t", { summary: "late" });
+	assert.equal(refused.isError, true);
+	assert.match(refused.content[0].text, /#30 \(Five\) is already closed/);
+	_setWorkTrackerFactory(null);
+});
+
+test("work_start binds a real local-backend task issue end to end, and work_complete closes it in the store", async () => {
+	const { resolveTrackerConfig } = await import("../extensions/tracker/config.ts");
+	const { createLocalBackend } = await import("../extensions/tracker/local.ts");
+	const repo = mkdtempSync(path.join(tmpdir(), "work-issue-repo-"));
+	const realCwd = process.cwd();
+	const restoreEnv = stripEngineEnv();
+	delete process.env["TORUS_TRACKER"];
+	try {
+		const config = await resolveTrackerConfig({ cwd: repo, stderr: () => {} });
+		assert.equal(config.kind, "local");
+		const backend = createLocalBackend({
+			cwd: repo,
+			stem: "2026-10-08-issue-work",
+			labels: config.labels,
+			issuesPath: config.issuesPath,
+		});
+		await backend.publishSpec({
+			plan: "2026-10-08-issue-work",
+			title: "Issue work",
+			body: "spec body",
+		});
+		await backend.publishTaskIssue(
+			{
+				plan: "2026-10-08-issue-work",
+				task: "1",
+				wave: 1,
+				title: "One",
+				body: "Delivers: One\n\nOne's contract",
+			},
+			[],
+		);
+		await backend.publishTaskIssue(
+			{
+				plan: "2026-10-08-issue-work",
+				task: "2",
+				wave: 1,
+				title: "Two",
+				body: "Delivers: Two\n\nTwo's contract",
+			},
+			[1],
+		);
+		backend.dispose();
+
+		process.chdir(repo);
+		setCurrentSessionId("ses-issue-local");
+		const { work_start, work_complete } = workTools();
+		const started = await work_start.execute("t", { issue: 1 });
+		assert.equal(started.isError, undefined, started.content?.[0]?.text);
+		assert.equal(started.details.slug, "2026-10-08-issue-work");
+		const state = readWorkState("2026-10-08-issue-work");
+		assert.ok(
+			state?.issue?.body.includes("One's contract"),
+			"the file's body block is the snapshot body",
+		);
+		assert.deepEqual(state?.issue?.frontier, [{ ref: 2, task: "2", title: "Two", blocked: true }]);
+
+		const done = await work_complete.execute("t", { summary: "local close" });
+		assert.equal(done.isError, undefined, done.content?.[0]?.text);
+		const store = path.join(repo, "docs", "issues", "2026-10-08-issue-work");
+		const one = readdirSync(store).find((name) => name.startsWith("01-"));
+		assert.ok(one !== undefined, "the ticket file exists");
+		const text = readFileSync(path.join(store, one), "utf-8");
+		assert.ok(text.includes("Status: closed"), "the close landed in the store");
+		assert.ok(text.includes("```text"), "the evidence lands as a fenced block");
+		assert.ok(text.includes("local close"), "the ledger's complete row rides the evidence");
+	} finally {
+		process.chdir(realCwd);
+		restoreEnv();
+	}
 });

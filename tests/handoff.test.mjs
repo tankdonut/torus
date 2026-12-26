@@ -173,3 +173,29 @@ test("kickoffText appends the model's addition as its own labeled section after 
 	assert.doesNotMatch(withoutAddition, /torus handoff addition/);
 	assert.doesNotMatch(kickoffText("Start slice 3.", null, "   "), /torus handoff addition/);
 });
+
+test("rebindWorkToSession moves an issue-bound work, which carries no specPath", () => {
+	work.writeWorkState({
+		slug: "handoff-issue-active",
+		issue: {
+			ref: 7,
+			stem: "2026-10-08-issue-work",
+			task: "1",
+			title: "One",
+			body: "the contract",
+			frontier: [{ ref: 8, task: "2", title: "Two", blocked: false }],
+		},
+		sessionId: A,
+		status: "active",
+		createdAt: 1,
+		startedAt: 1,
+		lastActiveAt: 9,
+		completedAt: null,
+	});
+	const rebound = rebindWorkToSession(A, B);
+	assert.equal(rebound?.issue?.ref, 7, "the issue snapshot survives the rebind");
+	assert.equal(rebound?.specPath, undefined, "an issue binding never gains a specPath");
+	assert.equal(work.listWorkStates().find((s) => s.slug === "handoff-issue-active")?.sessionId, B);
+	// The title reads the snapshot: stem minus date prefix, the bound task open.
+	assert.equal(work.workTitleLine(B), "spec issue-work: task 1 open");
+});
