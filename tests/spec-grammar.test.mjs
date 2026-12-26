@@ -118,7 +118,7 @@ test("the fixture parses into its title, sections, two waves, a final wave, and 
 	assert.equal(task1?.wave, 1);
 	assert.equal(task1?.state, "open");
 	assert.ok(
-		task1?.detail["Acceptance"]?.startsWith("node skills/torus-plan/bin/plan-lint.mjs"),
+		task1?.detail["Acceptance"]?.startsWith("node skills/torus-spec/bin/spec-lint.mjs"),
 		`Acceptance carries the check, not the key: ${task1?.detail["Acceptance"]}`,
 	);
 	assert.deepEqual(Object.keys(task1?.detail ?? {}), WAVE_TASK_KEYS);

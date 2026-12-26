@@ -2,14 +2,14 @@
 
 ## Destination
 
-Every tracker test reads one shared plan fixture, so the parser and the ticket projection agree on the same rows. The fixture mirrors an approved plan: its four spec sections, a `## Waves` heading, numbered waves with detail lines under each task, a gap row with its reason, and a final verification wave.
+Every tracker test reads one shared spec fixture, so the parser and the task-issue projection agree on the same rows. The fixture mirrors an approved spec: its four spec sections, a `## Waves` heading, numbered waves with detail lines under each task, a gap row with its reason, and a final verification wave.
 
 ## Affected user & ideal state
 
 | User | Today | After |
 | --- | --- | --- |
 | Tracker author | Writes a fixture per suite, each drifting from the parser | Reads one shared fixture whose rows the grammar suite pins |
-| Ticket reader | Sees where the work happens and who does it in a ticket body | Reads what the ticket delivers, with the plan file keeping the rest |
+| Task-issue reader | Sees where the work happens and who does it in a task-issue body | Reads what the task delivers, with the spec file keeping the rest |
 | Gap reader | Guesses why a gap closed | Reads the recorded `blocked by:` reason |
 
 ## Constraints
@@ -21,32 +21,32 @@ Every tracker test reads one shared plan fixture, so the parser and the ticket p
 
 ## Stopping condition
 
-The fixture parses into eight tasks across two waves and a final verification wave, and the plan lint reports nothing on it.
+The fixture parses into eight tasks across two waves and a final verification wave, and the spec lint reports nothing on it.
 
 ## Waves
 
 Each wave is one independently verifiable increment, and no file is touched by two tasks of the same wave.
 
-### Wave 1 — Project the plan onto the tracker
+### Wave 1 — Project the spec onto the tracker
 
 - [ ] 1. Write the shared fixture
   Files: tests/fixtures/tracker-plan.md
-  Change: Add the plan every tracker test reads, shaped by the parser at extensions/plangrammar.ts:103-149.
-  References: extensions/plangrammar.ts:103-149, tests/plan-grammar.test.mjs
-  Acceptance: node skills/torus-plan/bin/plan-lint.mjs tests/fixtures/tracker-plan.md exits 0
+  Change: Add the spec every tracker test reads, shaped by the parser at extensions/specgrammar.ts:103-149.
+  References: extensions/specgrammar.ts:103-149, tests/spec-grammar.test.mjs
+  Acceptance: node skills/torus-spec/bin/spec-lint.mjs tests/fixtures/tracker-plan.md exits 0
   QA: Happy path: the grammar suite reads eight tasks from the fixture. Failure path: a fixture whose gap row lost its reason fails the grammar suite.
   Executor: builder
   Closes: GAP-1
-  Reads the fixture, never a live plan.
+  Reads the fixture, never a live spec.
 - [ ] 2. Parse the plan once
-  Files: extensions/plangrammar.ts, extensions/work/index.ts
+  Files: extensions/specgrammar.ts, extensions/work/index.ts
   Change: Make the import at extensions/work/index.ts:28 pull the one parser and keep the task wrapper thin.
-  References: extensions/plangrammar.ts:103-149, extensions/work/index.ts:28
+  References: extensions/specgrammar.ts:103-149, extensions/work/index.ts:28
   Acceptance: npm run typecheck exits 0
   QA: Happy path: the grammar suite asserts waves, detail keys, and line numbers. Failure path: a wave task without an Acceptance line is reported at its own row.
   Executor: builder
   Closes: GAP-2
-  Reads the fixture, never a live plan.
+  Reads the fixture, never a live spec.
 - [ ] 3. Render the tracker
   Change: Render the parsed waves and tasks as a tracker page.
   Acceptance: npm run -w site build exits 0
@@ -55,7 +55,7 @@ Each wave is one independently verifiable increment, and no file is touched by t
   - QA: Happy path: the tracker page lists both waves at localhost:3000/tracker. Failure path: a missing fixture renders an empty tracker, never a throw.
   - Executor: builder
   - Closes: GAP-3
-  - Reads the fixture, never a live plan.
+  - Reads the fixture, never a live spec.
 
 ### Wave 2 — Sync execution state
 
@@ -67,7 +67,7 @@ Each wave is one independently verifiable increment, and no file is touched by t
   QA: Happy path: a checked row renders as done. Failure path: an indented checkbox row changes nothing.
   Executor: builder
   Closes: GAP-4
-  Reads the fixture, never a live plan.
+  Reads the fixture, never a live spec.
 - [~] 5. Surface gap reasons
   blocked by: fixture gap
   Files: extensions/work/index.ts
@@ -77,7 +77,7 @@ Each wave is one independently verifiable increment, and no file is touched by t
   QA: Happy path: the gap row shows its reason. Failure path: a gap row without a reason shows the recorded no-reason line.
   Executor: builder
   Closes: GAP-5
-  Reads the fixture, never a live plan.
+  Reads the fixture, never a live spec.
 
 ### Final verification wave
 

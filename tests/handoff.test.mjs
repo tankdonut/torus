@@ -104,7 +104,7 @@ test("copyGoalToSession clones the goal state and reports a missing source", () 
 test("rebindWorkToSession moves the active binding and leaves others alone", () => {
 	work.writeWorkState({
 		slug: "handoff-test-active",
-		planPath: "/tmp/plan.md",
+		specPath: "/tmp/plan.md",
 		sessionId: A,
 		status: "active",
 		createdAt: 1,
@@ -114,7 +114,7 @@ test("rebindWorkToSession moves the active binding and leaves others alone", () 
 	});
 	work.writeWorkState({
 		slug: "handoff-test-done",
-		planPath: "/tmp/plan.md",
+		specPath: "/tmp/plan.md",
 		sessionId: A,
 		status: "complete",
 		createdAt: 1,

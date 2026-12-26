@@ -1440,7 +1440,7 @@ test("failure: a private filesystem path in a published key fails both publish c
 	const fresh = gitRepo();
 	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), "tracker-plan.md");
 	const tilde = readFileSync(FIXTURE, "utf8").replace(
-		"  Change: Add the plan every tracker test reads, shaped by the parser at extensions/specgrammar.ts:103-149.",
+		"  Change: Add the spec every tracker test reads, shaped by the parser at extensions/specgrammar.ts:103-149.",
 		"  Change: Read the fixture; the report lands at ~/.torus/work/tracker-plan.ledger.jsonl.",
 	);
 	writeFileSync(plan, tilde);
