@@ -478,7 +478,7 @@ test("workTitleLine: subject and progress, missing plan silent, complete binding
 		sessionId: "ses-t",
 		lastActiveAt: 900,
 	});
-	assert.equal(workTitleLine("ses-t"), "plan title-plan: 1/2 tasks done");
+	assert.equal(workTitleLine("ses-t"), "spec title-plan: 1/2 tasks done");
 	plantState({
 		slug: "title-missing",
 		specPath: "/nowhere.md",
@@ -612,8 +612,8 @@ test("workContextBlock: a plan with no Blocked by lines and one open task reads 
 		block,
 		[
 			"<torus-work>",
-			"Active plan execution; the plan file is the contract, resume from it and the ledger, never from memory",
-			"Plan: $TORUS_STATE_DIR/plans/ctx-plain.md — 0/2 tasks checked (T)",
+			"Active spec execution; the spec file is the contract, resume from it and the ledger, never from memory",
+			"Spec: $TORUS_STATE_DIR/plans/ctx-plain.md — 0/2 tasks checked (T)",
 			"Next: L5 1. A",
 			"Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.",
 			"</torus-work>",
@@ -661,7 +661,7 @@ test("workContextBlock: only final-verification rows open keeps one Next line an
 test("a plan edited into a blocking cycle after binding empties the frontier: the block says Blocked, a fresh work_start refuses on the lint", async () => {
 	setCurrentSessionId("ses-cycle");
 	const file = plantPlan("cycle", validPlanBody());
-	const started = await workTools().work_start.execute("t", { plan: "cycle" });
+	const started = await workTools().work_start.execute("t", { spec: "cycle" });
 	assert.equal(started.isError, undefined);
 
 	writeFileSync(
@@ -678,7 +678,7 @@ test("a plan edited into a blocking cycle after binding empties the frontier: th
 	);
 	assert.ok(!block.includes("\nNext:"), "no task can run, so none is named next");
 
-	const refused = await workTools().work_start.execute("t", { plan: "cycle" });
+	const refused = await workTools().work_start.execute("t", { spec: "cycle" });
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
@@ -703,7 +703,7 @@ test("work_start refuses unmarked specs: exact REFUSED text, no state file, no s
 	const { work_start } = workTools();
 
 	plantPlan("gate-unmarked", validPlanBody({ approval: null }));
-	const refused = await work_start.execute("t", { plan: "gate-unmarked" });
+	const refused = await work_start.execute("t", { spec: "gate-unmarked" });
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
@@ -717,7 +717,7 @@ test("work_start refuses unmarked specs: exact REFUSED text, no state file, no s
 		"gate-fake",
 		validPlanBody({ approval: null, tasks: ["- [ ] Approval: fake", "- [ ] 1. A"] }),
 	);
-	const fakeRefused = await work_start.execute("t", { plan: "gate-fake" });
+	const fakeRefused = await work_start.execute("t", { spec: "gate-fake" });
 	assert.equal(fakeRefused.isError, true);
 	assert.match(fakeRefused.content[0].text, /REFUSED — spec lacks an approval marker/);
 });
@@ -727,7 +727,7 @@ test("work_start binds approved plans: marker text, skipped escape, and assumeAp
 	const { work_start } = workTools();
 
 	plantPlan("gate-marked", validPlanBody());
-	const marked = await work_start.execute("t", { plan: "gate-marked" });
+	const marked = await work_start.execute("t", { spec: "gate-marked" });
 	assert.equal(marked.isError, undefined);
 	assert.ok(readWorkState("gate-marked"), "state written on bind");
 	const markedRows = readLedger("gate-marked", 5);
@@ -735,12 +735,12 @@ test("work_start binds approved plans: marker text, skipped escape, and assumeAp
 	assert.equal(markedRows.at(-1)?.approval, "tankdonut 2026-10-07");
 
 	plantPlan("gate-skipped", validPlanBody({ approval: "Approval: skipped (--yes)" }));
-	const skipped = await work_start.execute("t", { plan: "gate-skipped" });
+	const skipped = await work_start.execute("t", { spec: "gate-skipped" });
 	assert.equal(skipped.isError, undefined);
 	assert.equal(readLedger("gate-skipped", 1).at(-1)?.approval, "skipped (--yes)");
 
 	plantPlan("gate-assume", validPlanBody({ approval: null }));
-	const assumed = await work_start.execute("t", { plan: "gate-assume", assumeApproved: true });
+	const assumed = await work_start.execute("t", { spec: "gate-assume", assumeApproved: true });
 	assert.equal(assumed.isError, undefined);
 	assert.ok(readWorkState("gate-assume"), "escape hatch still binds state");
 	assert.equal(readLedger("gate-assume", 1).at(-1)?.approval, "assumed");
@@ -751,7 +751,7 @@ test("work_start refuses specs that fail the spec lint: exact text names the off
 	const { work_start } = workTools();
 
 	plantPlan("lint-bad", malformedPlanBody());
-	const refused = await work_start.execute("t", { plan: "lint-bad" });
+	const refused = await work_start.execute("t", { spec: "lint-bad" });
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
@@ -766,7 +766,7 @@ test("work_start binds a grammar-valid plan: slug returned, state written, start
 	const { work_start } = workTools();
 
 	plantPlan("lint-ok", validPlanBody());
-	const out = await work_start.execute("t", { plan: "lint-ok" });
+	const out = await work_start.execute("t", { spec: "lint-ok" });
 	assert.equal(out.isError, undefined);
 	assert.equal(out.details.slug, "lint-ok");
 	assert.match(out.content[0].text, /^Started:/);
@@ -779,7 +779,7 @@ test("assumeApproved does not bypass the spec lint: a malformed spec still refus
 	const { work_start } = workTools();
 
 	plantPlan("lint-assume", malformedPlanBody(null));
-	const refused = await work_start.execute("t", { plan: "lint-assume", assumeApproved: true });
+	const refused = await work_start.execute("t", { spec: "lint-assume", assumeApproved: true });
 	assert.equal(refused.isError, true);
 	assert.equal(
 		refused.content[0].text,
@@ -793,7 +793,7 @@ test("the spec lint gate runs before the approval gate: a spec failing both refu
 	const { work_start } = workTools();
 
 	plantPlan("lint-order", malformedPlanBody(null));
-	const refused = await work_start.execute("t", { plan: "lint-order" });
+	const refused = await work_start.execute("t", { spec: "lint-order" });
 	assert.equal(refused.isError, true);
 	assert.match(refused.content[0].text, /REFUSED — spec lint/);
 	assert.ok(
@@ -806,7 +806,7 @@ test("work_start skips gap-closed rows when reporting the next task", async () =
 	setCurrentSessionId("ses-start-gap");
 	const { work_start } = workTools();
 	plantPlan("start-gap", validPlanBody({ tasks: ["- [~] 1. A", "- [ ] 2. B"] }));
-	const out = await work_start.execute("t", { plan: "start-gap" });
+	const out = await work_start.execute("t", { spec: "start-gap" });
 	assert.equal(out.isError, undefined);
 	assert.match(out.content[0].text, /1\/3 tasks checked/);
 	assert.match(out.content[0].text, /Next: L7 2\. B/);
@@ -816,7 +816,7 @@ test("work_start's reply names the whole frontier: Next, then a Frontier line pe
 	setCurrentSessionId("ses-frontier-reply");
 	const long = `2. ${"b ".repeat(60).trim()}`;
 	plantPlan("frontier-reply", validPlanBody({ tasks: ["- [ ] 1. A", `- [ ] ${long}`] }));
-	const out = await workTools().work_start.execute("t", { plan: "frontier-reply" });
+	const out = await workTools().work_start.execute("t", { spec: "frontier-reply" });
 	assert.equal(out.isError, undefined);
 	assert.ok(
 		out.content[0].text.endsWith(`\nNext: L5 1. A\nFrontier: L7 ${long}`),
@@ -1076,7 +1076,7 @@ test("work_start with a stem resolves the plan from the project dir and writes s
 	const { work_start } = workTools();
 	const file = plantPlan("proj-bind", validPlanBody());
 
-	const out = await work_start.execute("t", { plan: "proj-bind" });
+	const out = await work_start.execute("t", { spec: "proj-bind" });
 	assert.equal(out.isError, undefined);
 
 	const dir = path.join(projectDir(), "work");
@@ -1135,7 +1135,7 @@ test("two project cwds with the same plan stem create separate work states and l
 		const cwdA = process.cwd();
 		plantPlan("shared-stem", validPlanBody());
 		setCurrentSessionId("ses-a");
-		const startedA = await workTools().work_start.execute("t", { plan: "shared-stem" });
+		const startedA = await workTools().work_start.execute("t", { spec: "shared-stem" });
 		assert.equal(startedA.isError, undefined);
 		assert.equal(
 			readWorkState("shared-stem")?.specPath,
@@ -1146,7 +1146,7 @@ test("two project cwds with the same plan stem create separate work states and l
 		const cwdB = process.cwd();
 		plantPlan("shared-stem", validPlanBody({ tasks: ["- [ ] 1. B"] }));
 		setCurrentSessionId("ses-b");
-		const startedB = await workTools().work_start.execute("t", { plan: "shared-stem" });
+		const startedB = await workTools().work_start.execute("t", { spec: "shared-stem" });
 		assert.equal(startedB.isError, undefined);
 		assert.equal(
 			readWorkState("shared-stem")?.specPath,

@@ -59,7 +59,7 @@ const PARSED = parseSpec(
 );
 const TASK_2 = PARSED.waves[0].tasks[1];
 const RESUME_MESSAGE =
-	"rate limited by GitHub: rerun the same command to resume; already-published tickets are skipped";
+	"rate limited by GitHub: rerun the same command to resume; already-published task issues are skipped";
 const UPGRADE_MESSAGE = `upgrade gh: the sub-issue and dependency flags and the blockedBy read were verified on ${GH_FLOOR}`;
 
 const LABEL_LIST = ["label", "list", "--repo", REPO, "--json", "name", "--limit", "200"];
@@ -93,9 +93,9 @@ const ticketList = (label) => [
 	"number,title,state,body,assignees,labels,parent,blockedBy",
 ];
 const TICKET_LIST = ticketList("torus:task");
-/** The retired kind label repositories published under; `listTickets` reads it as well. */
+/** The retired kind label repositories published under; `listTaskIssues` reads it as well. */
 const LEGACY_LIST = ticketList("torus:ticket");
-/** `listTickets` lists once per label that marks a task issue: the kind's, its legacy default, then the decision label an initiative projection's task issues wear. */
+/** `listTaskIssues` lists once per label that marks a task issue: the kind's, its legacy default, then the decision label an initiative projection's task issues wear. */
 const TICKET_LISTS = [TICKET_LIST, LEGACY_LIST, ticketList("torus:decision")];
 /** The `issue list` that looks for an initiative's spec by the decision label. */
 const DECISION_SPEC_LIST = SPEC_LIST.map((arg, index, argv) =>
@@ -310,7 +310,7 @@ test("github: the version and auth checks run once, in that order, before the fi
 	const { tracker, rec } = backend();
 	await tracker.ensureLabels(["torus:gap"]);
 	await tracker.claim(9, "@me");
-	await tracker.listTickets();
+	await tracker.listTaskIssues();
 	assert.deepEqual(
 		rec.calls.slice(0, 2).map((call) => call.args),
 		[["--version"], ["auth", "status"]],
@@ -610,7 +610,7 @@ test("github: an issue list that printed nothing still throws exit code 1 as unr
 	assert.deepEqual(shapes(spec.rec), [["--version"], ["auth", "status"], SPEC_LIST]);
 	const tickets = backend(emptyIssueList);
 	await assert.rejects(
-		() => tickets.tracker.listTickets(),
+		() => tickets.tracker.listTaskIssues(),
 		(error) =>
 			isTrackerError(error, 1) &&
 			error.message ===
@@ -693,7 +693,7 @@ test("github: the backend spells no label in its source; every label in argv com
 		.publishSpec(specInput())
 		.then((ref) => {
 			assert.equal(ref, 7);
-			return tracker.publishTicket(ticketInput(), [7]);
+			return tracker.publishTaskIssue(ticketInput(), [7]);
 		})
 		.then(() => tracker.block(9, "fixture gap"))
 		.then(() => {
@@ -818,7 +818,7 @@ test("github: a reused spec issue becomes the --parent of the tickets published 
 	});
 	assert.equal(await tracker.publishSpec(specInput()), 42);
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], SPEC_LIST]);
-	assert.equal(await tracker.publishTicket(ticketInput(), []), 7);
+	assert.equal(await tracker.publishTaskIssue(ticketInput(), []), 7);
 	assert.deepEqual(shape(rec.calls.at(-1).args), [
 		"issue",
 		"create",
@@ -843,10 +843,10 @@ test("github: a Plan line is matched whole, so a stem that only prefixes another
 	assert.equal(rec.argv().filter((args) => args[1] === "create").length, 1);
 });
 
-test("github: publishTicket creates a sub-issue of the spec, blocked by the deduplicated ascending blockers, or without --blocked-by when there are none", async () => {
+test("github: publishTaskIssue creates a sub-issue of the spec, blocked by the deduplicated ascending blockers, or without --blocked-by when there are none", async () => {
 	const { tracker, rec } = backend();
 	await tracker.publishSpec(specInput());
-	assert.equal(await tracker.publishTicket(ticketInput(), [7, 7, 6]), 8);
+	assert.equal(await tracker.publishTaskIssue(ticketInput(), [7, 7, 6]), 8);
 	const create = rec.calls.at(-1);
 	assert.deepEqual(shape(create.args), [
 		"issue",
@@ -868,7 +868,7 @@ test("github: publishTicket creates a sub-issue of the spec, blocked by the dedu
 	assert.ok(create.body.includes("Task: 2\n"), create.body);
 	assert.ok(create.body.includes("Wave: 1\n"), create.body);
 	assert.equal(create.body, taskIssueBody(TASK_2, STEM));
-	assert.equal(await tracker.publishTicket(ticketInput(), []), 9);
+	assert.equal(await tracker.publishTaskIssue(ticketInput(), []), 9);
 	assert.deepEqual(shape(rec.calls.at(-1).args).slice(-2), ["--parent", "7"]);
 	assert.equal(rec.calls.at(-1).args.includes("--blocked-by"), false);
 });
@@ -876,7 +876,10 @@ test("github: publishTicket creates a sub-issue of the spec, blocked by the dedu
 test("github: a ticket with a state carries the resolved state name as one more --label, after the ticket label, and a renamed role under its new name", async () => {
 	const { tracker, rec } = backend();
 	await tracker.publishSpec(specInput());
-	assert.equal(await tracker.publishTicket({ ...ticketInput(), state: "ready-for-agent" }, []), 8);
+	assert.equal(
+		await tracker.publishTaskIssue({ ...ticketInput(), state: "ready-for-agent" }, []),
+		8,
+	);
 	const create = rec.calls.at(-1);
 	assert.deepEqual(shape(create.args), [
 		"issue",
@@ -902,7 +905,7 @@ test("github: a ticket with a state carries the resolved state name as one more 
 	};
 	const renamed = backend({}, { labels });
 	await renamed.tracker.publishSpec(specInput());
-	await renamed.tracker.publishTicket({ ...ticketInput(), state: "ready-for-agent" }, []);
+	await renamed.tracker.publishTaskIssue({ ...ticketInput(), state: "ready-for-agent" }, []);
 	assert.deepEqual(shape(renamed.rec.calls.at(-1).args).slice(6, 10), [
 		"--label",
 		"torus:task",
@@ -917,7 +920,7 @@ test("github: a ticket with a state outside the state group is refused before an
 	await tracker.publishSpec(specInput());
 	rec.calls.length = 0;
 	await assert.rejects(
-		() => tracker.publishTicket({ ...ticketInput(), state: "bug" }, [7]),
+		() => tracker.publishTaskIssue({ ...ticketInput(), state: "bug" }, [7]),
 		(error) => {
 			assert.match(error.message, /is not a state role/);
 			assert.equal(error.message, 'applyState: "bug" is not a state role of the resolved labels');
@@ -931,14 +934,14 @@ test("github: a ticket from a task without an id is titled by its title alone", 
 	const { tracker, rec } = backend();
 	await tracker.publishSpec(specInput());
 	const task = { ...TASK_2, id: "" };
-	await tracker.publishTicket(ticketInput(task), []);
+	await tracker.publishTaskIssue(ticketInput(task), []);
 	assert.equal(rec.calls.at(-1).args[5], "Parse the plan once");
 });
 
-test("github: publishTicket before publishSpec for the stem throws exit code 1 naming the stem and records nothing", async () => {
+test("github: publishTaskIssue before publishSpec for the stem throws exit code 1 naming the stem and records nothing", async () => {
 	const { tracker, rec } = backend();
 	await assert.rejects(
-		() => tracker.publishTicket(ticketInput(), [1]),
+		() => tracker.publishTaskIssue(ticketInput(), [1]),
 		(error) =>
 			isTrackerError(error, 1) &&
 			error.message.includes(STEM) &&
@@ -951,7 +954,7 @@ test("github: a spec published for one stem does not parent the tickets of anoth
 	const { tracker, rec } = backend();
 	await tracker.publishSpec(specInput("other-plan"));
 	await assert.rejects(
-		() => tracker.publishTicket(ticketInput(TASK_2, STEM), []),
+		() => tracker.publishTaskIssue(ticketInput(TASK_2, STEM), []),
 		(error) => isTrackerError(error, 1) && error.message.includes(STEM),
 	);
 	assert.equal(rec.calls.length, 4);
@@ -1088,7 +1091,7 @@ test("github: a ticket with labels of its own carries one --label per name, in p
 	const { tracker, rec } = backend();
 	await tracker.publishSpec(decisionSpec());
 	assert.equal(
-		await tracker.publishTicket(
+		await tracker.publishTaskIssue(
 			roadmapTicket("R1", ["torus:decision", "torus:decision/research"]),
 			[],
 		),
@@ -1133,7 +1136,7 @@ test("github: a ticket with labels of its own carries one --label per name, in p
 	// An untyped item wears the decision label alone; a ticket without an
 	// override, or with an empty list, wears the kind's ticket label as it
 	// always did, blockers included.
-	await tracker.publishTicket(roadmapTicket("R2", ["torus:decision"]), [7]);
+	await tracker.publishTaskIssue(roadmapTicket("R2", ["torus:decision"]), [7]);
 	assert.deepEqual(shape(rec.calls.at(-1).args).slice(5), [
 		"R2. Grill the maintainers on update-prompt behavior",
 		"--label",
@@ -1147,13 +1150,13 @@ test("github: a ticket with labels of its own carries one --label per name, in p
 	]);
 	assert.doesNotMatch(rec.calls.at(-1).body, /\nNote: /);
 	await tracker.publishSpec(specInput());
-	await tracker.publishTicket(ticketInput(), []);
+	await tracker.publishTaskIssue(ticketInput(), []);
 	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:task");
-	await tracker.publishTicket({ ...ticketInput(), labels: [] }, []);
+	await tracker.publishTaskIssue({ ...ticketInput(), labels: [] }, []);
 	assert.equal(shape(rec.calls.at(-1).args)[7], "torus:task");
 });
 
-test("github: listTickets lists by the kind task label, its legacy default, and then the decision label, one call each, and an issue in both lists is one ticket", async () => {
+test("github: listTaskIssues lists by the kind task label, its legacy default, and then the decision label, one call each, and an issue in both lists is one ticket", async () => {
 	const ticket = (number, extra) => ({
 		number,
 		title: `${number}. Task`,
@@ -1199,9 +1202,9 @@ test("github: listTickets lists by the kind task label, its legacy default, and 
 				: undefined,
 	});
 	assert.deepEqual(
-		(await tracker.listTickets()).map((t) => [t.ref, t.plan, t.task, t.title]),
+		(await tracker.listTaskIssues()).map((t) => [t.ref, t.plan, t.task, t.title]),
 		[
-			// listTickets sorts by plan stem, and the renamed fixture's stem sorts first.
+			// listTaskIssues sorts by plan stem, and the renamed fixture's stem sorts first.
 			[9, ROADMAP_STEM, "R1", "Pick the crash-report transport"],
 			[8, "plan-8", "8", "Task 8"],
 		],
@@ -1209,7 +1212,7 @@ test("github: listTickets lists by the kind task label, its legacy default, and 
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
 
 	// A task issue wearing the legacy kind label is still found: the legacy
-	// default is one of the labels listTickets lists by.
+	// default is one of the labels listTaskIssues lists by.
 	const legacy = backend({
 		overrides: (args) =>
 			args[1] === "list"
@@ -1236,14 +1239,14 @@ test("github: listTickets lists by the kind task label, its legacy default, and 
 				: undefined,
 	});
 	assert.deepEqual(
-		(await legacy.tracker.listTickets()).map((t) => [t.ref, t.plan, t.task]),
+		(await legacy.tracker.listTaskIssues()).map((t) => [t.ref, t.plan, t.task]),
 		[[12, "tracker-plan", "12"]],
 	);
 
 	// The decision label is the resolved one: a renamed role lists by its new name.
 	const labels = { ...DEFAULT_LABELS, decision: { ...DEFAULT_LABELS.decision, decision: "call" } };
 	const renamed = backend({}, { labels });
-	await renamed.tracker.listTickets();
+	await renamed.tracker.listTaskIssues();
 	assert.deepEqual(
 		shapes(renamed.rec)
 			.filter((args) => args[1] === "list")
@@ -1277,7 +1280,7 @@ test("github: reparent records exactly one write, issue edit <child> --repo <rep
 
 // ---- read ----
 
-test("github: listTickets asks for the field list ending in blockedBy and derives every ticket field from the issues, parent included", async () => {
+test("github: listTaskIssues asks for the field list ending in blockedBy and derives every ticket field from the issues, parent included", async () => {
 	const script = {
 		issueList: [
 			{
@@ -1332,7 +1335,7 @@ test("github: listTickets asks for the field list ending in blockedBy and derive
 		],
 	};
 	const { tracker, rec } = backend(script);
-	assert.deepEqual(await tracker.listTickets(), [
+	assert.deepEqual(await tracker.listTaskIssues(), [
 		{
 			ref: 15,
 			plan: "other-plan",
@@ -1399,7 +1402,7 @@ const listedTicket = (number, blockedBy) => ({
 	blockedBy,
 });
 
-test("github: listTickets reads a ticket's blockers from the connection gh prints for blockedBy, the number of each node", async () => {
+test("github: listTaskIssues reads a ticket's blockers from the connection gh prints for blockedBy, the number of each node", async () => {
 	// gh prints the field whole: `{ nodes, totalCount }`, one node per blocking
 	// issue carrying that issue's own fields. `parent`, beside it, is one
 	// object. A read that took the field for a bare list saw every ticket
@@ -1444,7 +1447,7 @@ test("github: listTickets reads a ticket's blockers from the connection gh print
 		],
 	});
 	assert.deepEqual(
-		(await tracker.listTickets()).map((t) => [t.ref, t.blockers, t.parent]),
+		(await tracker.listTaskIssues()).map((t) => [t.ref, t.blockers, t.parent]),
 		// The refs in the connection's order, as the assignees' logins come in
 		// theirs: nothing here sorts or dedupes them.
 		[[6, [5, 4], 7]],
@@ -1452,14 +1455,14 @@ test("github: listTickets reads a ticket's blockers from the connection gh print
 	assert.deepEqual(shapes(rec), [["--version"], ["auth", "status"], ...TICKET_LISTS]);
 });
 
-test("github: listTickets reads a blockedBy connection with no nodes as no blocker, and a bare list of issues as its numbers", async () => {
+test("github: listTaskIssues reads a blockedBy connection with no nodes as no blocker, and a bare list of issues as its numbers", async () => {
 	// A bare list of issues is read as well: it is the form gh prints for the
 	// connections it unwraps, and nothing is lost by reading both.
 	const { tracker } = backend({
 		issueList: [listedTicket(8, connection()), listedTicket(9, [{ number: 8 }])],
 	});
 	assert.deepEqual(
-		(await tracker.listTickets()).map((t) => [t.ref, t.blockers]),
+		(await tracker.listTaskIssues()).map((t) => [t.ref, t.blockers]),
 		[
 			[8, []],
 			[9, [8]],
@@ -1467,7 +1470,7 @@ test("github: listTickets reads a blockedBy connection with no nodes as no block
 	);
 });
 
-test("github: listTickets reads a blockedBy of neither shape as no blocker, skips a node that is no issue, and still lists every ticket", async () => {
+test("github: listTaskIssues reads a blockedBy of neither shape as no blocker, skips a node that is no issue, and still lists every ticket", async () => {
 	// Absent, null, a string, a connection whose nodes is not a list: each is
 	// no blocker and never a failure of the list, because a ref the tracker
 	// cannot read is unknown, and an unknown ref never blocks. Among real
@@ -1485,7 +1488,7 @@ test("github: listTickets reads a blockedBy of neither shape as no blocker, skip
 		],
 	});
 	assert.deepEqual(
-		(await tracker.listTickets()).map((t) => [t.ref, t.blockers]),
+		(await tracker.listTaskIssues()).map((t) => [t.ref, t.blockers]),
 		[
 			[8, []],
 			[9, []],
@@ -1538,7 +1541,7 @@ test("github: the default runner reads an issue list whose stdout is over 1 MiB,
 	try {
 		const tracker = createGithubBackend({ repo: REPO, labels: DEFAULT_LABELS });
 		backends.push(tracker);
-		const tickets = await tracker.listTickets();
+		const tickets = await tracker.listTaskIssues();
 		assert.deepEqual(
 			tickets.map((t) => t.ref),
 			issues.map((issue) => issue.number),
@@ -1576,7 +1579,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 			},
 		],
 	});
-	const tickets = await tracker.listTickets();
+	const tickets = await tracker.listTaskIssues();
 	assert.deepEqual(
 		tickets.map((t) => [t.ref, t.blockers]),
 		[
@@ -1586,7 +1589,7 @@ test("github: a Blocked by line in an issue body is never a blocker; the native 
 	);
 });
 
-test("github: listTickets reads the gap label from the resolved name and a Wave that is not an integer as null", async () => {
+test("github: listTaskIssues reads the gap label from the resolved name and a Wave that is not an integer as null", async () => {
 	const labels = {
 		...DEFAULT_LABELS,
 		kind: { spec: "plan", task: "task" },
@@ -1615,7 +1618,7 @@ test("github: listTickets reads the gap label from the resolved name and a Wave 
 		],
 	};
 	const { tracker } = backend(script, { labels });
-	assert.deepEqual(await tracker.listTickets(), [
+	assert.deepEqual(await tracker.listTaskIssues(), [
 		{
 			ref: 1,
 			plan: "",
@@ -1643,13 +1646,13 @@ test("github: listTickets reads the gap label from the resolved name and a Wave 
 	]);
 });
 
-test("github: listTickets on stdout that is not a JSON list throws exit code 1 naming the command and the stdout", async () => {
+test("github: listTaskIssues on stdout that is not a JSON list throws exit code 1 naming the command and the stdout", async () => {
 	const { tracker, rec } = backend({
 		overrides: (args) =>
 			args[1] === "list" ? { status: 0, stdout: "no json here", stderr: "" } : undefined,
 	});
 	await assert.rejects(
-		() => tracker.listTickets(),
+		() => tracker.listTaskIssues(),
 		(error) =>
 			isTrackerError(error, 1) &&
 			error.message.includes("issue list --repo acme/widgets") &&
@@ -1840,7 +1843,7 @@ test("github: assertPublishLimits refuses more than 100 wave tasks and a wave of
 	assert.doesNotThrow(() => assertPublishLimits([]));
 });
 
-test("github: a backend with a plan refuses publishSpec and publishTicket over the limits before any gh call; without a plan nothing is checked", async () => {
+test("github: a backend with a plan refuses publishSpec and publishTaskIssue over the limits before any gh call; without a plan nothing is checked", async () => {
 	const over = { waves: [wave(1, 51)] };
 	const { tracker, rec } = backend({}, { plan: over });
 	await assert.rejects(
@@ -1850,7 +1853,7 @@ test("github: a backend with a plan refuses publishSpec and publishTicket over t
 			error.message === "refusing to publish: wave 1 has 51 tasks, the limit is 50",
 	);
 	await assert.rejects(
-		() => tracker.publishTicket(ticketInput(), []),
+		() => tracker.publishTaskIssue(ticketInput(), []),
 		(error) => isTrackerError(error, 1) && error.message.includes("the limit is 50"),
 	);
 	assert.equal(rec.calls.length, 0);
@@ -1867,7 +1870,7 @@ test("github: a backend with a plan refuses publishSpec and publishTicket over t
 
 	const unchecked = backend({}, { plan: { waves: [wave(1, 50), wave(2, 50)] } });
 	assert.equal(await unchecked.tracker.publishSpec(specInput()), 7);
-	assert.equal(await unchecked.tracker.publishTicket(ticketInput(), []), 8);
+	assert.equal(await unchecked.tracker.publishTaskIssue(ticketInput(), []), 8);
 });
 
 test("github: the wave-task total is checked before any single wave, so a plan over both limits is refused for its total", async () => {
@@ -1997,7 +2000,7 @@ test("github: failures: a rejected flag throws exit code 1 carrying the stderr a
 	await tracker.publishSpec(specInput());
 	const before = rec.calls.length;
 	await assert.rejects(
-		() => tracker.publishTicket(ticketInput(), [7]),
+		() => tracker.publishTaskIssue(ticketInput(), [7]),
 		(error) =>
 			isTrackerError(error, 1) &&
 			error.message.includes("unknown flag: --parent") &&

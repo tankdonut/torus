@@ -382,19 +382,19 @@ Plan MISSING at ${displayPath(state.specPath)} — surface this to the user befo
 			: [
 					open > 0
 						? `Blocked: ${open} open task(s) wait on open blockers; check the plan's Blocked by lines`
-						: "All tasks checked — run the plan's final verification wave, then work_complete",
+						: "All tasks checked — run the spec's final verification wave, then work_complete",
 				];
 	return torusContextBlock(
 		"work",
-		`Active plan execution; the plan file is the contract, resume from it and the ledger, never from memory
-Plan: ${displayPath(state.specPath)} — ${progress}
+		`Active spec execution; the spec file is the contract, resume from it and the ledger, never from memory
+Spec: ${displayPath(state.specPath)} — ${progress}
 ${pick.join("\n")}${tailLines}
 Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.`,
 	);
 }
 
 /**
- * One-line plan-execution status for session titling: plan subject and task
+ * One-line spec-execution status for session titling: spec subject and task
  * progress, data only. A missing plan file yields an empty line — titling
  * must never inherit the context block's plan-missing alarm.
  */
@@ -410,5 +410,5 @@ export function workTitleLine(sessionId: string | null): string {
 	}
 	const { tasks, done } = parseSpecTasks(markdown);
 	const subject = state.slug.replace(/^\d{4}-\d{2}-\d{2}-/, "");
-	return `plan ${subject}: ${done}/${tasks.length} tasks done`;
+	return `spec ${subject}: ${done}/${tasks.length} tasks done`;
 }

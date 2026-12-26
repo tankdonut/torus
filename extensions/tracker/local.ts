@@ -261,9 +261,9 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			return 0;
 		},
 
-		async publishTicket(ticket, blockers) {
-			const dir = writableDir("publishTicket");
-			requirePlan(ticket.plan, "publishTicket");
+		async publishTaskIssue(ticket, blockers) {
+			const dir = writableDir("publishTaskIssue");
+			requirePlan(ticket.plan, "publishTaskIssue");
 			mkdirSync(dir, { recursive: true });
 			const ref = nextNumber(dir);
 			const name = `${String(ref).padStart(2, "0")}-${uniqueSlug(dir, slugify(ticket.title))}.md`;
@@ -291,7 +291,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			// loud failure, never a follow.
 			if (lstatKind(file) === "symlink") {
 				throw new TrackerError(
-					`publishTicket: ${file} is a symlink; the local tracker store refuses to write through one`,
+					`publishTaskIssue: ${file} is a symlink; the local tracker store refuses to write through one`,
 					2,
 				);
 			}
@@ -379,7 +379,7 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			return true;
 		},
 
-		async listTickets() {
+		async listTaskIssues() {
 			const tickets: TaskIssue[] = [];
 			for (const dir of planDirs()) readTaskIssues(dir, tickets);
 			tickets.sort((a, b) => byString(a.plan, b.plan) || a.ref - b.ref);

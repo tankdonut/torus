@@ -1436,6 +1436,28 @@ test("failure: a published key that points into the plan fails publish-spec and 
 	}
 });
 
+test("failure: a prose wall in a published key fails both publish commands with exit 2, before any write", () => {
+	const fresh = gitRepo();
+	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), "tracker-plan.md");
+	const wall = Array.from({ length: 61 }, (_, i) => `word${i}`).join(" ");
+	const walled = readFileSync(FIXTURE, "utf8").replace(
+		"  Change: Add the spec every tracker test reads, shaped by the parser at extensions/specgrammar.ts:103-149.",
+		`  Change: ${wall}.`,
+	);
+	writeFileSync(plan, walled);
+	for (const command of ["publish-spec", "publish-tasks"]) {
+		const out = run([command, "--spec", plan], { cwd: fresh });
+		assert.equal(out.status, 2, command);
+		assert.equal(out.stdout, "", command);
+		assert.equal(
+			out.stderr,
+			`${plan}:${lineOf("- [ ] 1. Write the shared fixture", walled)}: Change reads as a prose wall (61 words in one paragraph); write the value as bullets, one claim per bullet\n`,
+			command,
+		);
+		assert.ok(!existsSync(path.join(fresh, ".torus")), `${command} writes nothing`);
+	}
+});
+
 test("failure: a private filesystem path in a published key fails both publish commands with exit 2, before any write", () => {
 	const fresh = gitRepo();
 	const plan = path.join(tmpDir("torus-tracker-cli-plan-"), "tracker-plan.md");
@@ -1586,7 +1608,7 @@ test("failure: publish-decisions refuses a stem whose tickets deliver another in
 	assert.equal(second.stdout, "");
 	assert.equal(
 		second.stderr,
-		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this initiative's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
+		`tracker: ROADMAP task issue R2 delivers "Grill the maintainers on update-prompt behavior" but this initiative's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
 		"a refusal carries no resume hint",
 	);
 	assert.deepEqual(snapshot(dir), before, "no ticket closed, no edge wired, no file touched");
@@ -1698,7 +1720,7 @@ test("failure: state --issue on the local store exits 2 naming the task issue fo
 	assert.equal(out.stdout, "");
 	assert.equal(
 		out.stderr,
-		"tracker: local store holds no raw issues; address a published ticket with --stem/--task\n",
+		"tracker: local store holds no raw issues; address a published task issue with --stem/--task\n",
 	);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "the refusal writes nothing");
 });
@@ -1712,7 +1734,7 @@ test("failure: brief --issue on the local store exits 2 naming the task issue fo
 	assert.equal(out.stdout, "");
 	assert.equal(
 		out.stderr,
-		"tracker: local store holds no raw issues; address a published ticket with --stem/--task\n",
+		"tracker: local store holds no raw issues; address a published task issue with --stem/--task\n",
 	);
 	assert.ok(!existsSync(path.join(fresh, ".torus")), "the refusal writes nothing");
 });
@@ -3005,7 +3027,7 @@ test("github: publish-decisions refuses a stem that belongs to another initiativ
 	assert.equal(other.stdout, "");
 	assert.equal(
 		other.stderr,
-		`tracker: ROADMAP ticket R2 delivers "Grill the maintainers on update-prompt behavior" but this initiative's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
+		`tracker: ROADMAP task issue R2 delivers "Grill the maintainers on update-prompt behavior" but this initiative's R2 is "Grill the maintainers on telemetry retention"${FOREIGN_STEM_ADVICE}\n`,
 		"a refusal carries no resume hint",
 	);
 	assert.deepEqual(

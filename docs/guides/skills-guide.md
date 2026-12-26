@@ -1,6 +1,6 @@
 # Packaged skills guide
 
-Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a spec flows into execution, execution ends in a retro, and the tracker carries the task issues between sessions. The packaged workflow runs six verbs in order: issue triage -> initiative -> spec -> publish -> execute -> retro. Each section below names the stage its skill covers.
+Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a spec flows into execution, execution ends in a retro, and the tracker carries the task issues between sessions. The packaged workflow runs six verbs in order: issue triage -> initiative -> plan -> publish -> execute -> retro. Each section below names the stage its skill covers.
 
 ## agents-md
 

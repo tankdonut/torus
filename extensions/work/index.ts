@@ -299,7 +299,7 @@ export function registerWork(pi: ExtensionAPI): void {
 				description:
 					'Bind a torus spec file to this session as active work. Approval gate: refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the spec\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the spec\'s frontier (the next task, then the further tasks that can run now), and injects a work block into every turn until work_complete. Rebinding an existing spec resumes it (elapsed time spans runs). Use with the torus-execute skill. Parent sessions only — delegated children never rebind work.',
 				parameters: Type.Object({
-					plan: Type.String({
+					spec: Type.String({
 						description:
 							"Spec reference: absolute path, or the file stem (full or unique prefix) under $TORUS_STATE_DIR/plans",
 					}),
@@ -319,7 +319,7 @@ export function registerWork(pi: ExtensionAPI): void {
 							isError: true,
 						};
 					}
-					const resolved = resolveSpec(params.plan);
+					const resolved = resolveSpec(params.spec);
 					if ("error" in resolved) {
 						return {
 							content: [{ type: "text", text: resolved.error }],

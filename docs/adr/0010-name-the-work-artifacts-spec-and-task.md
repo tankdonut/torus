@@ -10,4 +10,4 @@ The four-term work vocabulary collapses to two: a **spec** is the work specifica
 
 ## Consequences
 
-The rename touches public surfaces: the `Plan:` body prefix becomes `Spec:`, the default kind label `torus:ticket` becomes `torus:task`, and the skill and state-directory names follow the artifact. Backends read both spellings of the prefix and both kind labels so repositories with issues published under the old vocabulary keep syncing; new writes use the new names only.
+The rename touches public surfaces: the `Plan:` body prefix becomes `Spec:`, the default kind label `torus:ticket` becomes `torus:task`, and the skill names follow the artifact; the plans state directory keeps its engine-pinned name. Backends read both spellings of the prefix and both kind labels so repositories with issues published under the old vocabulary keep syncing; new writes use the new names only.

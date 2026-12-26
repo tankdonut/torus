@@ -57,7 +57,7 @@ export interface SpecInput {
 	label?: string;
 }
 
-export interface TicketInput {
+export interface TaskIssueInput {
 	/** The plan stem. */
 	plan: string;
 	task: string;
@@ -160,7 +160,7 @@ export interface TriageChange {
 export interface TrackerBackend {
 	ensureLabels(labels: string[]): Promise<void>;
 	publishSpec(spec: SpecInput): Promise<Ref>;
-	publishTicket(t: TicketInput, blockers: Ref[]): Promise<Ref>;
+	publishTaskIssue(t: TaskIssueInput, blockers: Ref[]): Promise<Ref>;
 	addEdge(child: Ref, blocker: Ref): Promise<void>;
 	/** Move a ticket under another parent issue. */
 	reparent?(child: Ref, parent: Ref): Promise<void>;
@@ -186,7 +186,7 @@ export interface TrackerBackend {
 	 * writes nothing and returns false.
 	 */
 	updateBody(ref: Ref, body: string): Promise<boolean>;
-	listTickets(): Promise<TaskIssue[]>;
+	listTaskIssues(): Promise<TaskIssue[]>;
 	/**
 	 * The raw issues and PRs triage reads, each bucket's raw material: the
 	 * items oldest first, with `reporterActivity` set only where the store
@@ -219,7 +219,7 @@ export function computeFrontier(tickets: TaskIssue[], stem: string | null): Task
 				isPending(ticket) && ticket.assignee === null && (stem === null || ticket.plan === stem),
 		)
 		.filter((ticket) => ticket.blockers.every((ref) => !pending.has(key(ticket.plan, ref))))
-		.sort(compareTickets);
+		.sort(compareTaskIssues);
 }
 
 function isPending(ticket: TaskIssue): boolean {
@@ -230,7 +230,7 @@ function key(plan: string, ref: Ref): string {
 	return JSON.stringify([plan, ref]);
 }
 
-function compareTickets(a: TaskIssue, b: TaskIssue): number {
+function compareTaskIssues(a: TaskIssue, b: TaskIssue): number {
 	if (a.plan !== b.plan) return byString(a.plan, b.plan);
 	if (a.wave !== b.wave) {
 		if (a.wave === null) return 1;

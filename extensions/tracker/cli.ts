@@ -168,7 +168,7 @@ const USAGE = {
 
 type Command = keyof typeof USAGE;
 type PlanCommand = "publish-spec" | "publish-tasks" | "sync";
-type TicketCommand = "edge" | "close" | "block" | "claim";
+type TaskIssueCommand = "edge" | "close" | "block" | "claim";
 
 const COMMANDS_USAGE = `usage: publish <${Object.keys(USAGE).join(" | ")}> ...`;
 
@@ -178,10 +178,10 @@ type Invocation =
 	| { command: "frontier"; repo: string; stem: string | null }
 	| { command: "attention"; repo: string; stem: null; age: number | undefined }
 	| { command: "labels"; repo: string; stem: null }
-	| { command: "publish-spec"; repo: string; stem: string; planFile: string }
-	| { command: "publish-tasks"; repo: string; stem: string; planFile: string }
+	| { command: "publish-spec"; repo: string; stem: string; specFile: string }
+	| { command: "publish-tasks"; repo: string; stem: string; specFile: string }
 	| { command: "publish-decisions"; repo: string; stem: string; roadmapFile: string }
-	| { command: "sync"; repo: string; stem: string; planFile: string }
+	| { command: "sync"; repo: string; stem: string; specFile: string }
 	| { command: "edge"; repo: string; stem: string; task: string; blockedBy: string }
 	| { command: "close"; repo: string; stem: string; task: string; evidenceFile: string | undefined }
 	| { command: "block"; repo: string; stem: string; task: string; reason: string | undefined }
@@ -197,19 +197,20 @@ type Invocation =
 	| { command: "brief"; repo: string; target: Target; evidenceFile: string };
 
 /** What a `state` or `brief` invocation addresses: a raw issue or PR number, or one published task issue. */
-type Target = { kind: "issue"; number: number } | { kind: "ticket"; stem: string; task: string };
+type Target =
+	{ kind: "issue"; number: number } | { kind: "task-issue"; stem: string; task: string };
 
-/** The commands that read the plan file; `planFile` is as written on the command line and resolves against the invoking directory, as `publish-decisions` reads its `roadmapFile`. */
-type PlanInvocation = Extract<Invocation, { planFile: string }>;
-type PublishInvocation = Extract<PlanInvocation, { command: "publish-spec" | "publish-tasks" }>;
+/** The commands that read the spec file; `specFile` is as written on the command line and resolves against the invoking directory, as `publish-decisions` reads its `roadmapFile`. */
+type SpecInvocation = Extract<Invocation, { specFile: string }>;
+type PublishInvocation = Extract<SpecInvocation, { command: "publish-spec" | "publish-tasks" }>;
 type Of<C extends Command> = Extract<Invocation, { command: C }>;
 interface PlanShape<C extends PlanCommand> {
 	command: C;
 	repo: string;
 	stem: string;
-	planFile: string;
+	specFile: string;
 }
-interface TicketShape<C extends TicketCommand> {
+interface TaskIssueShape<C extends TaskIssueCommand> {
 	command: C;
 	repo: string;
 	stem: string;
@@ -284,7 +285,7 @@ async function run(
 	const stem =
 		"stem" in invocation
 			? invocation.stem
-			: invocation.target.kind === "ticket"
+			: invocation.target.kind === "task-issue"
 				? invocation.target.stem
 				: null;
 	if (stem !== null) validateStem(stem);
@@ -356,8 +357,8 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 	}
 	const values: Values = parsed.values;
 	const repo = values.cwd === undefined ? io.cwd : path.resolve(io.cwd, values.cwd);
-	const planFile = values.spec ?? values.plan;
-	const fromPlan = planFile === undefined ? undefined : stemOf(planFile);
+	const specFile = values.spec ?? values.plan;
+	const fromPlan = specFile === undefined ? undefined : stemOf(specFile);
 	const hint = (missing: string): undefined => {
 		io.stderr(`usage: ${USAGE[name]} (${missing} is missing)\n`);
 		return undefined;
@@ -379,16 +380,16 @@ function parseInvocation(args: string[], io: CliIo): Invocation | undefined {
 		case "labels":
 			return { command: name, repo, stem: null };
 		case "publish-spec":
-			return planInvocation(name, values, planFile, repo, hint);
+			return planInvocation(name, values, specFile, repo, hint);
 		case "publish-tasks":
-			return planInvocation(name, values, planFile, repo, hint);
+			return planInvocation(name, values, specFile, repo, hint);
 		case "publish-decisions": {
 			const roadmapFile = values.roadmap;
 			if (roadmapFile === undefined) return hint("--roadmap <file>");
 			return { command: name, repo, stem: stemOf(roadmapFile), roadmapFile };
 		}
 		case "sync":
-			return planInvocation(name, values, planFile, repo, hint);
+			return planInvocation(name, values, specFile, repo, hint);
 		case "edge": {
 			const ticket = ticketInvocation(name, values, fromPlan, repo, hint);
 			if (ticket === undefined) return undefined;
@@ -434,8 +435,8 @@ function isCommand(name: string): name is Command {
 	return Object.hasOwn(USAGE, name);
 }
 
-function stemOf(planFile: string): string {
-	const base = path.basename(planFile);
+function stemOf(specFile: string): string {
+	const base = path.basename(specFile);
 	return base.endsWith(".md") ? base.slice(0, -".md".length) : base;
 }
 
@@ -443,12 +444,12 @@ function stemOf(planFile: string): string {
 function planInvocation<C extends PlanCommand>(
 	command: C,
 	values: Values,
-	planFile: string | undefined,
+	specFile: string | undefined,
 	repo: string,
 	hint: (missing: string) => undefined,
 ): PlanShape<C> | undefined {
-	if (planFile === undefined) return hint("--spec <file>");
-	return { command, repo, stem: values.stem ?? stemOf(planFile), planFile };
+	if (specFile === undefined) return hint("--spec <file>");
+	return { command, repo, stem: values.stem ?? stemOf(specFile), specFile };
 }
 
 /**
@@ -456,13 +457,13 @@ function planInvocation<C extends PlanCommand>(
  * present: the stem (`--stem`, or the plan file's) and `--task`. Undefined
  * after the missing flag's hint was printed through `hint`.
  */
-function ticketInvocation<C extends TicketCommand>(
+function ticketInvocation<C extends TaskIssueCommand>(
 	command: C,
 	values: Values,
 	fromPlan: string | undefined,
 	repo: string,
 	hint: (missing: string) => undefined,
-): TicketShape<C> | undefined {
+): TaskIssueShape<C> | undefined {
 	const stem = values.stem ?? fromPlan;
 	if (stem === undefined) return hint("--spec <file> or --stem <name>");
 	const task = values.task;
@@ -506,7 +507,7 @@ function targetOf(
 	if (stem === undefined) return hint("--issue <n> or (--spec <file> | --stem <name>) --task <id>");
 	const task = values.task;
 	if (task === undefined) return hint("--task <id>");
-	return { kind: "ticket", stem, task };
+	return { kind: "task-issue", stem, task };
 }
 
 function report(error: unknown, io: CliIo): number {
@@ -715,10 +716,10 @@ function trackerPointer(config: TrackerConfig): string {
 		"- Refer to an issue by its title, so the reader learns what you mean without opening the tracker.",
 		"- Open every AI comment with the disclaimer below. `brief` adds it for you.",
 		"- Keep file paths and code snippets out of text bound for a task issue, because they go stale, and point at nothing that lives only in the spec file: a task issue is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.",
-		"- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-plan route (torus-plan writes the plan, publish projects it). A third route does not exist: an issue shaped like a task issue but carrying no `Spec:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.",
+		"- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-spec route (torus-spec writes the spec, publish projects it). A third route does not exist: an issue shaped like a task issue but carrying no `Spec:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.",
 		github
-			? "- A kind label, the one publish applies per spec and per task issue, is publish output: never hand-apply one. Take a route instead: plan the work as a one-task mini-plan and publish it, or keep it a raw issue and brief it."
-			: "- A task issue file exists only as publish output: never hand-write one outside the grammar. Route the work through torus-plan's one-task mini-plan and publish it, so the file carries the `Spec:` and `Task:` lines the machinery reads.",
+			? "- A kind label, the one publish applies per spec and per task issue, is publish output: never hand-apply one. Take a route instead: plan the work as a one-task mini-spec and publish it, or keep it a raw issue and brief it."
+			: "- A task issue file exists only as publish output: never hand-write one outside the grammar. Route the work through torus-spec's one-task mini-spec and publish it, so the file carries the `Spec:` and `Task:` lines the machinery reads.",
 		"",
 		"The disclaimer:",
 		"",
@@ -835,7 +836,7 @@ async function publishRoadmap(
 ): Promise<void> {
 	const { backend } = tracker;
 	const held = new Map(
-		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
+		(await backend.listTaskIssues()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
 	);
 	refuseForeignTickets(held, roadmap, stem);
 	const spec = await tracker.publishSpec({
@@ -857,7 +858,7 @@ async function publishRoadmap(
 			projected.push({ item, ref: known.ref, held: known });
 			continue;
 		}
-		const ref = await backend.publishTicket(
+		const ref = await backend.publishTaskIssue(
 			{
 				plan: stem,
 				task: item.id,
@@ -926,7 +927,7 @@ function refuseForeignTickets(held: Map<string, TaskIssue>, roadmap: Roadmap, st
 		const title = redactPathLines(item.title).trim();
 		if (ticket.title === title) continue;
 		throw new TrackerError(
-			`${stem} ticket ${ticket.task} delivers ${JSON.stringify(ticket.title)} but this initiative's ${ticket.task} is ${JSON.stringify(title)}; the stem ${stem} belongs to a different initiative (publish from a differently named initiative file or use a distinct stem)`,
+			`${stem} task issue ${ticket.task} delivers ${JSON.stringify(ticket.title)} but this initiative's ${ticket.task} is ${JSON.stringify(title)}; the stem ${stem} belongs to a different initiative (publish from a differently named initiative file or use a distinct stem)`,
 			2,
 		);
 	}
@@ -1022,7 +1023,7 @@ async function publishPlan(
 	const spec = await tracker.publishSpec(specOf(stem, plan));
 	if (spec.created) io.stdout(`publish-spec ${stem} -> #${spec.ref}\n`);
 	const existing = new Map(
-		(await backend.listTickets()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
+		(await backend.listTaskIssues()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
 	);
 	/** The ref of every ticket published or reused so far, by task id, in file order. */
 	const refOf = new Map<string, Ref>();
@@ -1040,7 +1041,7 @@ async function publishPlan(
 				waveRefs.push(known.ref);
 				continue;
 			}
-			const ref = await backend.publishTicket(
+			const ref = await backend.publishTaskIssue(
 				{
 					plan: stem,
 					task: task.id,
@@ -1084,7 +1085,7 @@ async function rewire(
 }
 
 async function sync({ io, open }: Context, inv: Of<"sync">): Promise<number> {
-	const plan = parseSpec(readInvokedFile("spec", inv.planFile, io));
+	const plan = parseSpec(readInvokedFile("spec", inv.specFile, io));
 	const { backend } = open(plan);
 	const tickets = await ticketsOf(backend, inv.stem);
 	const date = today();
@@ -1137,7 +1138,7 @@ async function labels({ config, io }: Context): Promise<number> {
 }
 
 async function frontier({ io, open }: Context, stem: string | null): Promise<number> {
-	const frontier = computeFrontier(await open().backend.listTickets(), stem);
+	const frontier = computeFrontier(await open().backend.listTaskIssues(), stem);
 	if (frontier.length === 0) {
 		io.stdout("frontier: none\n");
 		return 0;
@@ -1357,7 +1358,7 @@ function targetName(target: Target): string {
 function refuseRawIssue(config: TrackerConfig, target: Target): void {
 	if (config.kind === "local" && target.kind === "issue") {
 		throw new TrackerError(
-			"local store holds no raw issues; address a published ticket with --stem/--task",
+			"local store holds no raw issues; address a published task issue with --stem/--task",
 			2,
 		);
 	}
@@ -1365,7 +1366,7 @@ function refuseRawIssue(config: TrackerConfig, target: Target): void {
 
 /** The plan's tickets as the tracker lists them: every ticket carries its plan stem, so the stem is the filter. */
 async function ticketsOf(backend: TrackerBackend, stem: string): Promise<TaskIssue[]> {
-	return (await backend.listTickets()).filter((ticket) => ticket.plan === stem);
+	return (await backend.listTaskIssues()).filter((ticket) => ticket.plan === stem);
 }
 
 function ticketOf(tickets: TaskIssue[], id: string): TaskIssue {
@@ -1398,8 +1399,8 @@ function readInvokedFile(what: "spec" | "roadmap", file: string, io: CliIo): str
  * Null after the violations reached stderr, one `<plan>:<line>: <message>`
  * line each: the caller returns 2 and nothing is written.
  */
-function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedSpec | null {
-	const source = readInvokedFile("spec", inv.planFile, io);
+function lintedPlan(inv: SpecInvocation, io: CliIo): ParsedSpec | null {
+	const source = readInvokedFile("spec", inv.specFile, io);
 	const plan = parseSpec(source);
 	const home = homedir();
 	const violations = [
@@ -1408,7 +1409,7 @@ function lintedPlan(inv: PlanInvocation, io: CliIo): ParsedSpec | null {
 		...specLint(plan, source, home),
 	].sort((a, b) => a.line - b.line);
 	for (const violation of violations) {
-		io.stderr(`${inv.planFile}:${violation.line}: ${violation.message}\n`);
+		io.stderr(`${inv.specFile}:${violation.line}: ${violation.message}\n`);
 	}
 	return violations.length === 0 ? plan : null;
 }

@@ -354,7 +354,7 @@ function today() {
 /** Publish the spec and ticket 1 from the shared fixture. */
 async function publishOne(backend) {
 	await backend.publishSpec({ plan: STEM, title: PARSED.title, body: specBody(PARSED, STEM) });
-	return backend.publishTicket(
+	return backend.publishTaskIssue(
 		{
 			plan: STEM,
 			task: TASK_1.id,
@@ -405,7 +405,7 @@ test("local: applyState gains State and Category lines after the existing keys, 
 	assert.equal(file.split("\n").filter((line) => line.startsWith("State:")).length, 1);
 	assert.equal(file.split("\n").filter((line) => line.startsWith("Category:")).length, 1);
 	assert.ok(file.includes("## Comments"), file);
-	const [ticket] = await backend.listTickets();
+	const [ticket] = await backend.listTaskIssues();
 	assert.deepEqual(
 		{ open: ticket.open, assignee: ticket.assignee, gap: ticket.gap, blockers: ticket.blockers },
 		{ open: true, assignee: null, gap: false, blockers: [] },
@@ -432,7 +432,7 @@ test("local: a hand-written file that predates the State and Category keys parse
 	const dir = path.join(cwd, "docs", "issues", STEM);
 	const legacy = `Spec: ${STEM}\nTask: 1\nWave: 1\nStatus: open\nAssignee: Ada\n\nDelivers: a hand-written ticket\n\nBlocked by: #1\n\n## Comments\n\n- 2026-01-01 an older note\n`;
 	writeFileSync(path.join(dir, "01-legacy.md"), legacy);
-	const [ticket] = await backend.listTickets();
+	const [ticket] = await backend.listTaskIssues();
 	assert.equal(ticket.assignee, "Ada");
 	assert.deepEqual(ticket.blockers, [1]);
 	await backend.applyState(1, { state: "ready-for-agent" });
@@ -443,7 +443,7 @@ test("local: a hand-written file that predates the State and Category keys parse
 		),
 		file,
 	);
-	const [after] = await backend.listTickets();
+	const [after] = await backend.listTaskIssues();
 	assert.equal(after.assignee, "Ada");
 	assert.deepEqual(after.blockers, [1]);
 });
@@ -533,7 +533,7 @@ test("local: a write/read round trip over applyState and comment reparses withou
 	await backend.comment(ref, "handoff note");
 	await backend.applyState(ref, { state: "ready-for-human" });
 	await backend.comment(ref, "second note");
-	const [ticket] = await backend.listTickets();
+	const [ticket] = await backend.listTaskIssues();
 	assert.deepEqual(
 		{
 			ref: ticket.ref,

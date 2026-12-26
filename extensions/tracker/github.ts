@@ -93,7 +93,7 @@ const MAX_TASKS_PER_WAVE = 50;
 
 const RATE_LIMIT_RE = /rate limit|secondary rate limit|abuse detection/i;
 const RATE_LIMITED_MESSAGE =
-	"rate limited by GitHub: rerun the same command to resume; already-published tickets are skipped";
+	"rate limited by GitHub: rerun the same command to resume; already-published task issues are skipped";
 export const UPGRADE_MESSAGE = `upgrade gh: the sub-issue and dependency flags and the blockedBy read were verified on ${GH_FLOOR}`;
 /** `gh` is not installed: the one wording for the tracker's exit-code-3 error and the doctor's warn line. */
 export const GH_NOT_FOUND_MESSAGE = `gh not found: install gh ${GH_FLOOR} or newer`;
@@ -389,12 +389,12 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			return ref;
 		},
 
-		async publishTicket(ticket, blockers) {
+		async publishTaskIssue(ticket, blockers) {
 			if (plan !== undefined) assertPublishLimits(plan.waves);
 			const parent = specRefByPlan.get(ticket.plan);
 			if (parent === undefined) {
 				throw new TrackerError(
-					`publishTicket for plan ${JSON.stringify(ticket.plan)} has no spec issue: publishSpec must run first`,
+					`publishTaskIssue for spec ${JSON.stringify(ticket.plan)} has no spec issue: publishSpec must run first`,
 					1,
 				);
 			}
@@ -526,7 +526,7 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			return true;
 		},
 
-		async listTickets() {
+		async listTaskIssues() {
 			// One list per label that marks a ticket, the kind's first: gh ANDs the
 			// labels one `issue list` carries, so the two kinds cannot share a
 			// call. An issue wearing both labels comes back twice and is one ticket.
