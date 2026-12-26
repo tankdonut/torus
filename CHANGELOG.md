@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.1](https://github.com/tankdonut/torus/compare/v0.27.0...v0.27.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* move every toolchain pin with its Renovate update ([634e2bc](https://github.com/tankdonut/torus/commit/634e2bcb34dfb04463999ce971f400513789f672))
+
 ## [0.27.0](https://github.com/tankdonut/torus/compare/v0.26.0...v0.27.0) (2026-12-26)
 
 
