@@ -93,7 +93,7 @@
 		"node": ">=22.12"
 	},
 	"dependencies": {
-		"@anthropic-ai/sandbox-runtime": "0.0.83",
+		"@anthropic-ai/sandbox-runtime": "0.0.84",
 		"@xterm/headless": "6.0.0",
 		"cc-safety-net": "^2.4.4",
 		"dbus-native": "^0.16.3",
