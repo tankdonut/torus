@@ -1175,7 +1175,7 @@ test("core: taskIssueBody renders the header lines, Delivers, a rule, and one se
 			"",
 			"## References",
 			"",
-			"extensions/specgrammar.ts, extensions/work/index.ts",
+			"extensions/specgrammar.ts:103-149, extensions/work/index.ts:28",
 			"",
 			"## Acceptance",
 			"",
@@ -1351,6 +1351,23 @@ test("core: redactPathLines drops the :line suffix from path tokens and leaves e
 	for (const [input, expected] of cases) assert.equal(redactPathLines(input), expected, input);
 });
 
+test("core: published bodies redact path:line tokens everywhere but References, whose pointers are load-bearing", () => {
+	const task = parseSpec(
+		[
+			"### Wave 1 — B",
+			"",
+			"- [ ] 1. t",
+			"  Change: Make the import at extensions/work/index.ts:28 pull the one parser.",
+			"  References: extensions/work/index.ts:28 pulls the parser; docs/deploy/container.md:10 names the row.",
+		].join("\n"),
+	).waves[0].tasks[0];
+	const body = taskIssueBody(task, STEM);
+	assert.match(body, /## Change[\s\S]*?extensions\/work\/index\.ts pull the one parser/);
+	assert.doesNotMatch(body, /index\.ts:28 pull the one parser/);
+	assert.match(body, /## References[\s\S]*?extensions\/work\/index\.ts:28 pulls the parser/);
+	assert.match(body, /docs\/deploy\/container\.md:10 names the row/);
+});
+
 // Built through parseSpec so the detail keys are spelled as a plan file's rows spell them.
 const FORGED_TASK = parseSpec(
 	[
@@ -1389,7 +1406,7 @@ const BULLETED_TASK = parseSpec(
 		"  Change: Render the parsed waves as a tracker page.",
 		"  Acceptance: lintPlan reports nothing",
 		"  - Files: site/src/pages/tracker.astro",
-		"  - References: site/src/pages/tracker.astro:1-40, site/AGENTS.md",
+		"  - References: site/src/pages/tracker.astro, site/AGENTS.md",
 		"  - QA: Happy path: the bullet QA wins. Failure path: the plain QA does.",
 		"  - Executor: builder",
 		"  - Gap: forged",
@@ -1470,7 +1487,7 @@ test("core: taskIssueBody renders bullet-style detail keys under their normalize
 	for (const key of ["Gap", "Blocked by"]) {
 		assert.equal(body.includes(`## ${key}\n`), false, key);
 	}
-	// The References value is verbatim after redaction: the path keeps, the `:line` suffixes go.
+	// The References value is verbatim with its path:line pointers intact: References is the redaction exemption.
 	assert.ok(body.includes("## References\n\nsite/src/pages/tracker.astro, site/AGENTS.md\n"), body);
 	// Written the other way round, the bullet key comes later and wins the same way.
 	const { "- QA": bullet, QA: plain, ...rest } = BULLETED_TASK.detail;

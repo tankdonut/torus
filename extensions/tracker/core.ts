@@ -360,7 +360,8 @@ function publishedDetails(task: SpecTask): Map<string, string> {
 	for (const [raw, value] of Object.entries(task.detail)) {
 		const key = detailKey(raw);
 		if (UNPUBLISHED_KEYS.has(key)) continue;
-		published.set(key, redactPathLines(value));
+		// References is the pointer home: its path:line tokens are load-bearing, so redaction leaves them intact.
+		published.set(key, key === "References" ? value : redactPathLines(value));
 	}
 	return published;
 }
