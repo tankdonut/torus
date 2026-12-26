@@ -931,7 +931,7 @@ export async function startAuto(options: AutoOptions): Promise<AutoReport> {
 	const planPath = options.planPath?.trim();
 	if (objective.length === 0 && planPath === undefined) {
 		refusal(
-			"an objective or --plan <path> is required: the plan stage composes 	/skill:torus-spec from the objective, or the chain gates on an existing plan",
+			"an objective or --plan <path> is required: the plan stage composes /skill:torus-spec from the objective, or the chain gates on an existing plan",
 		);
 	}
 	if (planPath !== undefined && !path.isAbsolute(planPath)) {

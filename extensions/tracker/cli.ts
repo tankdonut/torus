@@ -674,8 +674,8 @@ function trackerPointer(config: TrackerConfig): string {
 		"# Tracker",
 		"",
 		github
-			? "The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one task issue per wave task. Raw issues and external pull requests go through triage on the same tracker."
-			: `The tracker keeps torus plans as committed markdown under \`${config.issuesPath}/\`: one spec per plan, one task issue per wave task. Triage applies to those task issues; the store holds no raw issues.`,
+			? "The tracker projects torus specs onto this repository's GitHub issues: one spec issue per spec, one task issue per wave task. Raw issues and external pull requests go through triage on the same tracker."
+			: `The tracker keeps torus specs as committed markdown under \`${config.issuesPath}/\`: one spec issue per spec, one task issue per wave task. Triage applies to those task issues; the store holds no raw issues.`,
 		"",
 		"This file points at the backend, the label vocabulary, and the conventions without copying any of them. `init` wrote it and leaves it alone from then on, so edit it freely.",
 		"",
@@ -689,7 +689,7 @@ function trackerPointer(config: TrackerConfig): string {
 		"",
 		github
 			? `The initiative files live at \`${config.initiativesPath}/<slug>.md\` (\`initiatives.path\` in the torus config), committed with the work they direct.`
-			: `The store lives at \`${config.issuesPath}/\` (\`tracker.issuesPath\` in the torus config): one directory per plan stem, committed with the work. The initiative files live at \`${config.initiativesPath}/<slug>.md\` (\`initiatives.path\`), committed with the work they direct.`,
+			: `The store lives at \`${config.issuesPath}/\` (\`tracker.issuesPath\` in the torus config): one directory per spec stem, committed with the work. The initiative files live at \`${config.initiativesPath}/<slug>.md\` (\`initiatives.path\`), committed with the work they direct.`,
 		"",
 		"## Label vocabulary",
 		"",
@@ -812,7 +812,7 @@ async function publishDecisions(
 /**
  * The projection itself. The tracker's task issues are read first and the stem
  * is refused when a held task issue delivers another initiative's item
- * (`refuseForeignTickets`), before anything is written. Then the spec is
+ * (`refuseForeignTaskIssues`), before anything is written. Then the spec is
  * ensured, and its map body refreshed when the initiative moved since the
  * last render (`map <stem> -> #<ref>` printed only then); a ticket is
  * created for every planned or in-flight item the
@@ -838,7 +838,7 @@ async function publishRoadmap(
 	const held = new Map(
 		(await backend.listTaskIssues()).map((ticket) => [key(ticket.plan, ticket.task), ticket]),
 	);
-	refuseForeignTickets(held, roadmap, stem);
+	refuseForeignTaskIssues(held, roadmap, stem);
 	const spec = await tracker.publishSpec({
 		plan: stem,
 		label: decision.decision,
@@ -908,7 +908,7 @@ function isOpen(item: RoadmapItem): boolean {
 }
 
 /**
- * Refuse a stem whose held tickets belong to another initiative, before any
+ * Refuse a stem whose held task issues belong to another initiative, before any
  * write. The stem is the initiative file's basename without `.md`, so two
  * initiatives in one repository get distinct stems unless they are named
  * alike; when they are, a projection over the first's tickets would rewire
@@ -919,7 +919,11 @@ function isOpen(item: RoadmapItem): boolean {
  * ticket of an id the initiative no longer lists is not this run's to touch,
  * so it is not checked.
  */
-function refuseForeignTickets(held: Map<string, TaskIssue>, roadmap: Roadmap, stem: string): void {
+function refuseForeignTaskIssues(
+	held: Map<string, TaskIssue>,
+	roadmap: Roadmap,
+	stem: string,
+): void {
 	const items = new Map(roadmap.items.map((item) => [key(stem, item.id), item]));
 	for (const [id, ticket] of held) {
 		const item = items.get(id);

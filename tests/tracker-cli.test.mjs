@@ -576,7 +576,7 @@ test("local: init creates docs/agents/ with a pointer naming the local backend, 
 	);
 	assert.match(
 		text,
-		/^The store lives at `docs\/issues\/` \(`tracker\.issuesPath` in the torus config\): one directory per plan stem, committed with the work\./m,
+		/^The store lives at `docs\/issues\/` \(`tracker\.issuesPath` in the torus config\): one directory per spec stem, committed with the work\./m,
 	);
 	assertPointerShape(text);
 
@@ -609,11 +609,11 @@ test("local: init writes the pointer with the configured store and initiative pa
 	);
 	assert.match(
 		text,
-		/^The store lives at `state\/tickets\/` \(`tracker\.issuesPath` in the torus config\): one directory per plan stem, committed with the work\./m,
+		/^The store lives at `state\/tickets\/` \(`tracker\.issuesPath` in the torus config\): one directory per spec stem, committed with the work\./m,
 	);
 	assert.match(
 		text,
-		/`state\/tickets\/` \(`tracker\.issuesPath` in the torus config\): one directory per plan stem, committed with the work\. The initiative files live at `notes\/initiatives\/<slug>\.md` \(`initiatives\.path`\), committed with the work they direct\./,
+		/`state\/tickets\/` \(`tracker\.issuesPath` in the torus config\): one directory per spec stem, committed with the work\. The initiative files live at `notes\/initiatives\/<slug>\.md` \(`initiatives\.path`\), committed with the work they direct\./,
 	);
 	assert.ok(!text.includes("docs/issues"), "no default path remains in the pointer");
 	assertPointerShape(text);
