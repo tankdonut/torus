@@ -835,7 +835,7 @@ test("local: a task the tracker never published exits 1 naming it, for --blocked
 	assert.equal(out.stderr, "tracker: task 9 is not published; run publish-tasks\n");
 });
 
-test("local: a ticket file is the header lines plus the body without its own header block, and the plan-only keys and line numbers stay out", () => {
+test("local: a ticket file is the header lines plus the body without its own header block, the line numbers stay out, and Files, References, and Executor ride along", () => {
 	const fresh = gitRepo();
 	const dir = path.join(fresh, "docs", "issues", STEM);
 	const published = run(["publish-tasks", "--spec", FIXTURE], { cwd: fresh });
@@ -846,13 +846,14 @@ test("local: a ticket file is the header lines plus the body without its own hea
 		`${header}\n\n${localBody("2")}\n## Comments\n\n`,
 	);
 	const body = taskIssueBody(fixtureTask("2"), STEM);
-	for (const dropped of ["Files:", "References:", "Executor:", ":28"]) {
-		assert.ok(!body.includes(dropped), `task 2's body carries ${dropped}`);
+	for (const key of ["Files", "References", "Executor"]) {
+		assert.ok(body.includes(`## ${key}\n`), `task 2's body misses ${key}`);
 	}
+	assert.ok(!body.includes(":28"), "task 2's body carries :28");
 	const bulleted = readFileSync(ticketFile(dir, 3), "utf8");
 	assert.match(bulleted, /^## QA\n\nHappy path/m);
-	for (const dropped of ["Files:", "References:", "Executor:"]) {
-		assert.ok(!bulleted.includes(`\n${dropped}`), `task 3's file carries ${dropped}`);
+	for (const key of ["Files", "References", "Executor"]) {
+		assert.ok(bulleted.includes(`## ${key}\n`), `task 3's file misses ${key}`);
 	}
 });
 
@@ -3236,8 +3237,8 @@ test("github: publish-spec then publish-tasks store specBody and taskIssueBody v
 	const bulleted = sb.issue(10).body;
 	assert.equal(bulleted, taskIssueBody(fixtureTask("3"), STEM, 7));
 	assert.match(bulleted, /^## QA\n\nHappy path/m);
-	for (const dropped of ["Files:", "References:", "Executor:"]) {
-		assert.ok(!bulleted.includes(`\n${dropped}`), `task 3's issue carries ${dropped}`);
+	for (const key of ["Files", "References", "Executor"]) {
+		assert.ok(bulleted.includes(`## ${key}\n`), `task 3's issue misses ${key}`);
 	}
 });
 

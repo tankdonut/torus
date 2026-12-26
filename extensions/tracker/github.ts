@@ -526,6 +526,20 @@ export function createGithubBackend(input: GithubBackendInput): TrackerBackend {
 			return true;
 		},
 
+		/** One read (`issue view --json body`), the same call shape `updateBody` compares against. */
+		async readBody(ref) {
+			const view = ["issue", "view", String(ref), "--repo", repo, "--json", "body"];
+			const body = readObject(await run(view), view)["body"];
+			if (typeof body !== "string") {
+				throw new TrackerError(
+					`gh ${view.join(" ")} printed a body this backend could not read`,
+					1,
+					view,
+				);
+			}
+			return body;
+		},
+
 		async listTaskIssues() {
 			// One list per label that marks a ticket, the kind's first: gh ANDs the
 			// labels one `issue list` carries, so the two kinds cannot share a

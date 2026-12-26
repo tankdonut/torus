@@ -186,6 +186,12 @@ export interface TrackerBackend {
 	 * writes nothing and returns false.
 	 */
 	updateBody(ref: Ref, body: string): Promise<boolean>;
+	/**
+	 * The body of `ref` as the store holds it: `gh issue view --json body` on
+	 * GitHub, the body block (fact lines included) of the local file otherwise.
+	 * The read-side counterpart of `updateBody`.
+	 */
+	readBody(ref: Ref): Promise<string>;
 	listTaskIssues(): Promise<TaskIssue[]>;
 	/**
 	 * The raw issues and PRs triage reads, each bucket's raw material: the
@@ -286,14 +292,15 @@ function taskRow(task: SpecTask): string {
 }
 
 /**
- * Detail keys that say where the work happens or who does it, not what the
- * ticket delivers: the published ticket leaves them to the plan file.
- * `Gap` and `Blocked by` are the backend's own fact lines (`listTickets`
- * reads them back), never a body section: `Gap` comes from the backend
- * only, and a plan row's `Blocked by` becomes the ticket's edges when the
- * plan is published, the backend writing its line from them.
+ * The backend's own fact lines, never a body section (`listTickets` reads
+ * them back): `Gap` comes from the backend only, and a plan row's `Blocked
+ * by` becomes the ticket's edges when the plan is published, the backend
+ * writing its line from them. Every other detail key publishes, so a
+ * session that picks a task issue up without the plan file still reads
+ * where the work happens (`Files`), what to read (`References`), and who
+ * does it (`Executor`).
  */
-const UNPUBLISHED_KEYS = new Set(["Files", "References", "Executor", "Gap", "Blocked by"]);
+const UNPUBLISHED_KEYS = new Set(["Gap", "Blocked by"]);
 
 /**
  * A detail key as `parsePlan` wrote it, with every leading bullet marker
@@ -324,8 +331,8 @@ export function detailKey(key: string): string {
  * detail key of the plan row in written order, each key normalized through
  * `detailKey` (a nested-bullet `- QA` publishes as `QA`; a key written both
  * ways renders once, where it first appeared, with the later value, as a
- * duplicate key does in `parsePlan`), minus Files, References, Executor, Gap,
- * and Blocked by (`UNPUBLISHED_KEYS`, matched after the normalization). A
+ * duplicate key does in `parsePlan`), minus Gap and Blocked by
+ * (`UNPUBLISHED_KEYS`, matched after the normalization). A
  * value is verbatim, continuation lines included, except that path tokens
  * lose their `:line` suffixes (`redactPathLines`), the title included.
  * Blocks are separated by one blank line; the body ends with a single
@@ -343,7 +350,10 @@ export function taskIssueBody(task: SpecTask, stem: string, spec?: Ref): string 
 }
 
 /**
- * The detail keys a ticket publishes, in written order, each normalized through `detailKey` and its value through `redactPathLines`: the plan-only keys and the backend's own fact lines stay out, and a key written both ways keeps its first position with the later value.
+ * The detail keys a ticket publishes, in written order, each normalized
+ * through `detailKey` and its value through `redactPathLines`: the
+ * backend's own fact lines stay out, and a key written both ways keeps its
+ * first position with the later value.
  */
 function publishedDetails(task: SpecTask): Map<string, string> {
 	const published = new Map<string, string>();
@@ -360,11 +370,16 @@ function publishedDetails(task: SpecTask): Map<string, string> {
  * publishes no plan, so a ticket that points into one (a bare line number,
  * a final-verification task, a plan section, the state directory, the plan
  * itself) cannot be picked up cold; the text rides the key or the pointer
- * moves to References, which stays in the plan. Each entry is the pattern
- * and what it names, for the message.
+ * moves to References. Each entry is the pattern and what it names, for the
+ * message. `References` is the sanctioned home for repo-relative `path:line`
+ * pointers, so its values skip the bare-line-number leg only (a `path:line`
+ * there is a pointer into the named file, not into the plan); every other
+ * leg still refuses on every published key.
  */
+const BARE_LINE_POINTER = /(^|[^\w./-]):\d+(?:-\d+)?\b/;
+
 const PLAN_POINTERS: Array<[RegExp, string]> = [
-	[/(^|[^\w./-]):\d+(?:-\d+)?\b/, "a bare line number (`:539`)"],
+	[BARE_LINE_POINTER, "a bare line number (`:539`)"],
 	[/\bF[1-9]\d*\b/, "a final-verification task (`F2`)"],
 	[/\b(?:under|in|see|per|from|by|inside|below|above)\s+`?##\s/, "a plan section (`## Edit text`)"],
 	[/\$TORUS_STATE_DIR/, "the state directory (`$TORUS_STATE_DIR`)"],
@@ -375,9 +390,10 @@ const PLAN_POINTERS: Array<[RegExp, string]> = [
  * The ticket-bound violations of a plan: one per published detail key whose
  * value names the plan file (`PLAN_POINTERS`) or reads as a prose wall
  * (`proseWall`), reported at the task's row with the key and the offense
- * named (the first pointer in the text). The
- * plan-only keys (Files, References, Executor) and the F-tasks, which never
- * publish, are not read. Unlike `lintPlan` this is a publish gate, not the
+ * named (the first pointer in the text). Every published key is read,
+ * Files, References, and Executor included; the F-tasks, which never
+ * publish, are not read. `References` skips the bare-line-number leg alone
+ * (`PLAN_POINTERS`). Unlike `lintPlan` this is a publish gate, not the
  * plan grammar: a plan may carry the pointers while it is worked, and the
  * tracker refuses to publish it.
  */
@@ -522,6 +538,7 @@ export function taskLint(plan: ParsedSpec, home = ""): SpecLintViolation[] {
 			}
 			let first: { index: number; names: string } | undefined;
 			for (const [pattern, names] of PLAN_POINTERS) {
+				if (key === "References" && pattern === BARE_LINE_POINTER) continue;
 				const match = pattern.exec(value);
 				if (match !== null && (first === undefined || match.index < first.index)) {
 					first = { index: match.index, names };

@@ -37,7 +37,7 @@ The `torus-triage` skill decides what enters the tracker's triage flow. It holds
 
 - Refer to an issue by its title, so the reader learns what you mean without opening the tracker.
 - Open every AI comment with the disclaimer below. `brief` adds it for you.
-- Keep file paths and code snippets out of text bound for a task issue, because they go stale, and point at nothing that lives only in a spec file: a task issue is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.
+- Keep code snippets out of text bound for a task issue, because they go stale, and point at nothing that lives only in a spec file: a task issue is picked up without one. Repo-relative `path:line` pointers belong in the row's `References` key, the one place the publish gate reads them; Files, References, and Executor publish as body sections, so a cold session still learns what to touch and what to read. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.
 - Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-spec route (torus-spec writes the spec, publish projects it). A third route does not exist: an issue shaped like a task issue but carrying no `Spec:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.
 - A kind label, the one publish applies per spec and per task issue, is publish output: never hand-apply one. Take a route instead: spec the work as a one-task mini-spec and publish it, or keep it a raw issue and brief it.
 

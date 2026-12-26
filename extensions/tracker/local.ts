@@ -386,6 +386,24 @@ export function createLocalBackend(input: LocalBackendInput): TrackerBackend {
 			return tickets;
 		},
 
+		/** The body block of ref 0's spec file, or of the ticket file another ref resolves to, fact lines included. */
+		async readBody(ref) {
+			const dir = writableDir("readBody");
+			const file =
+				ref === 0 ? path.join(dir, ISSUE_FILE_NAME) : path.join(dir, taskIssueName(dir, ref));
+			let text: string;
+			try {
+				text = readFileSync(file, "utf8");
+			} catch (error) {
+				if (!hasCode(error, "ENOENT")) throw error;
+				throw new TrackerError(
+					ref === 0 ? `no local spec under ${dir}` : `no local task issue #${ref} under ${dir}`,
+					1,
+				);
+			}
+			return parseDoc(text).body.join("\n");
+		},
+
 		async listAttention() {
 			const items: AttentionItem[] = [];
 			for (const dir of planDirs()) readAttention(input.labels, dir, items);

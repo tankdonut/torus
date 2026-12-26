@@ -289,7 +289,7 @@ The repository whose **tracker** torus **publishes** to and whose conventions it
 _Avoid_: the project (when it means the repository), the target
 
 **task issue**:
-The **tracker** issue that carries one **task** of a **spec**. Its body holds the **task**'s contract lines and never its file lists.
+The **tracker** issue that carries one **task** of a **spec**. Its body holds the **task**'s contract lines, the files and references it names included.
 _Avoid_: ticket, card, story
 
 **decision issue**:
