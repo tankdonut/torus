@@ -107,7 +107,7 @@ const EXEMPT_MENTIONS = [
 	'50 skill mentions agent as "Agent"',
 	'124 team mentions task as "task"',
 	'132 wake marker mentions task as "task"',
-	'142 plan stem mentions extension as "extension"',
+	'142 spec stem mentions extension as "extension"',
 	'252 retro mentions land as "land"',
 	'252 retro mentions land as "lands"',
 ];

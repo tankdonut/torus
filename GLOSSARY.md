@@ -132,19 +132,19 @@ _Avoid_: alias, tag, label
 The message a finished **delegation** or background task sends to wake the **session** that waited for it.
 _Avoid_: callback, notification
 
-### Plans and work
+### Specs and work
 
-**plan**:
-The decision-complete work plan file an **executor** runs unaided: the source of truth for its **tasks** and their state, also called the **spec**.
-_Avoid_: blueprint, proposal
+**spec**:
+The decision-complete work specification an **executor** runs unaided, one artifact in two places: the file in the **session**'s state and the **spec issue** that carries it on the **tracker**. The source of truth for its **tasks** and their state. As an activity the work is still called planning.
+_Avoid_: plan (the artifact), blueprint, proposal
 
-**plan stem**:
-A **plan** file's name without its extension: the key the **tracker**, the **work ledger**, and the **gate report** share.
-_Avoid_: slug, plan id
+**spec stem**:
+A **spec** file's name without its extension: the key the **tracker**, the **work ledger**, and the **gate report** share.
+_Avoid_: slug, spec id
 
 **task**:
-One checkbox row of a **plan**: an implementation with its test, sized for one worker in one run. Once published it is one **ticket**.
-_Avoid_: step, story, issue, ticket, item
+One unit of work in a **spec**: an implementation with its test, sized for one worker in one run. It is a checkbox row of the **spec** file and, once published, a **task issue** on the **tracker**.
+_Avoid_: step, story, issue, item, ticket
 
 **wave**:
 An ordered group of **tasks** that verifies together, before the next **wave** starts; its **tasks** **land** one at a time after they verify.
@@ -288,17 +288,13 @@ _Avoid_: the board, the backlog
 The repository whose **tracker** torus **publishes** to and whose conventions its **sessions** follow.
 _Avoid_: the project (when it means the repository), the target
 
-**spec**:
-The one **tracker** issue that carries a whole **plan**; the **plan** and the spec are the same artifact, the issue is its publication. An **initiative issue** is its sibling: the **tracker** issue carrying an **initiative**'s **decision projection**. It holds the **plan**'s title, its **plan stem**, its sections, and the open checklist of its **tasks**.
-_Avoid_: the plan (the file), protocol spec
+**task issue**:
+The **tracker** issue that carries one **task** of a **spec**. Its body holds the **task**'s contract lines and never its file lists.
+_Avoid_: ticket, card, story
 
-**ticket**:
-A **tracker** issue torus creates for one **task** of a **plan**, or a **decision ticket** for one **item** of an **initiative**. Its body carries the **task**'s contract lines and never its file lists.
-_Avoid_: issue, card, story, task
-
-**decision ticket**:
-A **ticket** projected from one **item** of an **initiative** under the **initiative issue**, whose resolution is a new row of the **initiative**'s **decision log**. It is never **pickup** work.
-_Avoid_: spike, decision task
+**decision issue**:
+The **tracker** issue projected from one **item** of an **initiative** under the **initiative issue**, whose resolution is a new row of the **initiative**'s **decision log**. It is never **pickup** work.
+_Avoid_: spike, decision task, decision ticket
 
 **label**:
 A **tracker** label from torus's vocabulary, in groups: kind (what a torus-created issue is), execution (how a **ticket** stands), state (where an issue sits in triage), category (what sort of work it is), and decision (which kind of decision it is). The **host repository** may rename each role.
