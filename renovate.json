@@ -20,6 +20,17 @@
   "registryAliases": {
     "mirror.gcr.io": "docker.io"
   },
+  "customManagers": [
+    {
+      "description": "The asdf manager has no biome mapping (skipReason unsupported-datasource), so the .tool-versions biome line never gets an update of its own. This regex manager re-emits it under the npm datasource as @biomejs/biome so it groups with the package.json pin.",
+      "customType": "regex",
+      "fileMatch": ["^\\.tool-versions$"],
+      "matchStrings": ["(?m)^biome (?<currentValue>\\d+\\.\\d+\\.\\d+)$"],
+      "datasourceTemplate": "npm",
+      "depNameTemplate": "@biomejs/biome",
+      "versioningTemplate": "npm"
+    }
+  ],
   "packageRules": [
     {
       "matchDatasources": ["node-version"],
@@ -35,11 +46,26 @@
       "minimumGroupSize": 3
     },
     {
-      "description": "The .tool-versions golang line arrives via the github-tags datasource through the asdf manager (mapped to golang/go); the tool-versions test requires that pin to equal the kagent Dockerfile builder FROM tag, so two separate PRs leave main red between them; minimumGroupSize waits for .tool-versions plus the builder FROM (2 updates); digest-only image rebuilds stay outside this group; the kagent go.mod go directive is held equal by the test guard, not by Renovate.",
-      "groupName": "Go toolchain and kagent builder image",
+      "description": "Three golang updates must move in one PR: the .tool-versions line (asdf manager, github-tags, golang/go), the kagent Dockerfile builder FROM tag, and the kagent go.mod go directive (golang manager, golang-version datasource, depName go — not proposed by default, so the bump rule below turns it on). The tool-versions test requires all three to be equal, so separate PRs leave main red between them. minimumGroupSize waits for all three updates; digest-only image rebuilds stay outside this group (a digest-only update is one update and would wait forever below the minimum).",
+      "groupName": "Go toolchain, kagent builder image, and go directive",
       "groupSlug": "golang",
-      "matchDatasources": ["github-tags", "docker"],
-      "matchPackageNames": ["golang", "golang/go", "mirror.gcr.io/library/golang", "docker.io/library/golang"],
+      "matchDatasources": ["github-tags", "docker", "golang-version"],
+      "matchPackageNames": ["go", "golang", "golang/go", "mirror.gcr.io/library/golang", "docker.io/library/golang"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 3
+    },
+    {
+      "description": "Propose the go.mod go directive bump (Renovate's default refuses to): the golang equality guard above needs it in the same PR.",
+      "matchManagers": ["gomod"],
+      "matchDatasources": ["golang-version"],
+      "matchDepNames": ["go"],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "The .tool-versions biome line (regex manager, npm datasource) and the exact @biomejs/biome devDependency must move in one PR: the tool-versions test requires them equal, so two separate PRs leave main red between them.",
+      "groupName": "Biome toolchain and lint dependency",
+      "groupSlug": "biome",
+      "matchPackageNames": ["@biomejs/biome"],
       "matchUpdateTypes": ["major", "minor", "patch"],
       "minimumGroupSize": 2
     },
@@ -68,9 +94,9 @@
       "automerge": false
     },
     {
-      "description": "The Go toolchain pin moves with the kagent builder image and stays manual.",
-      "matchDatasources": ["github-tags"],
-      "matchPackageNames": ["golang", "golang/go"],
+      "description": "The Go toolchain pin moves with the kagent builder image and go directive and stays manual.",
+      "matchDatasources": ["github-tags", "golang-version"],
+      "matchPackageNames": ["go", "golang", "golang/go"],
       "automerge": false
     },
     {
