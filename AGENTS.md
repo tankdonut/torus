@@ -34,7 +34,7 @@
 | ------ | --------- | ------------- |
 | `extensions/` | All source: one extension dir each plus shared modules | `extensions/registry.ts` |
 | `agents/` | Roster persona prompts (frontmatter: name/description/chain; children add `tools:`, session personas `mode:`; schema in `docs/reference/agents.md`) | `agents/leader.md` |
-| `skills/` | Packaged skills: a `SKILL.md` per dir, may also ship assets (`assets/`, `bin/`; torus-research ships a report renderer) | `skills/torus-plan/SKILL.md` |
+| `skills/` | Packaged skills: a `SKILL.md` per dir, may also ship assets (`assets/`, `bin/`; torus-research ships a report renderer) | `skills/torus-spec/SKILL.md` |
 | `tests/` | `node:test` suites (`.test.mjs`) + TS import hook | `tests/resolve-ts-hook.mjs` |
 | `runtime/bin/` | Launcher that spawns the pinned pi engine | `runtime/bin/torus.mjs` |
 | `scripts/` | Bench framework, binary build + payload-bake scripts | `scripts/bench.mjs` |
@@ -50,7 +50,7 @@
 | Install, env config, extension composition, personas | `README.md` |
 | Releases, versioning, bump rules, changelog semantics | `docs/contrib/release-workflow.md` |
 | Project vocabulary, and the reasons behind its hard-to-reverse decisions | `GLOSSARY.md`, `docs/adr/` |
-| Issue tracker: backend, label vocabulary lookup, ticket conventions | `docs/agents/tracker.md` |
+| Issue tracker: backend, label vocabulary lookup, task issue conventions | `docs/agents/tracker.md` |
 
 @docs/agents/tracker.md
 
@@ -82,4 +82,4 @@ Commit subjects are release-mechanical: release-please maps them to version bump
 - Docs follow `docs/contrib/style.md`; `tests/docs-style.test.mjs` enforces its mechanical rules (banned filler, prose em dashes, retired keywords, link resolution, README quickstart ordering) and markdownlint enforces the structural ones via `npm run lint`. Dispatches for prose work pass the `technical-writing` skill. Exemptions: `CHANGELOG.md` (release-please output) and non-markdown regenerated artifacts (`docs/bench/efficiency.html`, `docs/bench/bench-records.json`). `docs/bench/efficiency.md` is hand-maintained and fully in purview; only its pasted bench numbers are exempt from the no-hand-written-numbers rule.
 - Engine-pin bumps (`@earendil-works/pi-*` in `package.json`) land as `feat(deps):` (every shipped binary carries the pin, so they are user-visible). Renovate applies this automatically (`renovate.json` `packageRules`); hand-bumped pins keep the same subject. Engine-pin bumps also require the release-workflow env-audit step before merge: re-run `tests/env-hygiene.test.mjs` and re-verify the engine's `.env` autoload behavior (`docs/contrib/release-workflow.md`).
 - Squash-merges keep the PR title verbatim as the commit subject; get the subject right at merge time.
-- No plan coordinates (wave/task numbers, plan slugs, ledger paths) in commit messages or code comments; history reads as the repo's own work.
+- No spec coordinates (wave/task numbers, spec stems, ledger paths) in commit messages or code comments; history reads as the repo's own work.

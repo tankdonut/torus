@@ -26,7 +26,7 @@ test("the seam rules cannot drift", () => {
 		"torus-tdd lost the missing-seam rule",
 	);
 	assert.ok(
-		skill.includes("is a design question for the plan, not for the loop"),
+		skill.includes("is a design question for the spec, not for the loop"),
 		"torus-tdd lost the routing of a seam whose shape is in question",
 	);
 	assert.ok(

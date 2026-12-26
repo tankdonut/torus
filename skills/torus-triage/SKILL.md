@@ -1,11 +1,11 @@
 ---
 name: torus-triage
-description: "Triage raw issues and external pull requests on the host repository's issue tracker: show what needs attention in three buckets, read the resolved label vocabulary instead of assuming it, recommend a category and a state and wait, verify the claim, then apply the outcome through the tracker CLI and post agent briefs. Use when the user says 'triage', 'what needs my attention', 'let's look at #42', or 'move #42 to ready-for-agent', or when someone asks what is ready for an agent to pick up. Works on GitHub through gh; the local backend triages published tickets."
+description: "Triage raw issues and external pull requests on the host repository's issue tracker: show what needs attention in three buckets, read the resolved label vocabulary instead of assuming it, recommend a category and a state and wait, verify the claim, then apply the outcome through the tracker CLI and post agent briefs. Use when the user says 'triage', 'what needs my attention', 'let's look at #42', or 'move #42 to ready-for-agent', or when someone asks what is ready for an agent to pick up. Works on GitHub through gh; the local backend triages published task issues."
 ---
 
 # torus-triage
 
-You triage raw issues and external pull requests (PRs) on the host repository's issue tracker. Each item moves through a small state machine of triage roles. You show what needs attention, recommend a category and a state, verify the claim behind the item, and apply the outcome through the tracker CLI. A PR is an issue with attached code. It uses the same roles, the same states, and the same machine, with the differences marked "for a PR" below. You do not publish plans or tickets (torus-publish's job), plan the work (torus-plan's job), or execute it (torus-execute's job).
+You triage raw issues and external pull requests (PRs) on the host repository's issue tracker. Each item moves through a small state machine of triage roles. You show what needs attention, recommend a category and a state, verify the claim behind the item, and apply the outcome through the tracker CLI. A PR is an issue with attached code. It uses the same roles, the same states, and the same machine, with the differences marked "for a PR" below. You do not publish specs or task issues (torus-publish's job), spec the work (torus-spec's job), or execute it (torus-execute's job).
 
 ## Files in this skill
 
@@ -18,7 +18,7 @@ These rules hold for every comment you post and every line you narrate during tr
 - **Disclaimer first.** Every comment you post during triage opens with the line below, verbatim. `brief` adds it for you; a comment you post by hand starts with it.
 - **Refer by title.** Name an issue or PR by its title in all narration. A bare number sends the reader to the tracker to learn what you mean.
 - **No paths, no snippets.** Briefs, comments, and out-of-scope files avoid file paths and code snippets, because they go stale. The exception is a decision-rich snippet that came out of a prototype: there the code is the decision.
-- **Leave the torus groups alone.** You never run `publish-spec`, `publish-tickets`, or `sync`. You never add or remove a label prefixed `torus:`, because those name artifacts torus created. State and category labels go on through `state` and nothing else.
+- **Leave the torus groups alone.** You never run `publish-spec`, `publish-tasks`, or `sync`. You never add or remove a label prefixed `torus:`, because those name artifacts torus created. State and category labels go on through `state` and nothing else.
 
 The disclaimer line:
 
@@ -59,7 +59,7 @@ Role names are what you pass to the CLI. Label strings are what the tracker carr
    node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> init
    ```
 
-   `tracker: off` means the repository has no tracker: stop and tell the maintainer. `kind local` means the tracker keeps no labels; the `State:` and `Category:` lines of each ticket file are the vocabulary in use.
+   `tracker: off` means the repository has no tracker: stop and tell the maintainer. `kind local` means the tracker keeps no labels; the `State:` and `Category:` lines of each task issue file are the vocabulary in use.
 
 2. Run `labels`. It prints the resolved vocabulary, one `group role label` line per role, read from the same resolution the CLI itself uses:
 
@@ -84,7 +84,7 @@ The maintainer invokes the skill and speaks in natural language. Interpret the r
 
 GitHub shares one number space across issues and PRs, so a bare number may be either. Resolve it with `gh pr view <n>` and fall back to `gh issue view <n>`.
 
-"What's ready for agents to pick up?" has two answers. Among raw issues and PRs, it is the items carrying the `ready-for-agent` label, each with its brief. Among published plans, run `frontier`: it lists the open, unclaimed, unblocked tickets of every plan in wave order, or of one plan with `--stem <name>`. A plan ticket carries `ready-for-agent` from its publish, but a claimed or gapped one keeps it while leaving the frontier, so the label answers the triage side and the frontier answers the plan side.
+"What's ready for agents to pick up?" has two answers. Among raw issues and PRs, it is the items carrying the `ready-for-agent` label, each with its brief. Among published specs, run `frontier`: it lists the open, unclaimed, unblocked task issues of every spec in wave order, or of one spec with `--stem <name>`. A task issue carries `ready-for-agent` from its publish, but a claimed or gapped one keeps it while leaving the frontier, so the label answers the triage side and the frontier answers the spec side.
 
 ## Show what needs attention
 
@@ -106,7 +106,7 @@ node <skill dir of torus-publish>/bin/publish.mjs --cwd <repo> attention
 
 Each line names the item's number, an `[issue]` or `[PR]` tag, its age in days, its title, and the state roles the resolved vocabulary maps its labels to; the roles are what you pass to `state`, never the label strings. Each bucket carries a count and lists oldest first. `--age <days>` keeps only the items older than that many days, which turns the list into the week-old backlog with `--age 7`.
 
-The backend applies the discovery rules for you. PR discovery is external-authors-only, as above. An item wearing two labels of the state group prints as a conflict line in its own section; surface it to the maintainer before any bucket work, per the one-state rule. An item of a published plan wears the kind label and `ready-for-agent` from publish and sits in no bucket, and so does every item whose state the buckets do not name.
+The backend applies the discovery rules for you. PR discovery is external-authors-only, as above. An item wearing two labels of the state group prints as a conflict line in its own section; surface it to the maintainer before any bucket work, per the one-state rule. An item of a published spec wears the kind label and `ready-for-agent` from publish and sits in no bucket, and so does every item whose state the buckets do not name.
 
 The needs-info bucket compares the reporter's latest comment with the moment the label went on. On GitHub the backend reads the label-applied event and the comments of each needs-info item itself. On the local backend the bucket is always empty: the `## Comments` log carries no authors and the `State:` line no label-applied time, so reporter activity is not derivable there.
 
@@ -122,13 +122,13 @@ The needs-info bucket compares the reporter's latest comment with the moment the
 
 3. **Verify the claim.** Before any grilling, check that the claim holds. For a bug, reproduce it from the reporter's steps. For a PR, confirm the diff does what it claims: check it out (`gh pr checkout <n>`, or in a scratch worktree to leave the current branch alone), run the tests it touches, and read the CI result (`gh pr checks <n>`). Report what happened: confirmed, with the code path; failed; or short on detail, which is a strong `needs-info` signal. A confirmed verification makes a stronger brief.
 
-4. **Grill, if needed.** When the request needs fleshing out, hand it to two skills. `torus-plan` runs the planning interview that turns a vague request into a decision-complete plan. `torus-domain-modeling` sharpens the domain terms as decisions land, in `GLOSSARY.md` and the ADRs. Ask one round of questions at a time and let the maintainer answer. Never answer your own grilling question, though a recommended default may ride along.
+4. **Grill, if needed.** When the request needs fleshing out, hand it to two skills. `torus-spec` runs the planning interview that turns a vague request into a decision-complete spec. `torus-domain-modeling` sharpens the domain terms as decisions land, in `GLOSSARY.md` and the ADRs. Ask one round of questions at a time and let the maintainer answer. Never answer your own grilling question, though a recommended default may ride along.
 
 5. **Apply the outcome.** Every path starts with `state`. From there:
 
    - `needs-triage`: apply the state, with the category if you have one. Comment only when you made partial progress worth recording.
    - `needs-info`: apply the state, then post triage notes from the template below.
-   - `ready-for-agent`: apply the state, then write a brief in the shape of [AGENT-BRIEF.md](AGENT-BRIEF.md), minus the template scaffolding, and post it with `brief`. The brief is the raw issue's whole contract. Never reshape its body after the published-ticket template (`Delivers:` and the `## <Key>` sections) and never hand-apply a kind label; both are publish output. A raw issue wearing a kind label sits in no triage bucket and stays invisible to pickup.
+   - `ready-for-agent`: apply the state, then write a brief in the shape of [AGENT-BRIEF.md](AGENT-BRIEF.md), minus the template scaffolding, and post it with `brief`. The brief is the raw issue's whole contract. Never reshape its body after the published-task issue template (`Delivers:` and the `## <Key>` sections) and never hand-apply a kind label; both are publish output. A raw issue wearing a kind label sits in no triage bucket and stays invisible to pickup.
    - `ready-for-human`: apply the state, then post a brief of the same shape that says why the work cannot be delegated (judgment calls, external access, design decisions, manual testing).
    - `wontfix`: apply the state, comment, then close. The comment depends on why:
 
@@ -143,12 +143,12 @@ node <skill dir of torus-publish>/bin/publish.mjs state --issue <n> --state <rol
 node <skill dir of torus-publish>/bin/publish.mjs brief --issue <n> --evidence-file <file>
 ```
 
-`--issue <n>` takes a PR's number too. For a published ticket, replace `--issue <n>` with `--stem <name> --task <id>`; the local backend accepts only that form and refuses `--issue`. `state` applies one state label and, with `--category`, one category label, and every other label of the same group comes off. `brief` posts the disclaimer line, a blank line, and the file verbatim, so the file holds the brief alone.
+`--issue <n>` takes a PR's number too. For a published task issue, replace `--issue <n>` with `--stem <name> --task <id>`; the local backend accepts only that form and refuses `--issue`. `state` applies one state label and, with `--category`, one category label, and every other label of the same group comes off. `brief` posts the disclaimer line, a blank line, and the file verbatim, so the file holds the brief alone.
 
 The tracker CLI has no verb for another comment or for closing a raw issue, so those steps go through `gh`:
 
 - **A comment that is not a brief**: `gh issue comment <n> --body-file <file>`, with the disclaimer as the file's first line. The command takes a PR's number too. On the local backend `brief` is the only comment command, so a note rides it as the evidence file, with no disclaimer inside.
-- **A close**: `gh issue close <n> --reason "not planned"` for a raw issue, `gh pr close <n>` for a PR, and `close --stem <name> --task <id>` for a published ticket. Pass `close` no `--evidence-file`: that comment would go up without the disclaimer.
+- **A close**: `gh issue close <n> --reason "not planned"` for a raw issue, `gh pr close <n>` for a PR, and `close --stem <name> --task <id>` for a published task issue. Pass `close` no `--evidence-file`: that comment would go up without the disclaimer.
 
 ## Needs-info template
 

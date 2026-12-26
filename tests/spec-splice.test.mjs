@@ -6,19 +6,19 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-// plan-splice checks a plan against the checkout it names: every Target block
+// spec-splice checks a spec against the checkout it names: every Target block
 // present byte for byte in its file, and every path:line reference in the
-// plan's prose resolving to a real, non-blank line. plan-lint runs the anchor
+// spec's prose resolving to a real, non-blank line. spec-lint runs the anchor
 // half when given --repo. The fixtures are a five-line file whose third line
 // is blank, so each failure mode has one exact line to name.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const splice = path.join(root, "skills", "torus-plan", "bin", "plan-splice.mjs");
-const lint = path.join(root, "skills", "torus-plan", "bin", "plan-lint.mjs");
+const splice = path.join(root, "skills", "torus-spec", "bin", "spec-splice.mjs");
+const lint = path.join(root, "skills", "torus-spec", "bin", "spec-lint.mjs");
 const run = (script, args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
 
 function fixture() {
-	const dir = mkdtempSync(path.join(tmpdir(), "plan-splice-"));
+	const dir = mkdtempSync(path.join(tmpdir(), "spec-splice-"));
 	const repo = path.join(dir, "repo");
 	mkdirSync(path.join(repo, "skills"), { recursive: true });
 	writeFileSync(path.join(repo, "skills", "a.md"), "one\ntwo\n\nfour\nfive\n");
@@ -80,14 +80,14 @@ const LINT_PLAN = [
 	"",
 ].join("\n");
 
-test("blocks: every Target block present prints ok N blocks; a missing block names its file, ordinal, and plan line", () => {
+test("blocks: every Target block present prints ok N blocks; a missing block names its file, ordinal, and spec line", () => {
 	const { repo, plan } = fixture();
 	writeFileSync(plan, BLOCKS_PLAN);
 	const bad = run(splice, ["blocks", plan, repo]);
 	assert.equal(bad.status, 1, bad.stderr);
 	assert.equal(bad.stderr, "");
-	assert.match(bad.stdout, /^missing skills\/a\.md 2 \(plan line 8\)$/m);
-	assert.match(bad.stdout, /^missing skills\/new\.md 1 \(plan line 13\)$/m);
+	assert.match(bad.stdout, /^missing skills\/a\.md 2 \(spec line 8\)$/m);
+	assert.match(bad.stdout, /^missing skills\/new\.md 1 \(spec line 13\)$/m);
 	writeFileSync(
 		plan,
 		BLOCKS_PLAN.replace("not in the file", "two")
@@ -99,7 +99,7 @@ test("blocks: every Target block present prints ok N blocks; a missing block nam
 	assert.equal(good.stdout.trim(), "ok 3 blocks");
 });
 
-test("anchors: in-range references pass; out-of-range, blank-edge, and unknown-file references are reported with their plan line", () => {
+test("anchors: in-range references pass; out-of-range, blank-edge, and unknown-file references are reported with their spec line", () => {
 	const { repo, plan } = fixture();
 	writeFileSync(plan, ANCHORS_PLAN);
 	const bad = run(splice, ["anchors", plan, repo]);
@@ -122,7 +122,7 @@ test("anchors: in-range references pass; out-of-range, blank-edge, and unknown-f
 	assert.equal(good.stdout.trim(), "ok 7 anchors");
 });
 
-test("plan-lint --repo resolves the plan's references after the grammar; without --repo nothing changes", () => {
+test("spec-lint --repo resolves the spec's references after the grammar; without --repo nothing changes", () => {
 	const { repo, plan } = fixture();
 	writeFileSync(plan, LINT_PLAN);
 	const plain = run(lint, [plan]);
@@ -139,7 +139,7 @@ test("plan-lint --repo resolves the plan's references after the grammar; without
 	assert.match(usage.stderr, /--repo <root>/);
 });
 
-test("avoid: every word the glossary lists under _Avoid_ is listed with its plan line for a sense judgment", () => {
+test("avoid: every word the glossary lists under _Avoid_ is listed with its spec line for a sense judgment", () => {
 	const { repo, plan } = fixture();
 	writeFileSync(
 		path.join(repo, "GLOSSARY.md"),

@@ -1,6 +1,6 @@
 ---
 name: torus-domain-modeling
-description: "Build and sharpen the host repository's domain model while it is being changed: challenge terms that conflict with GLOSSARY.md, split overloaded words into canonical ones, stress-test relationships with concrete scenarios, check stated behavior against the code, write each resolved term into GLOSSARY.md at once, and record an ADR only for a decision that is hard to reverse, surprising without context, and the result of a real trade-off. Use when discussing codebase terminology, writing or editing GLOSSARY.md, recording or editing an ADR, or as the active discipline while a plan is designed or a request is grilled; reading the glossary for vocabulary needs no skill. Works on plain repository files: GLOSSARY.md at the root and docs/adr/."
+description: "Build and sharpen the host repository's domain model while it is being changed: challenge terms that conflict with GLOSSARY.md, split overloaded words into canonical ones, stress-test relationships with concrete scenarios, check stated behavior against the code, write each resolved term into GLOSSARY.md at once, and record an ADR only for a decision that is hard to reverse, surprising without context, and the result of a real trade-off. Use when discussing codebase terminology, writing or editing GLOSSARY.md, recording or editing an ADR, or as the active discipline while a spec is designed or a request is grilled; reading the glossary for vocabulary needs no skill. Works on plain repository files: GLOSSARY.md at the root and docs/adr/."
 ---
 
 # torus-domain-modeling
@@ -72,7 +72,7 @@ When a statement describes how the system works, check whether the code agrees. 
 
 When a term is resolved, write it to `GLOSSARY.md` in that same turn, before the discussion moves on. A term is resolved when the answer confirms it, not when you infer it. Do not batch updates to the end of the session: a term written from memory is a term written wrong. [GLOSSARY-FORMAT.md](GLOSSARY-FORMAT.md) holds the format. Say what you wrote, in the same turn: "'Viewer' is going into `GLOSSARY.md` now: a User with read-only access to a dashboard. 'Reader' goes under _Avoid_."
 
-`GLOSSARY.md` holds language and nothing else. Leave implementation details out: no algorithms, data structures, libraries, file paths, or function names. The glossary is not a spec, not a scratch pad, and not a home for implementation decisions. A detail worth keeping that is not language goes into the code, the plan, or an ADR.
+`GLOSSARY.md` holds language and nothing else. Leave implementation details out: no algorithms, data structures, libraries, file paths, or function names. The glossary is not a spec, not a scratch pad, and not a home for implementation decisions. A detail worth keeping that is not language goes into the code, the spec, or an ADR.
 
 ## When to offer an ADR
 

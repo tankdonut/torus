@@ -7,7 +7,7 @@
 //     Every Target block is present byte for byte in its file. A Target
 //     block is the fenced text after the Nth `Target:` line naming a path.
 //     Exit 0 prints `ok <n> blocks`; exit 1 prints one
-//     `missing <file> <ordinal> (plan line <n>)` per absent block.
+//     `missing <file> <ordinal> (spec line <n>)` per absent block.
 //
 //   node spec-splice.mjs anchors <spec.md> <repo root>
 //     Every `path:line` or `path:from-to` reference in the spec's prose
@@ -17,7 +17,7 @@
 //     A file a task's Files line marks new is skipped, and so is a path that
 //     is only the tail of a longer one (`$TORUS_STATE_DIR/plans/x.md`).
 //     Exit 0 prints `ok <n> anchors`; exit 1 prints one
-//     `<plan>:<plan line>: <path>:<ref> <reason>` per bad reference.
+//     `<spec>:<spec line>: <path>:<ref> <reason>` per bad reference.
 //
 // spec-lint.mjs runs the anchors half with `--repo <root>`.
 
@@ -31,8 +31,8 @@ const PATH = new RegExp(PATH_SOURCE, "g");
 const REF = /:(\d+)(?:-(\d+))?(?!\d)/g;
 //   node spec-splice.mjs avoid <spec.md> <GLOSSARY.md>
 //     Lists every occurrence of a word the glossary lists under _Avoid_ in
-//     the plan outside fenced blocks and code spans, one line per plan line
-//     and word, as `<plan>:<line>: <word> (<the entry that rejects it>)`,
+//     the plan outside fenced blocks and code spans, one line per spec line
+//     and word, as `<spec>:<line>: <word> (<the entry that rejects it>)`,
 //     then `<n> avoid words to judge`. Whether a hit carries the rejected
 //     sense is a judgment the lens or the author makes; the scan only finds.
 
@@ -84,7 +84,7 @@ export function checkBlocks(lines, repoRoot) {
 			if (!present)
 				violations.push({
 					line: block.line,
-					message: `missing ${file} ${ordinal} (plan line ${block.line})`,
+					message: `missing ${file} ${ordinal} (spec line ${block.line})`,
 				});
 		}
 	}

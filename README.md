@@ -19,14 +19,14 @@ torus drives work through six verbs, in this order: issue triage -> initiative -
 
 - **Issue triage**: sorts raw inbound issues onto state and category labels with [torus-triage](docs/guides/skills-guide.md#torus-triage).
 - **Initiative**: sequences one long-horizon effort as one committed initiative file at `docs/initiatives/` with [torus-initiative](docs/guides/skills-guide.md#torus-initiative).
-- **Plan**: sizes one initiative item with [torus-plan](docs/guides/skills-guide.md#torus-plan).
-- **Publish**: projects plans and initiatives onto the tracker backend with [torus-publish](docs/guides/skills-guide.md#torus-publish).
-- **Execute**: builds claimed tickets with [torus-execute](docs/guides/skills-guide.md#torus-execute).
+- **Plan**: sizes one initiative item with [torus-spec](docs/guides/skills-guide.md#torus-spec).
+- **Publish**: projects specs and initiatives onto the tracker backend with [torus-publish](docs/guides/skills-guide.md#torus-publish).
+- **Execute**: builds claimed task issues with [torus-execute](docs/guides/skills-guide.md#torus-execute).
 - **Retro**: learns from the run with [torus-retro](docs/guides/skills-guide.md#torus-retro).
 
-The tracker is the backend for the workflow's artifacts: spec issues, tickets, and initiative issues. It is implemented for GitHub via `gh` or as local markdown under the configured store path, driven through one CLI.
+The tracker is the backend for the workflow's artifacts: spec issues, task issues, and initiative issues. It is implemented for GitHub via `gh` or as local markdown under the configured store path, driven through one CLI.
 
-Automation beyond the six verbs is documented behavior, not open-ended. `torus auto` runs plan -> gate -> execute unattended ([docs/guides/auto.md](docs/guides/auto.md)); a scheduled serve fire picks published tickets off the frontier ([docs/reference/serve.md](docs/reference/serve.md)).
+Automation beyond the six verbs is documented behavior, not open-ended. `torus auto` runs plan -> gate -> execute unattended ([docs/guides/auto.md](docs/guides/auto.md)); a scheduled serve fire picks published task issues off the frontier ([docs/reference/serve.md](docs/reference/serve.md)).
 
 ## Quickstart
 

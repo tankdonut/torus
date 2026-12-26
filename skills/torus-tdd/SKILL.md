@@ -11,11 +11,11 @@ The loop is red, then green: one failing test at a seam, then the smallest chang
 
 A seam is the public boundary a test observes behavior through: the interface where you see what the code does without reaching inside. Tests live at seams, never against internals. A task's `Seams:` line names the seams its tests are written against. What you do depends on what the dispatch carries:
 
-- **A dispatch that carries a `Seams:` line is the pre-agreement.** torus-plan asked for each seam as an owner-decision when its interface was new, or open in shape, and read the rest from the repository's evidence. Write no test at a seam the dispatch does not name.
+- **A dispatch that carries a `Seams:` line is the pre-agreement.** torus-spec asked for each seam as an owner-decision when its interface was new, or open in shape, and read the rest from the repository's evidence. Write no test at a seam the dispatch does not name.
 - **A dispatch that carries no `Seams:` line** puts the seams where the task's covering tests already are: the tests the dispatch names as covering the touched behavior. A builder introduces no seam of its own.
 - **A behavior no named seam can observe is a missing seam.** Record it with `work_note` (event `note`) and name it in your final message. Do not invent an interface.
-- **A seam whose shape is in question** (how deep the module is, where the boundary belongs, what the interface exposes) is a design question for the plan, not for the loop. Record it the same way and continue with the next named seam.
-- **No dispatch at all** (a task outside a plan, a session working with the user): write the seams down and confirm them with the user before the first test.
+- **A seam whose shape is in question** (how deep the module is, where the boundary belongs, what the interface exposes) is a design question for the spec, not for the loop. Record it the same way and continue with the next named seam.
+- **No dispatch at all** (a task outside a spec, a session working with the user): write the seams down and confirm them with the user before the first test.
 
 ## What a good test is
 

@@ -18,13 +18,13 @@ test("decision item and Not yet specified sentences cannot drift", () => {
 	);
 	assert.ok(
 		skill.includes(
-			"resolves by the procedure its `Type:` names into a decision-log row, never by a plan run",
+			"resolves by the procedure its `Type:` names into a decision-log row, never by a spec run",
 		),
 		"torus-initiative lost what resolves a decision item",
 	);
 	assert.ok(
 		skill.includes(
-			"carries no `Plan:`, and when done carries `Decision:` naming the row it resolved into",
+			"carries no `Spec:`, and when done carries `Decision:` naming the row it resolved into",
 		),
 		"torus-initiative lost the decision item's detail rules",
 	);
@@ -37,7 +37,7 @@ test("decision item and Not yet specified sentences cannot drift", () => {
 		"torus-initiative lost the Not yet specified rule",
 	);
 	assert.ok(
-		skill.includes("hand it to `resolve` instead of torus-plan"),
+		skill.includes("hand it to `resolve` instead of torus-spec"),
 		"torus-initiative lost the next verb's routing of a decision item",
 	);
 	assert.ok(
@@ -45,8 +45,8 @@ test("decision item and Not yet specified sentences cannot drift", () => {
 		"torus-initiative lost the resolve verb's bookkeeping",
 	);
 	assert.ok(
-		skill.includes("The one-ticket rule under `project` governs a `resolve` session too."),
-		"torus-initiative lost the resolve verb's pointer to the one-ticket rule",
+		skill.includes("The one-task issue rule under `project` governs a `resolve` session too."),
+		"torus-initiative lost the resolve verb's pointer to the one-task issue rule",
 	);
 	assert.ok(
 		skill.includes("its answer is a decision-log row, never an edit to the title"),
@@ -72,8 +72,8 @@ test("the create routes, both ends of resolve, and the Not yet specified bullet 
 		"torus-initiative lost the resolve verb's decision-log row",
 	);
 	assert.ok(
-		skill.includes("whose rerun closes the ticket with its dated Done line"),
-		"torus-initiative lost the resolve verb's closed ticket",
+		skill.includes("whose rerun closes the task issue with its dated Done line"),
+		"torus-initiative lost the resolve verb's closed task issue",
 	);
 	assert.ok(
 		skill.includes("- `## Not yet specified`: optional, at most one."),

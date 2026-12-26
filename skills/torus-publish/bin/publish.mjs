@@ -1,37 +1,37 @@
 #!/usr/bin/env node
 /**
- * publish — the CLI for extensions/tracker/cli.ts: publish a torus plan to
+ * publish — the CLI for extensions/tracker/cli.ts: publish a torus spec to
  * the issue tracker (GitHub through `gh`, or local markdown under
- * `docs/issues/`), read the frontier back, and claim tickets.
+ * `docs/issues/`), read the frontier back, and claim task issues.
  *
  * Subcommands (one line per result on stdout):
  *   init                                 ensure the labels; write the pointer
  *                                         docs/agents/tracker.md when the
  *                                         repository lacks it; print kind,
  *                                         repo, and the label count
- *   publish-spec --plan <file>            lint the plan, publish it as the spec
- *   publish-tickets --plan <file>         publish every wave task the tracker lacks
+ *   publish-spec --spec <file>            lint the spec, publish it as the spec
+ *   publish-tasks --spec <file>         publish every wave task the tracker lacks
  *   publish-decisions --roadmap <file>    project an initiative: the spec under
- *                                         the decision label, one ticket per
+ *                                         the decision label, one task issue per
  *                                         planned or in-flight item
- *   frontier [--plan <file> | --stem <name>]
- *                                         open, unclaimed, unblocked tickets, per plan
+ *   frontier [--spec <file> | --stem <name>]
+ *                                         open, unclaimed, unblocked task issues, per spec
  *   labels                                print the resolved label vocabulary,
  *                                         one `group role label` line per role
- *   edge --task <id> --blocked-by <id>    make one ticket wait on another
+ *   edge --task <id> --blocked-by <id>    make one task issue wait on another
  *   close --task <id> [--evidence-file <path>]
  *                                         close with a dated Done comment and the evidence
- *   block --task <id> [--reason <text>]   mark the ticket a gap
- *   claim --task <id> [--as <login>]      assign the ticket
+ *   block --task <id> [--reason <text>]   mark the task issue a gap
+ *   claim --task <id> [--as <login>]      assign the task issue
  *   state --state <role> [--category <role>]
- *                                         set a raw issue's or a ticket's triage
+ *                                         set a raw issue's or a task issue's triage
  *                                         state and category labels
  *   brief --evidence-file <path>          post the file as one comment under
  *                                         the AI disclaimer
- *   sync --plan <file>                    push the plan's checkbox state onto its tickets
+ *   sync --spec <file>                    push the spec's checkbox state onto its task issues
  *
- * A command names its plan by --plan <file> or --stem <name>, an initiative
- * by --roadmap <file>, and a triage target by --issue <n> or by a plan plus
+ * A command names its spec by --spec <file> or --stem <name>, an initiative
+ * by --roadmap <file>, and a triage target by --issue <n> or by a spec plus
  * --task <id>; --cwd <dir> names the repository (default: the working
  * directory). Exit 0 ok or tracker off; 1 failure, unknown task, refused
  * limit; 2 usage, lint, unknown triage role, a raw issue on the local store,

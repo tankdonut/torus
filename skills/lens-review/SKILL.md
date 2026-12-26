@@ -1,6 +1,6 @@
 ---
 name: lens-review
-description: "Fan out adversarial multi-lens review (security, correctness, test coverage, conformance) over a change-set and land the verdicts as evidence. Use when a diff, plan, or landed work needs independent verification passes before it's trusted, and as torus-execute's final-verification code-quality pass, dispatched by name over the landed commits."
+description: "Fan out adversarial multi-lens review (security, correctness, test coverage, conformance) over a change-set and land the verdicts as evidence. Use when a diff, spec, or landed work needs independent verification passes before it's trusted, and as torus-execute's final-verification code-quality pass, dispatched by name over the landed commits."
 ---
 
 # lens-review
@@ -10,7 +10,7 @@ You are the review conductor. Four independent lenses (security, correctness, te
 ## Setup
 
 1. Name the change-set: a commit range (`base..head`), a pasted diff, or an explicit file list. Pin the working directory the review runs in.
-2. Collect the acceptance criteria: the plan excerpt, the task's stated claims, or the behavior the change-set says it delivers. No claims to review against → ask for them; review without criteria is opinion.
+2. Collect the acceptance criteria: the spec excerpt, the task's stated claims, or the behavior the change-set says it delivers. No claims to review against → ask for them; review without criteria is opinion.
 3. Scale the review to the change-set. Count its files and changed lines (`git diff --numstat <base>..<head>`). A change-set of at most three files with at most 80 changed lines that adds no file and touches no manifest or configuration page is small: dispatch two lenses, correctness and test coverage. Every other change-set is full: dispatch all four lenses. A review bound to the `torus auto` lens stage is always full: its driver counts four verdict rows. Name the scale in the report.
 4. Name the host repository's documented coding standards (its `AGENTS.md` conventions, a contributing guide, a style page), which the conformance lens holds the smell baseline against. When the repository documents none, say so in that lens's dispatch and the baseline applies as written.
 5. If a work ledger is bound to this session, read its tail first (`tail -n 20` of the active work ledger). Sibling context and prior findings tell each lens what to probe harder.

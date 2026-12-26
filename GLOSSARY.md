@@ -1,6 +1,6 @@
 # torus
 
-torus is a multi-agent coding harness on a pinned engine, and this glossary holds the words its repository uses for the product and for the way it plans, reviews, and executes work. It exists so that plans, skills, and docs mean one thing by each word.
+torus is a multi-agent coding harness on a pinned engine, and this glossary holds the words its repository uses for the product and for the way it plans, reviews, and executes work. It exists so that specs, skills, and docs mean one thing by each word.
 
 ## Language
 
@@ -73,11 +73,11 @@ One **engine** conversation with its own transcript and state; a **lead** or a *
 _Avoid_: conversation, context, chat
 
 **state directory**:
-The per-project root where **sessions** keep **plans**, **work ledgers**, todo lists, and logs.
+The per-project root where **sessions** keep **specs** (in the `plans` directory), **work ledgers**, todo lists, and logs.
 _Avoid_: bare state (a tracker's **state label** or a runtime status is something else)
 
 **lead**:
-The **session** that owns work: it delegates, verifies, **lands**, and reports. As a **plan**'s **executor** it names the **session** itself.
+The **session** that owns work: it delegates, verifies, **lands**, and reports. As a **spec**'s **executor** it names the **session** itself.
 _Avoid_: orchestrator, main agent
 
 **delegated child**:
@@ -155,7 +155,7 @@ A `Blocked by:` line on a **task** naming the **tasks** that must close before i
 _Avoid_: depends on, prerequisite
 
 **final verification wave**:
-The last **wave** of every **plan**: plan-compliance review, stopping-condition QA, and ideal-state fidelity. Its **tasks** are never published as **tickets**.
+The last **wave** of every **spec**: **spec**-compliance review, stopping-condition QA, and ideal-state fidelity. Its **tasks** are never published as **task issues**.
 _Avoid_: QA phase, sign-off
 
 **executor**:
@@ -167,31 +167,31 @@ A **roster** **agent** that implements one self-contained **task** in its own wo
 _Avoid_: worker, implementer, subagent
 
 **IS row**:
-A line of a **plan**'s ideal-state table naming one property of the done state for one kind of user.
+A line of a **spec**'s ideal-state table naming one property of the done state for one kind of user.
 _Avoid_: requirement, acceptance criterion
 
 **GAP row**:
-A line of a **plan**'s table naming one difference between today and the ideal state. Every **task** closes at least one.
+A line of a **spec**'s table naming one difference between today and the ideal state. Every **task** closes at least one.
 _Avoid_: gap (a **task** closed incomplete), problem
 
 **owner-decision**:
-A **plan** question only the repository's owner can settle: irreversible, public-surface, dependency, schema, budget, scale, or audience choices.
+A **spec** question only the repository's owner can settle: irreversible, public-surface, dependency, schema, budget, scale, or audience choices.
 _Avoid_: decision alone, open question
 
 **Seams**:
-The interfaces a **task**'s tests are written against, agreed at **plan** time. They are carried verbatim into **dispatches** and **tickets**.
+The interfaces a **task**'s tests are written against, agreed at planning time. They are carried verbatim into **dispatches** and **task issues**.
 _Avoid_: contract, interface spec
 
-**plan coordinates**:
-The **wave** and **task** numbers, **plan stem**, **IS row** and **GAP row** references, and **work ledger** paths that coordination needs. They stay out of commits, comments, and branch names.
-_Avoid_: metadata, plan info
+**spec coordinates**:
+The **wave** and **task** numbers, **spec stem**, **IS row** and **GAP row** references, and **work ledger** paths that coordination needs. They stay out of commits, comments, and branch names.
+_Avoid_: metadata, spec info
 
 **work ledger**:
-The append-only record of typed evidence rows for one **plan**. Its rows cover each done **task**, **verdict**, blocker, **wave gate**, note, convergence, and completion.
+The append-only record of typed evidence rows for one **spec**. Its rows cover each done **task**, **verdict**, blocker, **wave gate**, note, convergence, and completion.
 _Avoid_: journal, log, bare ledger
 
 **work block**:
-The text the work **tools** inject into every turn of a **session** bound to a **plan**: the **plan**'s path, its progress, the **frontier**'s **tasks**, and the **work ledger**'s last rows.
+The text the work **tools** inject into every turn of a **session** bound to a **spec**: the **spec**'s path, its progress, the **frontier**'s **tasks**, and the **work ledger**'s last rows.
 _Avoid_: context block, status line
 
 **land**:
@@ -201,7 +201,7 @@ _Avoid_: deploy, release, push
 ### Review
 
 **lens**:
-One independent review pass over a change-set or a **plan**, returning a **verdict**. A fresh **agent** runs it against one checklist.
+One independent review pass over a change-set or a **spec**, returning a **verdict**. A fresh **agent** runs it against one checklist.
 _Avoid_: reviewer and critic (the agents), check
 
 **verdict**:
@@ -221,11 +221,11 @@ The hard limit on review **rounds**; what remains after it is named accepted tra
 _Avoid_: budget, limit
 
 **converge**:
-To pass a **review gate**: a green mechanical pass (the deterministic checks a **plan** or change-set must pass) and one clean **round** of every **lens** on the same text.
+To pass a **review gate**: a green mechanical pass (the deterministic checks a **spec** or change-set must pass) and one clean **round** of every **lens** on the same text.
 _Avoid_: pass, close
 
 **review gate**:
-The pass of fresh **lenses** over a saved **plan** before approval, ending in a **gate report**.
+The pass of fresh **lenses** over a saved **spec** before approval, ending in a **gate report**.
 _Avoid_: gate alone, peer review
 
 **gate report**:
@@ -249,7 +249,7 @@ An interview that fleshes out a request in **rounds**: each **round** asks every
 _Avoid_: interrogation, Q&A
 
 **retro**:
-The review a **session** runs after a **plan** completes: it reads the **work ledger** and the **gate report** and proposes checks, standards, or steering edits, or the removal of a rule or check the incident proved harmful, each citing its rows, and lands none of them; a proposal it cannot land goes to the **tracker** at the user's word.
+The review a **session** runs after a **spec** completes: it reads the **work ledger** and the **gate report** and proposes checks, standards, or steering edits, or the removal of a rule or check the incident proved harmful, each citing its rows, and lands none of them; a proposal it cannot land goes to the **tracker** at the user's word.
 _Avoid_: retrospective, post-mortem, reflection (the dreamer's work)
 
 ### Initiatives
@@ -259,11 +259,11 @@ The committed file holding one initiative's **items**, **lanes**, and **decision
 _Avoid_: roadmap (retired), plan of record, project plan
 
 **item**:
-One row of an **initiative**: an outcome sized as one **plan** run, or a **decision item**.
+One row of an **initiative**: an outcome sized as one **spec** run, or a **decision item**.
 _Avoid_: task, epic, feature
 
 **decision item**:
-An **initiative** **item** marked as a decision by its Kind line: a question a **session** resolves by the procedure its Type line names into a **decision log** row, never by a **plan** run.
+An **initiative** **item** marked as a decision by its Kind line: a question a **session** resolves by the procedure its Type line names into a **decision log** row, never by a **spec** run.
 _Avoid_: spike, decision task, research item
 
 **lane**:
@@ -275,13 +275,13 @@ An **initiative**'s append-only list of decisions with dates; a superseded decis
 _Avoid_: changelog, the ADRs
 
 **stamp**:
-A line in a **plan**'s Destination tying it to its **tracker** surface: an **Initiative** **stamp** names the **initiative** file and its **items**, a **Ticket** **stamp** the **plan stem** and **task** id.
+A line in a **spec**'s Destination tying it to its **tracker** surface: an **Initiative** **stamp** names the **initiative** file and its **items**, a **task stamp** the **spec stem** and **task** id.
 _Avoid_: reference, link, tag
 
 ### Tracker
 
 **tracker**:
-The **host repository**'s issue tracker as torus uses it, on GitHub or local markdown, the backend for the workflow's artifacts and a **claim** surface. It holds a projection of **plans** and **initiatives**.
+The **host repository**'s issue tracker as torus uses it, on GitHub or local markdown, the backend for the workflow's artifacts and a **claim** surface. It holds a projection of **specs** and **initiatives**.
 _Avoid_: the board, the backlog
 
 **host repository**:
@@ -297,11 +297,11 @@ The **tracker** issue projected from one **item** of an **initiative** under the
 _Avoid_: spike, decision task, decision ticket
 
 **label**:
-A **tracker** label from torus's vocabulary, in groups: kind (what a torus-created issue is), execution (how a **ticket** stands), state (where an issue sits in triage), category (what sort of work it is), and decision (which kind of decision it is). The **host repository** may rename each role.
+A **tracker** label from torus's vocabulary, in groups: kind (what a torus-created issue is), execution (how a **task issue** stands), state (where an issue sits in triage), category (what sort of work it is), and decision (which kind of decision it is). The **host repository** may rename each role.
 _Avoid_: tag, badge
 
 **kind label**:
-The **label** saying what a torus-created **plan** issue is: a **spec** or a **ticket**. A **decision ticket** wears the decision group's **labels** instead.
+The **label** saying what a torus-created issue is: a **spec issue** or a **task issue**. A **decision issue** wears the decision group's **labels** instead.
 _Avoid_: type, category
 
 **state label**:
@@ -309,27 +309,27 @@ The **label** saying where an issue sits in **issue triage**, in the **host repo
 _Avoid_: status
 
 **frontier**:
-The open, unclaimed, unblocked **tickets** of published **plans** and **initiative** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**. The same word for a **plan** bound to a **session**: its open **tasks**, in the earliest **wave** with open work, whose **blocking edges** name only closed **tasks**. The **work block** names them `Next`, then `Frontier`.
+The open, unclaimed, unblocked **tasks** of published **specs** and **initiative** projections, listed in **wave** order. A line carries the reference, the **task** id, and the title, and no **label**. The same word for a **spec** bound to a **session**: its open **tasks**, in the earliest **wave** with open work, whose **blocking edges** name only closed **tasks**. The **work block** names them `Next`, then `Frontier`.
 _Avoid_: queue, ready list
 
 **claim**:
-Taking a **ticket** by becoming its assignee. No **label** marks it.
+Taking a **task issue** by becoming its assignee. No **label** marks it.
 _Avoid_: assign, allocation
 
 **pickup**:
-Taking work from the **tracker** as a **session**'s own. Interactive, the **session** re-plans the claimed **ticket**; unattended, it implements the **ticket** from its body.
+Taking work from the **tracker** as a **session**'s own. Interactive, the **session** re-plans the claimed **task issue**; unattended, it implements the **task** from its body.
 _Avoid_: claim (the act that precedes it), grab
 
 **gap**:
-A **task** closed incomplete after the escalation ladder: its row is ticked with a blocked-by reason and its **ticket** stays open with the gap **label**. It stays off the **frontier**, blocks nothing, and waits for a human to decide what follows.
+A **task** closed incomplete after the escalation ladder: its row is ticked with a blocked-by reason and its **task issue** stays open with the gap **label**. It stays off the **frontier**, blocks nothing, and waits for a human to decide what follows.
 _Avoid_: blocked (the superseded label name), deferred, GAP row
 
 **sync**:
-Pushing a **plan**'s checkbox state onto its **tickets**. It closes done **tasks** with a dated Done line and marks **gaps** with their reason.
+Pushing a **spec**'s checkbox state onto its **task issues**. It closes done **tasks** with a dated Done line and marks **gaps** with their reason.
 _Avoid_: update, publish, close
 
 **publish**:
-Creating or updating a **plan**'s or **initiative**'s projection on the **tracker**; opted into after approval, never automatic.
+Creating or updating a **spec**'s or **initiative**'s projection on the **tracker**; opted into after approval, never automatic.
 _Avoid_: release, ship, sync, post
 
 **agent brief**:

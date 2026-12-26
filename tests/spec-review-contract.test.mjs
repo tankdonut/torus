@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 // The repo's review surfaces encode their protocols as load-bearing
-// sentences: the protocol IS the prose. torus-plan-review (the plan gate,
+// sentences: the protocol IS the prose. torus-spec-review (the spec gate,
 // adapted from google/elephant-goldfish-model) and lens-review (the landed
 // change-set review loop) both depend on their exact wording, and
 // torus-execute routes its final verification through lens-review by name.
@@ -18,79 +18,79 @@ import { fileURLToPath } from "node:url";
 // pin in the same commit and say why in the diff.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const skill = readFileSync(path.join(root, "skills", "torus-plan-review", "SKILL.md"), "utf8");
-const planSkill = readFileSync(path.join(root, "skills", "torus-plan", "SKILL.md"), "utf8");
+const skill = readFileSync(path.join(root, "skills", "torus-spec-review", "SKILL.md"), "utf8");
+const planSkill = readFileSync(path.join(root, "skills", "torus-spec", "SKILL.md"), "utf8");
 const lensSkill = readFileSync(path.join(root, "skills", "lens-review", "SKILL.md"), "utf8");
 const executeSkill = readFileSync(path.join(root, "skills", "torus-execute", "SKILL.md"), "utf8");
 
 test("lens protocol sentences cannot drift", () => {
 	assert.ok(
-		skill.includes("the context vacuum is the test, the plan must stand alone"),
-		"torus-plan-review lost the context-vacuum instruction",
+		skill.includes("the context vacuum is the test, the spec must stand alone"),
+		"torus-spec-review lost the context-vacuum instruction",
 	);
 	assert.ok(
 		skill.includes("A task whose builder must first make a design choice cannot start"),
-		"torus-plan-review lost the zero-decision rule",
+		"torus-spec-review lost the zero-decision rule",
 	);
 	assert.ok(
 		skill.includes("proposed files are not findings"),
-		"torus-plan-review lost the anchor-check exemption for proposed files",
+		"torus-spec-review lost the anchor-check exemption for proposed files",
 	);
 });
 
 test("comprehension glossary step cannot drift", () => {
 	assert.ok(
 		skill.includes("the root `GLOSSARY.md` path when the checkout has one"),
-		"torus-plan-review lost the glossary-reading step of the Comprehension lens",
+		"torus-spec-review lost the glossary-reading step of the Comprehension lens",
 	);
 	assert.ok(
-		skill.includes("A term the plan defines or the glossary defines raises no finding"),
-		"torus-plan-review lost the glossary-defined-terms rule",
+		skill.includes("A term the spec defines or the glossary defines raises no finding"),
+		"torus-spec-review lost the glossary-defined-terms rule",
 	);
 	assert.ok(
 		skill.includes("a term neither defines raises the finding above"),
-		"torus-plan-review lost the undefined-term rule",
+		"torus-spec-review lost the undefined-term rule",
 	);
 	assert.ok(
 		skill.includes("the glossary lists under _Avoid_"),
-		"torus-plan-review lost the Avoid-list check",
+		"torus-spec-review lost the Avoid-list check",
 	);
 	assert.ok(
 		skill.includes("is a Major that quotes both texts"),
-		"torus-plan-review lost the contradiction severity",
+		"torus-spec-review lost the contradiction severity",
 	);
 	assert.ok(
 		skill.includes("Judge each occurrence by its sense, not its spelling"),
-		"torus-plan-review lost the sense-over-spelling rule",
+		"torus-spec-review lost the sense-over-spelling rule",
 	);
 	assert.ok(
 		skill.includes("its absence is not a finding"),
-		"torus-plan-review lost the no-glossary passthrough",
+		"torus-spec-review lost the no-glossary passthrough",
 	);
 	assert.ok(
 		skill.includes("the lens reads it before classifying each project-specific term"),
-		"torus-plan-review lost the instruction to read the glossary the dispatch names",
+		"torus-spec-review lost the instruction to read the glossary the dispatch names",
 	);
 	assert.ok(
-		skill.includes("or a term the plan defines contrary to the glossary"),
-		"torus-plan-review lost the contrary-to-glossary trigger",
+		skill.includes("or a term the spec defines contrary to the glossary"),
+		"torus-spec-review lost the contrary-to-glossary trigger",
 	);
 	assert.ok(
 		skill.includes(
 			"a word that is itself a glossary entry is classified as that entry wherever it carries that entry's sense, and is an _Avoid_ finding only where it stands in for the entry that rejects it",
 		),
-		"torus-plan-review lost the sense-over-spelling elaboration",
+		"torus-spec-review lost the sense-over-spelling elaboration",
 	);
 	assert.ok(
 		skill.includes("A dispatch that names no glossary file is reviewed as before"),
-		"torus-plan-review lost the reviewed-as-before clause",
+		"torus-spec-review lost the reviewed-as-before clause",
 	);
 });
 
 test("triage contest rule cannot drift", () => {
 	assert.ok(
 		skill.includes('"this was intentional" is not evidence'),
-		"torus-plan-review lost the contest evidence standard",
+		"torus-spec-review lost the contest evidence standard",
 	);
 });
 
@@ -99,28 +99,28 @@ test("convergence rules cannot drift", () => {
 		skill.includes(
 			"A fix after a REJECT voids the round: the next round re-runs the mechanical pass and the lenses",
 		),
-		"torus-plan-review lost the rework rule",
+		"torus-spec-review lost the rework rule",
 	);
 	assert.ok(
 		skill.includes("An applied fix does not settle a finding"),
-		"torus-plan-review lost the re-open rule for failed fixes",
+		"torus-spec-review lost the re-open rule for failed fixes",
 	);
-	assert.ok(skill.includes("Hard cap: 3 rounds"), "torus-plan-review lost the round cap");
+	assert.ok(skill.includes("Hard cap: 3 rounds"), "torus-spec-review lost the round cap");
 });
 
 test("report grammar and verdict vocabulary cannot drift", () => {
 	assert.ok(
 		skill.includes("Never write column-zero checkbox rows or lines starting with"),
-		"torus-plan-review lost the report grammar guard (checkbox rows and Approval: lines)",
+		"torus-spec-review lost the report grammar guard (checkbox rows and Approval: lines)",
 	);
-	assert.ok(skill.includes("GATE PASS"), "torus-plan-review lost the GATE PASS verdict");
-	assert.ok(skill.includes("GATE BLOCKED"), "torus-plan-review lost the GATE BLOCKED verdict");
+	assert.ok(skill.includes("GATE PASS"), "torus-spec-review lost the GATE PASS verdict");
+	assert.ok(skill.includes("GATE BLOCKED"), "torus-spec-review lost the GATE BLOCKED verdict");
 });
 
-test("torus-plan wiring reference cannot drift", () => {
+test("torus-spec wiring reference cannot drift", () => {
 	assert.ok(
-		planSkill.includes("run `torus-plan-review` on the saved plan"),
-		"torus-plan lost the review-gate wiring invocation",
+		planSkill.includes("run `torus-spec-review` on the saved spec"),
+		"torus-spec lost the review-gate wiring invocation",
 	);
 });
 
@@ -290,21 +290,21 @@ test("lens-review conformance lens and smell baseline cannot drift", () => {
 test("the planning interview, the new-seam rule, the blocking-edge grammar and the breakdown check cannot drift", () => {
 	assert.ok(
 		planSkill.includes("grill in rounds through `torus_ask`"),
-		"torus-plan lost the rounds interview",
+		"torus-spec lost the rounds interview",
 	);
 	assert.ok(
 		planSkill.includes(
 			"Of new seams, prefer the highest, the one nearest the surface a user or a caller touches, and the fewest",
 		),
-		"torus-plan lost the rule for choosing among new seams",
+		"torus-spec lost the rule for choosing among new seams",
 	);
 	assert.ok(
 		planSkill.includes("a task with it waits for the tasks it names as well"),
-		"torus-plan lost the blocking-edge grammar",
+		"torus-spec lost the blocking-edge grammar",
 	);
 	assert.ok(
 		planSkill.includes("merge, split, or re-edge until the user accepts both"),
-		"torus-plan lost the breakdown check before approval",
+		"torus-spec lost the breakdown check before approval",
 	);
 });
 
@@ -321,16 +321,16 @@ test("torus-execute routes by the frontier and lands each dispatched batch one a
 	);
 });
 
-test("the Seams wiring from torus-plan through torus-execute to torus-tdd cannot drift", () => {
+test("the Seams wiring from torus-spec through torus-execute to torus-tdd cannot drift", () => {
 	assert.ok(
 		planSkill.includes("One that is new, or open in shape, is asked as an owner-decision (step 2)"),
-		"torus-plan lost the owner-decision rule for a new or open seam",
+		"torus-spec lost the owner-decision rule for a new or open seam",
 	);
 	assert.ok(
 		planSkill.includes(
 			"A seam the repository already fixes is read from its evidence and written down",
 		),
-		"torus-plan lost the evidence rule for a seam the repository fixes",
+		"torus-spec lost the evidence rule for a seam the repository fixes",
 	);
 	assert.ok(
 		executeSkill.includes(
@@ -401,35 +401,35 @@ test("the review scales to the change-set and the lens stage is always full", ()
 	);
 });
 
-test("the plan standards for generated text and LLM-gated QA lines cannot drift", () => {
+test("the spec standards for generated text and LLM-gated QA lines cannot drift", () => {
 	assert.ok(
 		planSkill.includes(
-			"When a task generates a file from text the plan carries, that text is the only wording",
+			"When a task generates a file from text the spec carries, that text is the only wording",
 		),
-		"torus-plan lost the generated-text standard",
+		"torus-spec lost the generated-text standard",
 	);
 	assert.ok(
 		planSkill.includes("asserts only what the tested text guarantees"),
-		"torus-plan lost the LLM-verdict QA standard",
+		"torus-spec lost the LLM-verdict QA standard",
 	);
 	assert.ok(
 		skill.includes("the author session applies every edited range to a throwaway clone"),
-		"torus-plan-review lost the splice-before-the-next-round standard",
+		"torus-spec-review lost the splice-before-the-next-round standard",
 	);
 	assert.ok(
 		skill.includes("is fixed before a lens sees it"),
-		"torus-plan-review lost the rule that a bad fix is corrected before the next round",
+		"torus-spec-review lost the rule that a bad fix is corrected before the next round",
 	);
 });
 
 test("the gate converges on a mechanical pass and one clean lens round", () => {
 	assert.ok(
-		skill.includes("Run the mechanical pass on the saved plan before any lens dispatches"),
-		"torus-plan-review lost the mechanical pass",
+		skill.includes("Run the mechanical pass on the saved spec before any lens dispatches"),
+		"torus-spec-review lost the mechanical pass",
 	);
 	assert.ok(
 		skill.includes("Converged means ONE clean round on a text whose mechanical pass is green"),
-		"torus-plan-review lost the one-clean-round convergence rule",
+		"torus-spec-review lost the one-clean-round convergence rule",
 	);
 	assert.ok(
 		lensSkill.includes(
@@ -454,7 +454,7 @@ test("every word of the glossary step is covered by a pin", () => {
 	const pins = [
 		...(skill === ""
 			? []
-			: readFileSync(path.join(root, "tests", "plan-review-contract.test.mjs"), "utf8").matchAll(
+			: readFileSync(path.join(root, "tests", "spec-review-contract.test.mjs"), "utf8").matchAll(
 					/includes\(\s*"((?:[^"\\]|\\.)*)"/g,
 				)),
 	].map((m) => m[1].toLowerCase());

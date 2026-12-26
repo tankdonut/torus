@@ -1,6 +1,6 @@
 # Tracker
 
-The tracker projects torus plans onto this repository's GitHub issues: one spec per plan, one ticket per wave task. Raw issues and external pull requests go through triage on the same tracker.
+The tracker projects torus specs onto this repository's GitHub issues: one spec issue per spec, one task issue per wave task. Raw issues and external pull requests go through triage on the same tracker.
 
 This file points at the backend, the label vocabulary, and the conventions without copying any of them. `init` wrote it and leaves it alone from then on, so edit it freely.
 
@@ -27,7 +27,7 @@ The CLI is `skills/torus-publish/bin/publish.mjs` (`<skill dir of torus-publish>
 
 `attention` lists the triage surface in the three buckets the `torus-triage` skill reads, each oldest first: the raw issues that carry no state label, the ones carrying the resolved `needs-triage` state, and the `needs-info` ones whose reporter spoke after the label went on. Every line names the state through the resolved vocabulary, so run `labels` before you read the list. PRs share the buckets under an `[issue]` or `[PR]` tag, and discovery lists external PRs only. An item wearing two labels of the state group prints as a conflict line instead of a bucket row. `--age <days>` keeps only the items older than that many days.
 
-On the local backend the needs-info bucket is always empty: the ticket files' `## Comments` log carries no authors and the `State:` line carries no label-applied time, so reporter activity is not derivable there. The GitHub backend reads it from each needs-info issue's events and comments.
+On the local backend the needs-info bucket is always empty: the task issue files' `## Comments` log carries no authors and the `State:` line carries no label-applied time, so reporter activity is not derivable there. The GitHub backend reads it from each needs-info issue's events and comments.
 
 ## Scope
 
@@ -37,9 +37,9 @@ The `torus-triage` skill decides what enters the tracker's triage flow. It holds
 
 - Refer to an issue by its title, so the reader learns what you mean without opening the tracker.
 - Open every AI comment with the disclaimer below. `brief` adds it for you.
-- Keep file paths and code snippets out of text bound for a ticket, because they go stale, and point at nothing that lives only in a plan file: a ticket is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.
-- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-plan route (torus-plan writes the plan, publish projects it). A third route does not exist: an issue shaped like a ticket but carrying no `Plan:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.
-- A kind label, the one publish applies per spec and per ticket, is publish output: never hand-apply one. Take a route instead: plan the work as a one-task mini-plan and publish it, or keep it a raw issue and brief it.
+- Keep file paths and code snippets out of text bound for a task issue, because they go stale, and point at nothing that lives only in a spec file: a task issue is picked up without one. Write enumerated cases as a list and a command as a fenced block under the key, so the published section reads as markdown.
+- Work enters the tracker through one of two routes: the raw-issue route (triage applies a state and posts a brief), or the published-spec route (torus-spec writes the spec, publish projects it). A third route does not exist: an issue shaped like a task issue but carrying no `Spec:` and `Task:` lines is invisible to `frontier`, `claim`, `close`, and the triage buckets alike.
+- A kind label, the one publish applies per spec and per task issue, is publish output: never hand-apply one. Take a route instead: spec the work as a one-task mini-spec and publish it, or keep it a raw issue and brief it.
 
 The disclaimer:
 

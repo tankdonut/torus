@@ -11,8 +11,8 @@
 
 [38;2;205;154;34m[Skills][39m
 [38;2;126;136;142m  agents-md, automode-setup, git-ops, lens-review, librarian-research, site-design, systematic-debugging, technical-writing,
-torus-domain-modeling, torus-execute, torus-initiative, torus-lsp-setup, torus-plan, torus-plan-review, torus-prototype, torus-publish,
-torus-research, torus-retro, torus-tdd, torus-triage[39m
+torus-domain-modeling, torus-execute, torus-initiative, torus-lsp-setup, torus-prototype, torus-publish, torus-research, torus-retro,
+torus-spec, torus-spec-review, torus-tdd, torus-triage[39m
 
 [38;2;205;154;34m[Extensions][39m
 [38;2;126;136;142m  ask, astgrep, automode, browser, comment-checker, compact, deferred-packs, doctor, exit, fleet, goal, guards, handles, handoff,
@@ -23,10 +23,10 @@ session-title, sessions, setup, team, todo, toolchain, ui, vision, work, worktre
 
 
 
-[1m[38;2;167;152;215m◉ torus[0m[38;2;126;136;142m · [38;2;86;182;194mleader[38;2;126;136;142m · [38;2;86;182;194mglm-5.3-flash[38;2;126;136;142m · [38;2;86;182;194mhigh[38;2;126;136;142m · zai|[1m[38;2;167;152;215mopencode-go[0m[38;2;126;136;142m|radius · perm:default · [38;2;205;154;34mmcp:0[38;2;126;136;142m · [39msbx:off
+[1m[38;2;167;152;215m◉ torus[0m[38;2;126;136;142m · [38;2;86;182;194mleader[38;2;126;136;142m · [38;2;86;182;194mglm-5.3-flash[38;2;126;136;142m · [38;2;86;182;194mhigh[38;2;126;136;142m · zai|opencode-go|[1m[38;2;167;152;215mradius[0m[38;2;126;136;142m · perm:default · [38;2;205;154;34mmcp:0[38;2;126;136;142m · [39msbx:off
 
 [38;2;86;182;194m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [38;2;126;136;142m~/torus (main)[39m
-[38;2;126;136;142m0.0%/1.0M (auto)                                                                                      (opencode-go) glm-5.3-flash • high
+[38;2;126;136;142m0.0%/1.0M (auto)                                                                                           (radius) glm-5.3-flash • high

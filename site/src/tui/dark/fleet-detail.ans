@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [38;2;167;152;215m- updateDelegation(id, snapshot)[39m — Per-turn update: text, turns, usage → record + throttled beacon + indented turn log entry + usage
-   observers.
- [38;2;167;152;215m- setDelegationModel(id, model)[39m — Update a record's model (chain-walk model fallbacks).
- [38;2;167;152;215m- finishDelegation(id, ok, finalText, sessionId?, opts?)[39m — Settle a run: status/finishedAt, capped final text, verdict fold, end log
-   tag, toast, pane kill, eviction, incognito sweep.
- [38;2;167;152;215m- RECORD_TEXT_CAP[39m — Constant 4000: bounded head of final text kept on records.
- [38;2;167;152;215m- parseLastTurnText(raw)[39m — Extract the complete final-turn text from a raw log, undoing the two-space shift and stripping column-0
-   structural markers.
- [38;2;167;152;215m- readFullRecordText(record)[39m — A record's complete final text read back from its log; null when unreadable or turn-free.
- [38;2;167;152;215m- rehydrateFromLogs(currentSessionId?)[39m — Rebuild registry records from the project logs dir (up to 50 newest, filtered by parent
-   session) so fleet views survive resumes.
- [38;2;167;152;215m- recoverRun(id, sessionId?)[39m — Store-first recovery for one run: live record untouched, else stats-bearing own-uid beacon, else the
-   log scan fallback.
- [38;2;167;152;215m- recoverSession(sessionId)[39m — Session-start recovery: hydrate every stats-bearing store record of the session, with the log scan as
-   the pre-store fallback.
- [38;2;167;152;215m- SessionEndReason[39m (type) — Values pi passes to session_shutdown: [38;2;167;152;215mquit | reload | new | resume | fork[39m.
- [38;2;167;152;215m- registryShutdown(reason?)[39m — Session-shutdown cleanup: kill panes, clear toasts/controls, incognito sweep; clears the registry on
-   replacement reasons (new/resume/fork).
+[39m[48;2;37;65;49m
 
- </answer>
 
- <next_steps>
- The counts to know at a glance: fsutil.ts has 26 exports (9 state-dir/path-identity, 3 display-masking, 5 JSON/file, 2
- scratch-retention, 7 misc utilities); registry.ts has 64 export entries (62 declared symbols plus the 2 re-exported from
- shared-state.ts). If you need non-exported internals or callers of any symbol, grep for its name across `extensions/`.
- </next_steps>
- </results>
+ [1m[38;2;222;224;225m$ grep -n -B3 "^export \(function\|const\|async function\|interface\|type\)" extensions/registry.ts | grep -v "^--$" | sed -n '1,200p'
+[0m[48;2;37;65;49m [1m[38;2;222;224;225m| grep -E "^\d+[-:]" | head -150[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 30s)[39m
 
-[38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m7t · 48.7k→4.2k · $0.013 · 45s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a95b-5677-7488-a8[39m…
+ [38;2;157;165;169mgrep: warning: stray \ before d[39m
+
+
+[49m [3m[38;2;150;160;164mI still need to check the middle exports of fsutil (displayPath, maskPath, maskText — I saw line numbers but not bodies; I read lines
+[0m [3m[38;2;150;160;164m1-400 first read but the middle was truncated; I have docstrings for torusHome through scratchDir.
+[0m [3m[38;2;150;160;164mdisplayPath/maskPath/maskText/readJson/writeJson bodies were in the truncated region — but I know their purpose from names and
+[0m [3m[38;2;150;160;164mcontext: displayPath (probably ~-tilde-ify), maskPath (mask absolute paths to relative), maskText (replace paths in text), readJson
+[0m [3m[38;2;150;160;164m(best-effort read with fallback), writeJson (atomic). Let me grab those docstrings quickly.[0m
+
+ [3m[38;2;150;160;164mAlso need registry docstrings for later exports. Let me grep with context.[0m
+
+[48;2;37;65;49m
+ [1m[38;2;222;224;225m$ sed -n '200,310p' extensions/fsutil.ts; echo ====; sed -n '585,900p' extensions/registry.ts[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 30s)[39m
+
+ [38;2;157;165;169m... (426 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
+ [38;2;157;165;169m   agent: string,[39m
+ [38;2;157;165;169m   model: string,[39m
+
+ [38;2;157;165;169m[torus recovery] The command output failed JSON validation. Echo the payload to a file, inspect it with jq (jq . file or jq 'keys'),
+[39m [38;2;157;165;169mfix the structure, and re-parse — never hand-retype large JSON from memory.[39m
+
+
+[38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠏ live[39m [38;2;126;136;142mt4 · 18.9k→526 · $0.004 · 20s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

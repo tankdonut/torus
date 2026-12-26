@@ -13,9 +13,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serve = readFileSync(path.join(root, "docs", "reference", "serve.md"), "utf8");
 const workflow = readFileSync(path.join(root, ".github", "workflows", "pr-review.yml"), "utf8");
 
-test("the pick-flow recipe implements a ticket test-first and keeps the failing run", () => {
+test("the pick-flow recipe implements a task issue test-first and keeps the failing run", () => {
 	assert.ok(
-		serve.includes("Write the failing test at the ticket's seam before the code that passes it"),
+		serve.includes(
+			"Write the failing test at the task issue's seam before the code that passes it",
+		),
 		"the pick-flow recipe lost its test-first step",
 	);
 	assert.ok(

@@ -562,7 +562,7 @@ test("plan stage drives a real delegation and polls for the new plan artifact", 
 	const argvDumps = readdirSync(ARGS_DIR).map((f) => readFileSync(path.join(ARGS_DIR, f), "utf8"));
 	const joined = argvDumps.join("\n");
 	assert.match(joined, /--mode\njson/);
-	assert.match(joined, /torus-plan\/SKILL\.md/);
+	assert.match(joined, /torus-spec\/SKILL\.md/);
 	assert.match(joined, /planning only/);
 	assert.doesNotMatch(joined, /Task: \/skill:/);
 	// The composed task must name the ABSOLUTE driver-state plans path, so
@@ -899,7 +899,7 @@ appendFileSync(path.join(dir, "argv.txt"), JSON.stringify(process.argv.slice(2))
 const prompt = process.argv[process.argv.length - 1];
 const planPath = prompt.split(/\\s+/)[1];
 const stem = path.basename(planPath, ".md");
-if (prompt.includes("torus-plan-review")) {
+if (prompt.includes("torus-spec-review")) {
 	const gateDir = path.join(process.env.TORUS_STATE_DIR, "plans", "gates");
 	mkdirSync(gateDir, { recursive: true });
 	writeFileSync(path.join(gateDir, stem + ".gate.md"), "GATE PASS\\n");
@@ -1349,7 +1349,7 @@ import path from "node:path";
 const prompt = process.argv[process.argv.length - 1];
 const planPath = prompt.split(/\\s+/)[1];
 const stem = path.basename(planPath, ".md");
-if (prompt.includes("torus-plan-review")) {
+if (prompt.includes("torus-spec-review")) {
 	const gateDir = path.join(process.env.TORUS_STATE_DIR, "plans", "gates");
 	mkdirSync(gateDir, { recursive: true });
 	writeFileSync(path.join(gateDir, stem + ".gate.md"), "GATE PASS\\n");

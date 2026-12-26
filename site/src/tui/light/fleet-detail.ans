@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [38;2;167;152;215m- startDelegation(id, agent, model, parentSession?, handle?, cwd?, opts?)[39m — register a run: create/attach its 0600 log, write the
-   start tag, beacon, schedule the running-late toast, open the tmux pane.
- [38;2;167;152;215m- updateDelegation(id, snapshot)[39m — fold a turn snapshot (text/turns/usage) into the record, append the turn block (child text
-   indented), notify observers.
- [38;2;167;152;215m- setDelegationModel(id, model)[39m — update a record's model.
- [38;2;167;152;215m- finishDelegation(id, ok, finalText, sessionId?, opts?)[39m — settle a run: status/finishedAt/capped text/verdict fields, end tag, toast,
-   notify, evict, kill pane, incognito sweep.
- [38;2;167;152;215m- RECORD_TEXT_CAP[39m — 4000-char head of final text kept on finished/rehydrated records.
- [38;2;167;152;215m- parseLastTurnText(raw)[39m — the complete final-turn text from a raw log, indentation shift undone, trailing markers stripped.
- [38;2;167;152;215m- readFullRecordText(record)[39m — a record's complete final text read back from its log; null when unreadable/turn-free.
+[39m [3m[38;2;150;160;164msetDelegationModel, finishDelegation, RECORD_TEXT_CAP. Those were in the truncated middle (824–1140). Grep them specifically.[0m
 
- Recovery and shutdown
- [38;2;167;152;215m- rehydrateFromLogs(currentSessionId?)[39m — rebuild registry records from the project's log files after a session resume (no-op when the
-   registry is live).
- [38;2;167;152;215m- recoverRun(id, sessionId?)[39m — store-first recovery of one run: live record, else beacon store, else legacy log-scan fallback.
- [38;2;167;152;215m- recoverSession(sessionId)[39m — session-start recovery: cache all stats-bearing beacons of the session (with dead-writer → failed
-   liveness parity) plus one pre-store run.
- [38;2;167;152;215m- registryShutdown(reason?)[39m — session-shutdown cleanup: clear toasts/controls, kill delegation panes, incognito sweep; replacement
-   reasons (new/resume/fork) also clear the registry.
+ One truncated middle band remains (lines ~824–1140). Pulling those doc comments:
 
- </answer>
+[48;2;37;65;49m
+ [1m[38;2;222;224;225mgrep[0m[48;2;37;65;49m [38;2;167;152;215m/^export (function|const|async function|interface)
+[39m [38;2;167;152;215m(registerTeam|setTeamsHydrator|getTeam|listTeams|dropTeam|repoRoot|listDelegations|resetRegistryForTesting|DelegationStartOptions|star
+[39m [38;2;167;152;215mtDelegation|appendAction|attachSessionId|updateDelegation|setDelegationModel|finishDelegation|RECORD_TEXT_CAP)/[38;2;157;165;169m in
+[39m [38;2;157;165;169mextensions/registry.ts[39m
 
- <next_steps>
- Ready to proceed — no follow-up needed. Note two naming collisions across the files: `formatCost`, `readHead`, `writeJson`,
- `projectKeyFor`, `projectStateDir`, and `torusHome` are defined in fsutil.ts and imported (not re-exported) by registry.ts.
- </next_steps>
- </results>
+ [38;2;157;165;169mregistry.ts-820- function teams(): Map<string, TeamRecord> {[39m
+ [38;2;157;165;169mregistry.ts-821-    return sharedState(TEAMS_KEY, () => new Map<string, TeamRecord>());[39m
+ [38;2;157;165;169mregistry.ts-822- }[39m
+ [38;2;157;165;169mregistry.ts-823- [39m
+ [38;2;157;165;169mregistry.ts:824: export function registerTeam(record: TeamRecord): void {[39m
+ [38;2;157;165;169mregistry.ts-825-    teams().set(record.id, record);[39m
+ [38;2;157;165;169mregistry.ts-826- }[39m
+ [38;2;157;165;169mregistry.ts-827- [39m
+ [38;2;157;165;169mregistry.ts-828- /**[39m
+ [38;2;157;165;169mregistry.ts-832-  */[39m
+ [38;2;157;165;169mregistry.ts-833- let teamsHydrator: (() => void) | null = null;[39m
+ [38;2;157;165;169mregistry.ts-834- [39m
+ [38;2;157;165;169mregistry.ts-835- /** Install (or clear) the first-read hook; see getTeam and listTeams. */[39m
+ [38;2;157;165;169mregistry.ts:836: export function setTeamsHydrator(hydrate: (() => void) | null): void {[39m
+ [38;2;157;165;169mregistry.ts-837-    teamsHydrator = hydrate;
+[39m [38;2;157;165;169m... (105 more lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
 
-[38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;104;183;141m✓ done[39m [38;2;126;136;142m6t · 41.8k→3.3k · $0.011 · 34s · j/k scroll · g/G ends · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2a95a-84d6-7397-85[39m…
+
+[38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt4 · 33.7k→1.2k · $0.006 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

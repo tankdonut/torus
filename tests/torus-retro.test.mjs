@@ -99,7 +99,7 @@ test("retro skill sentences cannot drift", () => {
 
 test("the retro's two sources and its digest invocation cannot drift", () => {
 	assert.ok(
-		skill.includes("1. The work ledger, `$TORUS_STATE_DIR/work/<plan stem>.ledger.jsonl`."),
+		skill.includes("1. The work ledger, `$TORUS_STATE_DIR/work/<spec stem>.ledger.jsonl`."),
 		"torus-retro lost the work ledger as its first source",
 	);
 	assert.ok(
@@ -108,7 +108,7 @@ test("the retro's two sources and its digest invocation cannot drift", () => {
 	);
 	assert.ok(
 		skill.includes(
-			"2. The gate report, when the plan had a review gate: `$TORUS_STATE_DIR/plans/gates/<plan stem>.gate.md`.",
+			"2. The gate report, when the spec had a review gate: `$TORUS_STATE_DIR/plans/gates/<spec stem>.gate.md`.",
 		),
 		"torus-retro lost the gate report as its second source",
 	);

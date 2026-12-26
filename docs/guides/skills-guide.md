@@ -1,6 +1,6 @@
 # Packaged skills guide
 
-Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a plan flows into execution, execution ends in a retro, and the tracker carries the tickets between sessions. The packaged workflow runs six verbs in order: issue triage -> initiative -> plan -> publish -> execute -> retro. Each section below names the stage its skill covers.
+Every skill torus packages (`skills/*/SKILL.md`) gets a section below: when to reach for it, and what its workflow leaves on disk when it works. For the portability standard those directories follow (one `SKILL.md` per directory, frontmatter, layout), see [Agent Skills portability](../reference/skills.md); that page is about moving skills between agents, this one is about using them. Skills compose: a spec flows into execution, execution ends in a retro, and the tracker carries the task issues between sessions. The packaged workflow runs six verbs in order: issue triage -> initiative -> spec -> publish -> execute -> retro. Each section below names the stage its skill covers.
 
 ## agents-md
 
@@ -16,7 +16,7 @@ Use it whenever a task needs a commit or a git-history investigation: blame, bis
 
 ## lens-review
 
-Use it when a diff, plan, or landed change needs independent verification passes before you trust it, and as torus-execute's final code-quality pass. It's working if the merged change carries its lens verdicts: an `OKAY` or `REJECT` from each dispatched lens, every severity-rated row pinned to `file:line` with the fix it asks for.
+Use it when a diff, spec, or landed change needs independent verification passes before you trust it, and as torus-execute's final code-quality pass. It's working if the merged change carries its lens verdicts: an `OKAY` or `REJECT` from each dispatched lens, every severity-rated row pinned to `file:line` with the fix it asks for.
 
 ## librarian-research
 
@@ -36,31 +36,31 @@ Use it when creating or editing docs, reviewing prose for clarity and structure,
 
 ## torus-domain-modeling
 
-Use it when discussing codebase terminology, writing or editing `GLOSSARY.md`, or recording an ADR, and as the active discipline while a plan is designed. It's working if each resolved term lands in `GLOSSARY.md` in the turn where it resolves, and a decision that is hard to reverse lands under `docs/adr/`.
+Use it when discussing codebase terminology, writing or editing `GLOSSARY.md`, or recording an ADR, and as the active discipline while a spec is designed. It's working if each resolved term lands in `GLOSSARY.md` in the turn where it resolves, and a decision that is hard to reverse lands under `docs/adr/`.
 
 ## torus-execute
 
 Stage: execute.
 
-Use it when the session names a plan file or says "execute the plan", or, with no plan file, takes work from the tracker. With no plan named, it resumes the plan bound to the session before it falls back to the tracker. It's working if the plan file's checkboxes move and the work ledger at `$TORUS_STATE_DIR/work/<plan stem>.ledger.jsonl` carries a `verified` row behind every done claim, with a `wave-gate` row for each gate command and a final verification wave at the end.
+Use it when the session names a spec file or says "execute the spec", or, with no spec file, takes work from the tracker. With no spec named, it resumes the spec bound to the session before it falls back to the tracker. It's working if the spec file's checkboxes move and the work ledger at `$TORUS_STATE_DIR/work/<spec stem>.ledger.jsonl` carries a `verified` row behind every done claim, with a `wave-gate` row for each gate command and a final verification wave at the end.
 
 ## torus-lsp-setup
 
 Use it when an `lsp_` tool errors, returns nothing for a known language, or you ask to set up, pick, or disable a language server. It's working if `.pi/lsp-client.json` maps the file type to a server on `PATH`, and `lsp_diagnostics` on the original file returns real diagnostics or a clean result.
 
-## torus-plan
+## torus-spec
 
 Stage: plan.
 
-Use it when the session asks for a plan, says "plan before implementing", or before a change that spans many files. With no explicit request, it derives the destination from the session's own findings. It's working if a decision-complete plan sits at `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-<slug>.md` with IS/GAP rows, wave structure, per-task acceptance and QA, and a final verification wave, all before implementation starts.
+Use it when the session asks for a spec, says "plan before implementing", or before a change that spans many files. With no explicit request, it derives the destination from the session's own findings. It's working if a decision-complete spec sits at `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-<slug>.md` with IS/GAP rows, wave structure, per-task acceptance and QA, and a final verification wave, all before implementation starts.
 
-## torus-plan-review
+## torus-spec-review
 
-Use it when a plan needs a gate, when the session says gate or review the plan, or before executing a high-stakes plan. With no plan named, it gates the plan the session most recently saved. It's working if the sibling gate report sits at `$TORUS_STATE_DIR/plans/gates/<plan stem>.gate.md`, its rounds re-run until the lenses converge, and the plan's author session amends what they rejected.
+Use it when a spec needs a gate, when the session says gate or review the spec, or before executing a high-stakes spec. With no spec named, it gates the spec the session most recently saved. It's working if the sibling gate report sits at `$TORUS_STATE_DIR/plans/gates/<spec stem>.gate.md`, its rounds re-run until the lenses converge, and the spec's author session amends what they rejected.
 
 ## torus-prototype
 
-Use it when you claim a `Type: prototype` decision item from the initiative, or a design fork needs working behavior for the user to choose between two implementations. It's working if the answer sits as a dated `- D<n>` row in the initiative's `## Decision log` (or in the plan's Decisions section when the prototype ran inside a plan), and the throwaway worktree or `$TORUS_SCRATCH_DIR` directory that produced it is deleted with nothing merged.
+Use it when you claim a `Type: prototype` decision item from the initiative, or a design fork needs working behavior for the user to choose between two implementations. It's working if the answer sits as a dated `- D<n>` row in the initiative's `## Decision log` (or in the spec's Decisions section when the prototype ran inside a spec), and the throwaway worktree or `$TORUS_SCRATCH_DIR` directory that produced it is deleted with nothing merged.
 
 ## torus-research
 
@@ -70,13 +70,13 @@ Use it when the session explicitly asks for research, deep investigation, or a l
 
 Stage: retro.
 
-Use it when the session says "retro", "retrospective", "what did this plan teach", or "what should change after this plan". With no plan named, it targets the session's own work: the bound plan's ledger, or the session content when no ledger exists. It's working if every proposed check, standard, or steering edit cites the ledger row, gate-report line, or session event behind it, and the proposals wait for the user to pick: a retro proposes, it lands nothing.
+Use it when the session says "retro", "retrospective", "what did this spec teach", or "what should change after this spec". With no spec named, it targets the session's own work: the bound spec's ledger, or the session content when no ledger exists. It's working if every proposed check, standard, or steering edit cites the ledger row, gate-report line, or session event behind it, and the proposals wait for the user to pick: a retro proposes, it lands nothing.
 
 ## torus-initiative
 
 Stage: initiative.
 
-Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-plan. With no file named, it resolves the initiative from the active plan's stamp, then the sole file in the Location directory. It's working if `docs/initiatives/<slug>.md` in the host repository holds plan-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision tickets project onto the tracker.
+Use it when the session says "roadmap", starts a long-horizon initiative that needs multi-wave tracking, or wants the next item shaped into a brief for torus-spec. With no file named, it resolves the initiative from the active spec's stamp, then the sole file in the Location directory. It's working if `docs/initiatives/<slug>.md` in the host repository holds spec-slice items in Now/Next/Later lanes plus an append-only decision log, and its decision issues project onto the tracker.
 
 ## torus-tdd
 
@@ -86,10 +86,10 @@ Use it when implementing a task test-first, when a dispatch carries a `Seams:` l
 
 Stage: publish.
 
-Use it when the session says "publish the plan", "sync the tracker", "what is on the frontier", or "claim a ticket", or when a second session picks work up from the tracker. With no plan named, the plan-taking commands use the plan bound to the session. No published text carries a path from the authoring machine: the publish gate refuses it, and the fix is a repository-relative reference. It's working if the tracker shows a spec issue with one ticket per wave task, each body opening with its `Plan:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
+Use it when the session says "publish the spec", "sync the tracker", "what is on the frontier", or "claim a task issue", or when a second session picks work up from the tracker. With no spec named, the spec-taking commands use the spec bound to the session. No published text carries a path from the authoring machine: the publish gate refuses it, and the fix is a repository-relative reference. It's working if the tracker shows a spec issue with one task issue per wave task, each body opening with its `Spec:`, `Task:`, and `Wave:` lines, and checkbox state syncs back after every change.
 
 ## torus-triage
 
 Stage: issue triage.
 
-Use it when the session says "triage", "what needs my attention", "let's look at #42", or "move #42 to ready-for-agent". A raw issue keeps its brief as its whole contract: it never wears a hand-applied kind label or the published-ticket body shape. It's working if each triaged issue or PR carries a recommended state label applied through the tracker CLI, and the agent brief lands as a comment that opens with the disclaimer line.
+Use it when the session says "triage", "what needs my attention", "let's look at #42", or "move #42 to ready-for-agent". A raw issue keeps its brief as its whole contract: it never wears a hand-applied kind label or the published-task issue body shape. It's working if each triaged issue or PR carries a recommended state label applied through the tracker CLI, and the agent brief lands as a comment that opens with the disclaimer line.
