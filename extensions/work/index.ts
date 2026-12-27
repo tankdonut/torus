@@ -561,7 +561,7 @@ function startSessionBinding(
 ): AgentToolResult<unknown> {
 	const trimmed = name.trim();
 	if (trimmed === "") return refusedResult("REFUSED — session work needs a short name");
-	if (objective !== undefined && /\r?\n/.test(objective))
+	if (objective !== undefined && /\r|\n/.test(objective))
 		return refusedResult("REFUSED — the objective must be a single line");
 	const short = slugFor(trimmed);
 	const resolved = resolveLedgerSlug(short);
@@ -697,22 +697,21 @@ function sameTask(a: string, b: string): boolean {
 
 /**
  * Task rows the ledger names without the done pair closing them, first-named
- * first. Done means a task-done row carries the evidence AND a completed or
- * dropped todo item carries the structure — either one alone is an open task.
- * With no todo list at all the ledger's own closure is the only record, so a
- * program that never built its list still cannot complete past a task its
- * task-done rows do not close.
+ * first. Every row carrying a task is a task source, task-done rows included.
+ * Done means the evidence closes the work — a task-done row, or a blocked row
+ * recording the abandonment — AND a completed todo item carries the
+ * structure; either half alone is an open task. With no todo list at all the
+ * ledger's own closure is the only record, so a program that never built its
+ * list still cannot complete past a task its evidence rows do not close.
  */
 function unclosedSessionTasks(
 	rows: LedgerEntry[],
 	todos: { content: string; status: string }[],
 ): string[] {
-	const doneTasks = rows.flatMap((row) =>
-		row.event === "task-done" && row.task ? [row.task] : [],
+	const evidenceTasks = rows.flatMap((row) =>
+		(row.event === "task-done" || row.event === "blocked") && row.task ? [row.task] : [],
 	);
-	const settled = todos
-		.filter((t) => t.status === "completed" || t.status === "dropped")
-		.map((t) => t.content);
+	const settled = todos.filter((t) => t.status === "completed").map((t) => t.content);
 	const structureCloses =
 		todos.length === 0
 			? () => true
@@ -720,8 +719,9 @@ function unclosedSessionTasks(
 	const open = new Set<string>();
 	for (const row of rows) {
 		const task = row.task;
-		if (row.event === "task-done" || !task) continue;
-		if (!doneTasks.some((done) => sameTask(done, task)) || !structureCloses(task)) open.add(task);
+		if (!task) continue;
+		if (!evidenceTasks.some((done) => sameTask(done, task)) || !structureCloses(task))
+			open.add(task);
 	}
 	return [...open];
 }
@@ -754,7 +754,7 @@ export function sessionCompletionBlocker(sessionId: string, slug: string): strin
 		missing.push(
 			todos.length === 0
 				? `the session todo list is empty and the ledger holds ${unclosed.length} task row(s) no task-done row closes:\n${unclosed.map((task) => `- ${task.slice(0, 120)}`).join("\n")}\nrebuild them as open items, or journal how each closed`
-				: `the ledger holds ${unclosed.length} task row(s) that are not done — done means a task-done row closes the work AND a completed or dropped todo item matches it:\n${unclosed.map((task) => `- ${task.slice(0, 120)}`).join("\n")}\nrebuild them as open items, or journal how each closed`,
+				: `the ledger holds ${unclosed.length} task row(s) that are not done — done means the evidence closes the work (a task-done row, or a blocked row recording the abandonment) AND a completed todo item matches it:\n${unclosed.map((task) => `- ${task.slice(0, 120)}`).join("\n")}\nrebuild them as open items, or journal how each closed`,
 		);
 	}
 	const lastStart = rows.map((row) => row.event === "start").lastIndexOf(true);

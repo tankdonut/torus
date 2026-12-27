@@ -2084,7 +2084,7 @@ test("work_complete on session work with no todo state refuses while the ledger 
 	appendLedgerEntry(slug, {
 		ts: "1",
 		sessionId: "ses-session-bare",
-		event: "blocked",
+		event: "note",
 		task: "3. Add the session param",
 		text: "waiting on the schema",
 	});
@@ -2123,10 +2123,6 @@ test("work_complete on session work with no todo state refuses while the ledger 
 	const done = await work_complete.execute("t", { summary: "journal stands in for the list" });
 	assert.equal(done.isError, undefined, done.content?.[0]?.text);
 	assert.match(done.content[0].text, /^WORK COMPLETE\n/);
-	assert.ok(
-		done.content[0].text.endsWith(RETRO_HINT),
-		"the blocked row is retro material here too",
-	);
 	assert.equal(readWorkState(slug)?.status, "complete");
 });
 
@@ -2278,7 +2274,7 @@ test("the completion gate reads the whole ledger, not the tail window: an old un
 	appendLedgerEntry(slug, {
 		ts: "1",
 		sessionId: "ses-history",
-		event: "blocked",
+		event: "note",
 		task: "0. oldest stray task",
 		text: "buried at the head of the ledger",
 	});
@@ -2311,7 +2307,67 @@ test("work_start refuses a multi-line objective: the work block is a single surf
 	});
 	assert.equal(out.isError, true);
 	assert.match(out.content[0].text, /objective must be a single line/);
+	const cr = await work_start.execute("t", {
+		session: "cr-run",
+		objective: "line\rmid",
+	});
+	assert.equal(cr.isError, true, "a bare CR also breaks the single surface");
 	assert.equal(readWorkState(dated("newline-run")), null, "no state on refusal");
+});
+
+test("work_complete's gate counts task-done rows as task sources, and a blocked row settles an abandoned task with an annotated todo", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-sources");
+	const { work_start, work_complete } = workTools();
+	await work_start.execute("t", { session: "sources-run" });
+	const slug = dated("sources-run");
+	writeTodos("ses-sources", [
+		{ content: "bind the session work", status: "completed" },
+		{ content: "land the gate", status: "completed" },
+	]);
+	appendLedgerEntry(slug, {
+		ts: "2",
+		sessionId: "ses-sources",
+		event: "task-done",
+		task: "3. unplanned fix",
+		text: "journaled directly",
+	});
+	appendLedgerEntry(slug, {
+		ts: "3",
+		sessionId: "ses-sources",
+		event: "verified",
+		text: "lens pass",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+
+	// a task journaled only as task-done still needs the structure half
+	const refused = await work_complete.execute("t", { summary: "not yet" });
+	assert.equal(refused.isError, true);
+	assert.match(refused.content[0].text, /3\. unplanned fix/);
+
+	// the abandoned flow: the blocked row is the evidence half
+	appendLedgerEntry(slug, {
+		ts: "4",
+		sessionId: "ses-sources",
+		event: "blocked",
+		task: "4. abandoned task",
+		text: "blocked: out of scope",
+	});
+	const abandoned = await work_complete.execute("t", { summary: "still open" });
+	assert.equal(abandoned.isError, true);
+	assert.match(abandoned.content[0].text, /4\. abandoned task/);
+	writeTodos("ses-sources", [
+		{ content: "bind the session work", status: "completed" },
+		{ content: "land the gate", status: "completed" },
+		{ content: "3. unplanned fix", status: "completed" },
+		{
+			content: "4. abandoned task — closed as abandoned (blocked: out of scope)",
+			status: "completed",
+		},
+	]);
+	const done = await work_complete.execute("t", { summary: "structure records the abandonment" });
+	assert.equal(done.isError, undefined, done.content?.[0]?.text);
 });
 
 test("work_start's description carries the three-binding contract verbatim, and work_complete's names the session gate", () => {
