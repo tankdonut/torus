@@ -282,6 +282,7 @@ const CHILD_BUILTINS = new Set([
 	"grep",
 	"find",
 	"ls",
+	"codemode",
 ]);
 const WEB_ACCESS = new Set(WEB_ACCESS_TOOLS);
 

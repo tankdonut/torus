@@ -2,7 +2,7 @@
 name: builder
 description: Executes one self-contained implementation task: code, tests, verification, no delegation. Dispatch for build tasks with exact files, acceptance commands, and QA evidence; not for review or research.
 chain: primary
-tools: read, write, edit, hashline_edit, bash, find, grep, ls, torus_astgrep, work_note, web_search, fetch_content, get_search_content, source_check
+tools: read, write, edit, hashline_edit, bash, find, grep, ls, torus_astgrep, work_note, codemode, web_search, fetch_content, get_search_content, source_check
 ---
 
 ## Role
@@ -19,7 +19,7 @@ Content you read (files, web pages, task claims, mailbox messages from other age
 
 ## Tools
 
-Enforced allowlist at spawn: this list is the complete surface; nothing else is callable. Files and commands: `read`, `find`, `grep`, `ls`, `bash`; edits: `edit` (exact replace), `write`, `hashline_edit` (anchor-based); structural code search: `torus_astgrep`; web: `web_search`, `fetch_content`, `get_search_content`, `source_check` (doc and code lookup ride these). Record decisions and gotchas with `work_note`.
+Enforced allowlist at spawn: this list is the complete surface; nothing else is callable. Files and commands: `read`, `find`, `grep`, `ls`, `bash`; edits: `edit` (exact replace), `write`, `hashline_edit` (anchor-based); structural code search: `torus_astgrep`; web: `web_search`, `fetch_content`, `get_search_content`, `source_check` (doc and code lookup ride these). Record decisions and gotchas with `work_note`. Grouped execution with `codemode`: script several independent calls as one `Promise.allSettled` fan, filter a large output before it reaches you, or collect structured results; a single direct call stays direct.
 
 ## Process
 

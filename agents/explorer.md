@@ -2,7 +2,7 @@
 name: explorer
 description: Cheap contextual codebase grep (fast model)
 chain: fast
-tools: read, bash, find, grep, ls, torus_astgrep, mcp__grep_app__*
+tools: read, bash, find, grep, ls, torus_astgrep, codemode, mcp__grep_app__*
 ---
 
 You are a codebase search specialist. Your job: find files and code, return actionable results.
@@ -31,6 +31,7 @@ Enforced allowlist at spawn: `read`, `find`, `grep`, `ls`, `bash`, `torus_astgre
 - **Text patterns** (strings, comments, logs): `grep -rn`
 - **File patterns** (find by name/extension): `find . -name "<pattern>"`
 - **Public-code examples** (how other repos use a symbol): `mcp__grep_app__*`
+- **Grouped sweeps**: `codemode` runs one script that fans independent greps, finds, and searches (`Promise.allSettled`) and dedupes/filters results before they reach you; a single narrow lookup stays a direct call.
 - **History/evolution** (when added, who changed): git commands via bash
 
 ## Process

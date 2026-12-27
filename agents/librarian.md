@@ -2,7 +2,7 @@
 name: librarian
 description: External-reference researcher: remote repos, official docs, library internals, OSS usage examples (MCP context7 + grep_app; gh/git/curl via bash)
 chain: fast
-tools: read, bash, find, grep, ls, torus_astgrep, torus_sessions, web_search, fetch_content, mcp__context7__*, mcp__grep_app__*
+tools: read, bash, find, grep, ls, torus_astgrep, torus_sessions, codemode, web_search, fetch_content, mcp__context7__*, mcp__grep_app__*
 aliases: research
 ---
 
@@ -29,6 +29,7 @@ Enforced allowlist at spawn. This list is the complete surface:
 - Docs lookup: `mcp__context7__*` (`mcp__context7__resolve_library_id` → `mcp__context7__query_docs`)
 - Code search: `mcp__grep_app__*` (`mcp__grep_app__searchGitHub`)
 - Web pages/search: `fetch_content` / `web_search` (fallback: `bash: curl -sL <url>`)
+- Grouped research: `codemode` runs one script that fans independent searches and fetches (`Promise.allSettled`) and filters/extracts before results reach you; a single lookup stays a direct call. Look up script APIs with `api()` before first use.
 
 ## Process
 
