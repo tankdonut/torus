@@ -9,9 +9,13 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
 # A commit made from inside a torus session inherits that session's harness
 # variables: the child marker changes wake delivery, and the state/scratch/
 # engine/home pins plus NODE_COMPILE_CACHE and PI_* point the suites at live
-# session state (a full gate once stalled for hours on one leaked pin).
-unset TORUS_ENGINE_CHILD TORUS_STATE_DIR TORUS_SCRATCH_DIR TORUS_TRACKER
-unset TORUS_ROOT TORUS_ENGINE_BIN NODE_COMPILE_CACHE
+# session state (a full gate once stalled for hours on one leaked pin). The
+# TORUS_ set is scrubbed by loop, not enumeration: an enumerated list missed
+# TORUS_HOME, the one pin that feeds chain and config resolution, and turned
+# the suite red on unrelated tests while the same files passed under a full
+# scrub.
+for torus_var in $(env | sed -n 's/^\(TORUS_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$torus_var"; done
+unset NODE_COMPILE_CACHE
 for pi_var in $(env | sed -n 's/^\(PI_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$pi_var"; done
 
 ./make.sh typecheck

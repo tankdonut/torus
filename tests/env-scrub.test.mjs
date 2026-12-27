@@ -41,7 +41,14 @@ const RESOLVE_HOOK_DELETE_VARS = [
 ];
 
 test("pre-commit hook unsets every harness variable a torus session exports", () => {
-	const unsetWords = hookSource()
+	const source = hookSource();
+	const torusLoop = source.split("\n").find((line) => line.startsWith("for torus_var in"));
+	assert.ok(torusLoop, "the hook must loop over the live environment to unset TORUS_ variables");
+	assert.ok(
+		torusLoop.includes("TORUS_") && torusLoop.includes('unset "$torus_var"'),
+		"the loop must select TORUS_-prefixed names and unset each one: an enumerated unset list missed TORUS_HOME and any future harness variable",
+	);
+	const unsetWords = source
 		.split("\n")
 		.filter((line) => line.startsWith("unset "))
 		.flatMap((line) =>
@@ -51,6 +58,7 @@ test("pre-commit hook unsets every harness variable a torus session exports", ()
 				.split(/\s+/),
 		);
 	for (const name of HOOK_UNSET_VARS) {
+		if (name.startsWith("TORUS_")) continue;
 		assert.ok(unsetWords.includes(name), `pre-commit hook must unset ${name}`);
 	}
 });
