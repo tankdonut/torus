@@ -127,6 +127,84 @@ test("scoreEntries boosts tag matches and breaks ties newest-first", () => {
 	assert.deepEqual(memoryCtx.scoreEntries("   ", [a]), [], "blank query scores nothing");
 });
 
+test("findDuplicateEntry demands topical agreement for score>=8 matches", () => {
+	const base = { tags: [], project: "global", pinned: false, created: "" };
+	const generic = "torus memory improvement candidates summary notes plan follow together";
+	const unrelated = {
+		...base,
+		file: "2024-01-01-orchid-watering.md",
+		topic: "Orchid watering schedule",
+		tags: ["orchid"],
+		body: `water weekly; unrelated notes mention ${generic}`,
+		created: "2024-01-01T00:00:00.000Z",
+	};
+	const score = memoryCtx.scoreEntries(generic, [unrelated])[0]?.score ?? 0;
+	assert.ok(score >= 8, `shared body words reach the threshold (got ${score})`);
+	assert.equal(
+		memoryCtx.findDuplicateEntry(generic, [unrelated]),
+		undefined,
+		"lexically heavy but topically unrelated entries are not duplicates",
+	);
+	const exact = {
+		...base,
+		file: "2024-02-02-deploy-rollback.md",
+		topic: "Deploy rollback steps",
+		tags: ["deploy"],
+		body: "unrelated body entirely",
+		created: "2024-02-02T00:00:00.000Z",
+	};
+	assert.equal(
+		memoryCtx.findDuplicateEntry("deploy rollback STEPS", [exact])?.entry.file,
+		exact.file,
+		"exact topic matches case-insensitively regardless of body",
+	);
+	const topicalTopic = {
+		...base,
+		file: "2024-03-03-rollout-runbook.md",
+		topic: "Rollout runbook",
+		tags: [],
+		body: "torus memory improvement candidates summary notes plan follow together",
+		created: "2024-03-03T00:00:00.000Z",
+	};
+	assert.equal(
+		memoryCtx.findDuplicateEntry(`${generic} rollout`, [topicalTopic])?.entry.file,
+		topicalTopic.file,
+		"a shared topic word counts as topical agreement",
+	);
+	const topicalTag = {
+		...base,
+		file: "2024-04-04-deployment-ledger.md",
+		topic: "Deployment ledger",
+		tags: ["rollout"],
+		body: "torus memory improvement candidates summary notes plan follow together",
+		created: "2024-04-04T00:00:00.000Z",
+	};
+	assert.equal(
+		memoryCtx.findDuplicateEntry(`${generic} rollout`, [topicalTag])?.entry.file,
+		topicalTag.file,
+		"a shared tag counts as topical agreement",
+	);
+});
+
+test("torus_remember accepts an unrelated topic that only lexically overlaps", async () => {
+	for (const f of entryFiles()) unlinkSync(path.join(entriesDir, f));
+	await memory.rememberTool.execute("t", {
+		topic: "Orchid watering schedule",
+		content:
+			"water weekly; unrelated notes mention torus memory improvement candidates summary notes plan follow together",
+	});
+	const lexical = await memory.rememberTool.execute("t", {
+		topic: "torus memory improvement candidates summary notes plan follow together",
+		content: "a fresh unrelated note that merely shares generic vocabulary",
+	});
+	assert.doesNotMatch(
+		toolText(lexical),
+		/already remembered as/,
+		"generic body-word overlap must not redirect the write",
+	);
+	assert.match(toolText(lexical), /remembered \(/);
+});
+
 test("memoryContextBlock orders pinned first, then relevance, then newest", () => {
 	for (const f of entryFiles()) unlinkSync(path.join(entriesDir, f));
 	writeRawEntry(

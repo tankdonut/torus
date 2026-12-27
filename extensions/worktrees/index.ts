@@ -397,7 +397,13 @@ export async function performMerge(
 			],
 			signal,
 		);
-		if (!commit.ok) return { ok: false, error: `squash commit failed: ${commit.stderr}` };
+		if (!commit.ok) {
+			await runGit(repoRoot, ["reset", "--hard", "HEAD"]);
+			return {
+				ok: false,
+				error: `squash commit failed: ${commit.stderr} — staged merge content was reset (--hard HEAD), the primary checkout is clean again; fix the hook and re-call worktree_merge`,
+			};
+		}
 	}
 
 	// Tree-identity proof: the branch provably exists verbatim on main.

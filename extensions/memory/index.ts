@@ -23,6 +23,7 @@ import { TORUS_MARKER } from "../markers.ts";
 import {
 	cachedEntry,
 	ENTRIES_DIR,
+	findDuplicateEntry,
 	listEntries,
 	MEMORY_ROOT,
 	type MemoryEntry,
@@ -543,9 +544,7 @@ export function applyDreamProposal(
 	for (const entry of entries.slice(0, cap)) {
 		// unscoped on purpose (unlike the remember tool): dreamer proposals may be
 		// global, and cross-project near-duplicates dilute the same injection slots
-		const duplicate = scoreEntries(entry.topic, existing).find(
-			(r) => r.entry.topic.toLowerCase() === entry.topic.toLowerCase() || r.score >= 8,
-		);
+		const duplicate = findDuplicateEntry(entry.topic, existing);
 		if (duplicate) {
 			writeEntry(entry.topic, entry.body, entry.tags, entry.project, {
 				existingFile: duplicate.entry.file,
@@ -719,11 +718,12 @@ export const rememberTool = defineTool({
 		const global = params.scope === "global";
 		const scope = global ? "global" : projectSlug(process.cwd());
 		// dedup guard: duplicates dilute injection slots; an exact-topic or
-		// high-overlap match blocks the write unless force updates it in place
-		const duplicate = scoreEntries(
+		// topically-agreed high-overlap match blocks the write unless force
+		// updates it in place
+		const duplicate = findDuplicateEntry(
 			topic,
 			scoped(listEntries(), process.cwd(), global ? "global" : "project"),
-		).find((r) => r.entry.topic.toLowerCase() === topic.toLowerCase() || r.score >= 8);
+		);
 		if (duplicate && !params.force) {
 			return {
 				content: [

@@ -176,6 +176,27 @@ export function scoreEntries(query: string, entries: MemoryEntry[]): ScoredEntry
 		.sort((a, b) => b.score - a.score || b.entry.file.localeCompare(a.entry.file));
 }
 
+/**
+ * Duplicate predicate shared by the remember tool and dream-proposal apply.
+ * An exact-topic hit (case-insensitive) always matches, but a high lexical
+ * score only counts as a duplicate when it also shows topical agreement: at
+ * least one needle word (>2 chars) in the entry's topic or tags, not just its
+ * body. Long topics carry generic words, so body-only overlap must not
+ * redirect a write onto an unrelated entry. Full-text scoring stays in
+ * scoreEntries for recall and search ranking.
+ */
+export function findDuplicateEntry(query: string, entries: MemoryEntry[]): ScoredEntry | undefined {
+	const needle = query.toLowerCase().trim();
+	if (needle.length === 0) return undefined;
+	const words = needle.split(/\s+/).filter((word) => word.length > 2);
+	return scoreEntries(query, entries).find((r) => {
+		if (r.entry.topic.toLowerCase() === needle) return true;
+		if (r.score < 8) return false;
+		const topical = `${r.entry.topic}\n${r.entry.tags.join(" ")}`.toLowerCase();
+		return words.some((word) => topical.includes(word));
+	});
+}
+
 export function readProfile(): string {
 	try {
 		return readFileSync(PROFILE_FILE, "utf8").trim();

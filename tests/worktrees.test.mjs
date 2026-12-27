@@ -539,6 +539,38 @@ test("merge keeps the event loop alive (blocking spawns would freeze the TUI)", 
 	assert.ok(ticks >= 10, `event loop starved during merge (only ${ticks} ticks in 1.5s+)`);
 });
 
+test("a failed squash commit resets the staged merge content, leaving the primary checkout clean", async () => {
+	assert.equal((await performCreate(repo, "feat/hook-reject")).ok, true);
+	const wt = worktreePath(repo, "feat/hook-reject");
+	writeFileSync(path.join(wt, "hr.txt"), "hr\n");
+	commitAll(wt, "hook reject marker");
+
+	const hooksDir = mkdtempSync(path.join(tmpdir(), "torus-wt-hooks-"));
+	const hook = path.join(hooksDir, "pre-commit");
+	writeFileSync(hook, "#!/bin/sh\necho hook rejected >&2\nexit 1\n");
+	chmodSync(hook, 0o755);
+	sh(repo, ["config", "core.hooksPath", hooksDir]);
+
+	try {
+		const merge = await performMerge(repo, "feat/hook-reject", { subject: "feat: hook reject" });
+		assert.equal(merge.ok, false, JSON.stringify(merge));
+		assert.match(merge.error, /hook rejected/, "original commit stderr surfaced");
+		assert.match(merge.error, /reset/);
+		assert.match(merge.error, /clean/);
+		assert.equal(
+			sh(repo, ["status", "--porcelain"]).stdout,
+			"",
+			"staged merge content reset: index and tree clean",
+		);
+	} finally {
+		sh(repo, ["config", "--unset", "core.hooksPath"]);
+	}
+
+	const retry = await performMerge(repo, "feat/hook-reject", { subject: "feat: hook reject" });
+	assert.equal(retry.ok, true, JSON.stringify(retry));
+	rmSync(hooksDir, { recursive: true, force: true });
+});
+
 test("merge teardownCommand runs inside the worktree before removal", async () => {
 	assert.equal((await performCreate(repo, "feat/merge-teardown")).ok, true);
 	const wt = worktreePath(repo, "feat/merge-teardown");

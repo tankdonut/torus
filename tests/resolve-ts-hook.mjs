@@ -12,11 +12,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 process.env.TORUS_NOTIFY = "0";
 
 // The suite must run with main-session semantics no matter which shell invokes
-// it: an agent-spawned shell carries TORUS_ENGINE_CHILD=1 (child sessions are
-// no-ops for spooling and auto-titling) and its dispatcher's TORUS_STATE_DIR
-// pin, which would otherwise steer projectStateDir at real user state.
+// it: an agent-spawned shell carries the harness env of its parent session —
+// TORUS_ENGINE_CHILD=1 (child sessions are no-ops for spooling and
+// auto-titling), TORUS_STATE_DIR pinned at the dispatcher's project state
+// (steers projectStateDir at real user state), plus the scratch/engine/home
+// pins, NODE_COMPILE_CACHE, and PI_* which leak the session's identity into
+// spawned children.
 delete process.env.TORUS_ENGINE_CHILD;
 delete process.env.TORUS_STATE_DIR;
+delete process.env.TORUS_SCRATCH_DIR;
+delete process.env.TORUS_ENGINE_BIN;
+delete process.env.TORUS_ROOT;
+delete process.env.NODE_COMPILE_CACHE;
+for (const envKey of Object.keys(process.env)) {
+	if (envKey.startsWith("PI_")) delete process.env[envKey];
+}
 
 // Credential-gated model resolution is presence-only (hasCredential never reads
 // the value), so every test file sees a consistent provider surface whether the
