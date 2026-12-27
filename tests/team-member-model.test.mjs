@@ -176,6 +176,11 @@ test("team_respawn refuses a persisted spec whose member model no longer resolve
 		status: "active",
 		parentSession: "sess-oldpin",
 	});
+	assert.equal(
+		registry.getTeam(teamId)?.members[0]?.model,
+		"zai/not-a-model",
+		"the rehydrated record keeps the stale pin for display",
+	);
 	registry.resetRegistryForTesting();
 	spawned.length = 0;
 	const tools = [];

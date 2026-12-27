@@ -259,3 +259,36 @@ test("session_start under flash: off-chain models move to the fast head, on-chai
 	);
 	delete process.env["TORUS_FLASH"];
 });
+
+test("session_start under flash with no credentialed fast model leaves the session untouched, chip painted", async () => {
+	process.env["TORUS_FLASH"] = "1";
+	const saved = Object.fromEntries(CREDENTIAL_KEYS.map((key) => [key, process.env[key]]));
+	const savedAgentDir = process.env["PI_CODING_AGENT_DIR"];
+	const emptyAgentDir = mkdtempSync(path.join(tmpdir(), "torus-flash-empty-agent-"));
+	for (const key of CREDENTIAL_KEYS) delete process.env[key];
+	// The credential gate also reads the engine's auth.json and models.json in
+	// the agent dir; an empty dir makes every provider unavailable regardless
+	// of this machine's logins.
+	process.env["PI_CODING_AGENT_DIR"] = emptyAgentDir;
+	try {
+		torusChips().clear();
+		const h = harness({ provider: "zai", id: "glm-5.4", contextWindow: 128000 });
+		await startSession(h);
+		assert.deepEqual(h.setModelCalls, [], "no credentialed fast model: no pin, no crash");
+		assert.deepEqual(h.notifies, []);
+		assert.equal(
+			torusChips().get(modelFallback.FLASH_STATUS_KEY),
+			"<accent>flash</accent>",
+			"the chip still marks the mode",
+		);
+	} finally {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+		if (savedAgentDir === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+		else process.env["PI_CODING_AGENT_DIR"] = savedAgentDir;
+		rmSync(emptyAgentDir, { recursive: true, force: true });
+		delete process.env["TORUS_FLASH"];
+	}
+});
