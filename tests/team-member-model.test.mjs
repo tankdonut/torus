@@ -148,7 +148,10 @@ test("an empty member model string is unset: no refusal, the member default land
 		{
 			name: "blankmodel",
 			objective: "test objective",
-			members: [{ name: "scout", agent: "explorer", model: "" }],
+			members: [
+				{ name: "scout", agent: "explorer", model: "" },
+				{ name: "scoutws", agent: "explorer", model: "   " },
+			],
 		},
 		undefined,
 		undefined,
@@ -163,6 +166,11 @@ test("an empty member model string is unset: no refusal, the member default land
 		"zai/glm-5.3-flash",
 		"empty string resolves to the member default",
 	);
+	assert.equal(
+		delegationModels.scoutws,
+		"zai/glm-5.3-flash",
+		"whitespace-only string resolves to the member default",
+	);
 });
 
 test("team_respawn refuses a persisted spec whose member model no longer resolves, before any spawn", async () => {
@@ -172,14 +180,25 @@ test("team_respawn refuses a persisted spec whose member model no longer resolve
 	teamRuntime.writeTeamSpec(teamId, {
 		name: "oldpin",
 		objective: "test objective",
-		members: [{ name: "scout", agent: "explorer", model: "zai/not-a-model" }],
+		members: [
+			{ name: "scout", agent: "explorer", model: "zai/not-a-model" },
+			{ name: "blankws", agent: "explorer", model: "   " },
+		],
 		status: "active",
 		parentSession: "sess-oldpin",
 	});
+	const rehydrated = Object.fromEntries(
+		(registry.getTeam(teamId)?.members ?? []).map((member) => [member.name, member.model]),
+	);
 	assert.equal(
-		registry.getTeam(teamId)?.members[0]?.model,
+		rehydrated.scout,
 		"zai/not-a-model",
 		"the rehydrated record keeps the stale pin for display",
+	);
+	assert.equal(
+		rehydrated.blankws,
+		"zai/glm-5.3-flash",
+		"a whitespace-only pin displays as the member default, like every spawn path",
 	);
 	registry.resetRegistryForTesting();
 	spawned.length = 0;

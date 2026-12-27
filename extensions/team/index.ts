@@ -767,7 +767,7 @@ async function finishMemberDelegation(
  * refuses it before any spawn.
  */
 function recordedMemberModel(model: string | undefined): string {
-	if (!model) return DEFAULT_MEMBER_MODEL;
+	if (!model || model.trim() === "") return DEFAULT_MEMBER_MODEL;
 	return resolveRequestedModel(model) ?? model;
 }
 
