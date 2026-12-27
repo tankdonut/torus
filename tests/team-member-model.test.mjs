@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -105,6 +105,66 @@ test("member model shorthands resolve before records are written", async () => {
 	const spawnedModels = Object.fromEntries(spawned.map((s) => [s.spec.name, s.spec.model]));
 	assert.equal(spawnedModels.captain, "zai/glm-5.4", "spawner receives the resolved model");
 	assert.equal(spawnedModels.pinned, "zai/glm-5.4", "explicit ids reach the engine unchanged");
+});
+
+test("team_create refuses a member model outside the available models before any record or spawn", async () => {
+	registry.resetRegistryForTesting();
+	spawned.length = 0;
+	const result = await createTool().execute(
+		"call",
+		{
+			name: "badpin",
+			objective: "test objective",
+			members: [{ name: "scout", agent: "explorer", model: "zai/not-a-model" }],
+		},
+		undefined,
+		undefined,
+		{ sessionManager: { getSessionId: () => "sess-badpin" } },
+	);
+	assert.equal(result.isError, true, "refused");
+	assert.match(
+		result.content[0].text,
+		/^Invalid model "zai\/not-a-model"\. Valid: primary, fast \(chain shorthands\), /,
+		"the refusal is runDelegation's Invalid model text",
+	);
+	assert.match(result.content[0].text, /\(member "scout"\)$/, "naming the member");
+	assert.equal(spawned.length, 0, "nothing spawned");
+	assert.equal(registry.listDelegations().length, 0, "no registry row");
+	assert.equal(registry.listExternalRuns().length, 0, "no fleet row");
+	const teamsDir = path.join(HOME, "teams");
+	const onDisk = existsSync(teamsDir) ? readdirSync(teamsDir) : [];
+	assert.equal(
+		onDisk.some((entry) => entry.startsWith("badpin-")),
+		false,
+		"no team written",
+	);
+});
+
+test("team_respawn refuses a persisted spec whose member model no longer resolves, before any spawn", async () => {
+	// What a killed parent leaves behind when the pin resolved at creation time
+	// and its provider or chain has since gone away.
+	const teamId = "oldpin-team";
+	teamRuntime.writeTeamSpec(teamId, {
+		name: "oldpin",
+		objective: "test objective",
+		members: [{ name: "scout", agent: "explorer", model: "zai/not-a-model" }],
+		status: "active",
+		parentSession: "sess-oldpin",
+	});
+	registry.resetRegistryForTesting();
+	spawned.length = 0;
+	const tools = [];
+	team.registerTeam({ registerTool: (tool) => tools.push(tool) });
+	const respawn = tools.find((tool) => tool.name === "team_respawn");
+	try {
+		const result = await respawn.execute("call", { team: teamId }, undefined, undefined, undefined);
+		assert.equal(result.isError, true, "refused");
+		assert.match(result.content[0].text, /^Invalid model "zai\/not-a-model"/);
+		assert.equal(spawned.length, 0, "nothing spawned");
+		assert.equal(registry.listDelegations().length, 0, "no registry row");
+	} finally {
+		rmSync(path.join(HOME, "teams", teamId), { recursive: true, force: true });
+	}
 });
 
 test("member role prompt reads the persona from TORUS_ROOT", async () => {

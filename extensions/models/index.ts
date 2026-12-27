@@ -528,3 +528,12 @@ export function resolveRequestedModel(requested: string): string | undefined {
 	if (requested === "primary" || requested === "fast") return memoFilteredChain(requested)[0];
 	return declaredAvailableModels().includes(requested) ? requested : undefined;
 }
+
+/**
+ * The rejection every surface that takes a per-run model override returns
+ * when it names no available model: delegations, fan-out, chain steps, and
+ * team members all refuse with this text, pre-flight, before any spawn.
+ */
+export function invalidModelMessage(requested: string): string {
+	return `Invalid model "${requested}". Valid: primary, fast (chain shorthands), ${availableModels().join(", ")}`;
+}

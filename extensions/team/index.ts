@@ -13,7 +13,11 @@ import {
 import { needsLspClient, needsWebAccess } from "../engine-child.ts";
 import { displayPath, formatCost, projectKey, sleep } from "../fsutil.ts";
 import { MARKER, TORUS_MARKER } from "../markers.ts";
-import { DEFAULT_MEMBER_MODEL, resolveRequestedModel } from "../models/index.ts";
+import {
+	DEFAULT_MEMBER_MODEL,
+	invalidModelMessage,
+	resolveRequestedModel,
+} from "../models/index.ts";
 import { osNotify, shutdownToast } from "../osnotify.ts";
 import { AGENTS, dispatchToolWarning, plannedRunModel } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
@@ -55,6 +59,7 @@ import {
 	notifyUnblocked,
 	readTasksFile,
 	readTeamSpec,
+	resolveMemberModel,
 	spawnMember,
 	type Task,
 	tasksFile,
@@ -755,14 +760,32 @@ async function finishMemberDelegation(
 }
 
 /**
- * Resolve a member's model override the way delegations do: "primary"/"fast"
- * shorthands become their chain heads so fleet rows, run records, and beacons
- * carry a real id instead of the shorthand the engine resolves on its own.
- * Exact ids pass through; unset falls back to the member default.
+ * The model a member shows as when a team rehydrates from disk: the
+ * resolution creation used, minus the refusal. A pin that resolved when the
+ * team was created and no longer does (a credential since removed, a chain
+ * since rewritten) keeps its recorded id on the rebuilt row; a respawn
+ * refuses it before any spawn.
  */
-function normalizeMemberModel(model: string | undefined): string {
+function recordedMemberModel(model: string | undefined): string {
 	if (!model) return DEFAULT_MEMBER_MODEL;
 	return resolveRequestedModel(model) ?? model;
+}
+
+/**
+ * The first member whose model override names no available model: creation
+ * and respawn refuse on it pre-flight, exactly as runDelegation refuses a
+ * per-run override, before a team record, a registry row, or a spawn exists.
+ */
+function memberWithUnavailableModel(
+	members: readonly { name: string; model?: string }[],
+): { name: string; model?: string } | undefined {
+	return members.find(
+		(member) => member.model !== undefined && resolveRequestedModel(member.model) === undefined,
+	);
+}
+
+function unavailableModelText(member: { name: string; model?: string }): string {
+	return `${invalidModelMessage(member.model ?? "")} (member "${member.name}")`;
 }
 
 /**
@@ -786,7 +809,7 @@ async function attachMember(
 	const isCurrentGeneration = () => memberGenerations.get(memberId) === generation;
 	deliberateStops.delete(memberId);
 	memberHasNews.delete(memberId);
-	const model = normalizeMemberModel(spec.model);
+	const model = resolveMemberModel(spec.model);
 	// One registration: the member lives once in the delegation registry, its
 	// origin fields on the record and its log pointed at the team transcript.
 	// A startDelegation throw leaves no phantom run behind.
@@ -964,7 +987,10 @@ const teamCreateTool = defineTool({
 				}),
 				agent: Type.String({ description: "Role prompt: agent name from the roster" }),
 				model: Type.Optional(
-					Type.String({ description: "Override model (default glm-5.3-flash)" }),
+					Type.String({
+						description:
+							"Override model: 'primary' or 'fast' (chain shorthands) or an exact available id (default glm-5.3-flash); an id outside the available models refuses the call",
+					}),
 				),
 				cwd: Type.Optional(Type.String({ description: "Working directory (default: current)" })),
 			}),
@@ -1016,6 +1042,17 @@ const teamCreateTool = defineTool({
 				isError: true,
 			};
 		}
+		const unavailable = memberWithUnavailableModel(params.members);
+		if (unavailable) {
+			return {
+				content: [{ type: "text", text: unavailableModelText(unavailable) }],
+				details: {
+					teamId: undefined as string | undefined,
+					members: undefined as number | undefined,
+				},
+				isError: true,
+			};
+		}
 		const teamId = `${params.name.replace(/[^a-z0-9-]/gi, "-").toLowerCase()}-${Date.now().toString(36)}`;
 		const record: TeamRecord = {
 			id: teamId,
@@ -1051,7 +1088,7 @@ const teamCreateTool = defineTool({
 				id: memberId,
 				name: spec.name,
 				agent: spec.agent,
-				model: normalizeMemberModel(spec.model),
+				model: resolveMemberModel(spec.model),
 				status: "starting" as const,
 				sessionId: null as string | null,
 				startedAt: Date.now(),
@@ -1627,6 +1664,19 @@ const teamRespawnTool = defineTool({
 				isError: true,
 				details: {},
 			};
+		const unavailable = memberWithUnavailableModel(spec.members);
+		if (unavailable) {
+			return {
+				content: [
+					{
+						type: "text",
+						text: `${unavailableModelText(unavailable)} — the team spec names it; recreate the team without the pin to respawn`,
+					},
+				],
+				isError: true,
+				details: {},
+			};
+		}
 		let revived = 0;
 		const revivedNames: string[] = [];
 		for (const member of spec.members) {
@@ -1649,7 +1699,7 @@ const teamRespawnTool = defineTool({
 					id: memberId,
 					name: member.name,
 					agent: member.agent,
-					model: normalizeMemberModel(member.model),
+					model: resolveMemberModel(member.model),
 					status: "starting",
 					sessionId: null,
 					startedAt: Date.now(),
@@ -1709,7 +1759,7 @@ function rehydrateTeam(teamId: string, knownIds: string[] = listTeamIds()): Team
 			id: `${teamId}/${member.name}`,
 			name: member.name,
 			agent: member.agent,
-			model: normalizeMemberModel(member.model),
+			model: recordedMemberModel(member.model),
 			status: "stopped",
 			sessionId: null,
 			startedAt: 0,

@@ -27,7 +27,7 @@ const previousCredentials = Object.fromEntries(
 );
 for (const name of CREDENTIAL_KEYS) process.env[name] = "torus-test-dummy";
 
-const { memberMailbox, memberModelCandidates, spawnMember } = await import(
+const { memberMailbox, memberModelCandidates, resolveMemberModel, spawnMember } = await import(
 	"../extensions/team/team-runtime.ts"
 );
 const { resetFailureMemoForTesting } = await import("../extensions/models/index.ts");
@@ -109,6 +109,27 @@ test("memberModelCandidates: explicit model first, deduped, chain fallback for k
 		"unknown agents fall back to the default member model",
 	);
 	assert.ok(unknown.includes("zai/glm-5.4"), "primary chain backs an unknown role");
+});
+
+test("memberModelCandidates: an exact id that no longer resolves never leads, the fast head does", () => {
+	const stale = memberModelCandidates({
+		name: "probe",
+		agent: "builder",
+		model: "zai/not-a-model",
+	});
+	assert.equal(stale.includes("zai/not-a-model"), false, "an unresolvable id is not a candidate");
+	assert.equal(stale[0], "zai/glm-5.3-flash", "the member default leads instead");
+	assert.ok(stale.includes("zai/glm-5.4"), "the agent's chain still backs the walk");
+});
+
+test("resolveMemberModel: shorthands and available ids resolve, unset defaults, anything else refuses like runDelegation", () => {
+	assert.equal(resolveMemberModel(undefined), "zai/glm-5.3-flash");
+	assert.equal(resolveMemberModel("primary"), "zai/glm-5.4");
+	assert.equal(resolveMemberModel("zai/glm-5.4"), "zai/glm-5.4");
+	assert.throws(
+		() => resolveMemberModel("zai/not-a-model"),
+		/^Error: Invalid model "zai\/not-a-model"\. Valid: primary, fast \(chain shorthands\), /,
+	);
 });
 
 test("spawnMember walks the model chain when the engine dies with zero work", async () => {

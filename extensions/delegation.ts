@@ -34,6 +34,7 @@ import {
 	availableModels,
 	BUILTIN_PROVIDER_ENV_KEYS,
 	fallbackReason,
+	invalidModelMessage,
 	markModelFailed,
 	modelConcurrencyMap,
 	resolveModels,
@@ -1052,7 +1053,7 @@ export async function runDelegation(
 		if (!resolved) {
 			return {
 				ok: false,
-				text: `Invalid model "${requestedModel}". Valid: primary, fast (chain shorthands), ${availableModels().join(", ")}`,
+				text: invalidModelMessage(requestedModel),
 				details: { error: "invalid-model", model: requestedModel },
 				delegationId: null,
 			};

@@ -34,8 +34,10 @@ import {
 	type CredentialSourceOpts,
 	DEFAULT_MEMBER_MODEL,
 	fallbackReason,
+	invalidModelMessage,
 	markModelFailed,
 	resolveModels,
+	resolveRequestedModel,
 } from "../models/index.ts";
 import { AGENTS, ENV_CONVENTION, INFO_HYGIENE } from "../personas.ts";
 import { AGENT_NAME_RE, repoRoot } from "../registry.ts";
@@ -595,6 +597,20 @@ export const _rolePromptForForTesting = rolePromptFor;
  * content into the next prompt, publish outbox deltas to the log. Runs until
  * stopped (control.stop kills the child; the loop exits on child exit).
  */
+/**
+ * Resolve a member's model override the way runDelegation validates its own:
+ * a shorthand or an available exact id becomes a real id, unset falls back
+ * to the member default, and anything else throws the shared `Invalid model`
+ * rejection, so an unavailable model is refused before a team record, a
+ * registry row, or a spawn exists.
+ */
+export function resolveMemberModel(model: string | undefined): string {
+	if (!model) return DEFAULT_MEMBER_MODEL;
+	const resolved = resolveRequestedModel(model);
+	if (resolved === undefined) throw new Error(invalidModelMessage(model));
+	return resolved;
+}
+
 export function memberModelCandidates(
 	spec: MemberSpec,
 	credentialOpts?: CredentialSourceOpts,
@@ -603,8 +619,12 @@ export function memberModelCandidates(
 	// The member default rides the availability-filtered fast head — a
 	// credential-less provider's entry drops instead of burning a bootstrap
 	// attempt, and a chains-section fast override retargets the default. The
-	// static constant only covers the everything-uncredentialed corner.
-	const head = spec.model ?? resolveModels("fast", credentialOpts)[0] ?? DEFAULT_MEMBER_MODEL;
+	// static constant only covers the everything-uncredentialed corner. An
+	// explicit id leads only while it resolves: validation refuses any other
+	// before a spawn, and a spec that slipped past it must not lead with an
+	// unavailable model.
+	const requested = spec.model === undefined ? undefined : resolveRequestedModel(spec.model);
+	const head = requested ?? resolveModels("fast", credentialOpts)[0] ?? DEFAULT_MEMBER_MODEL;
 	return [...new Set([head, ...resolveModels(chain, credentialOpts)])];
 }
 
