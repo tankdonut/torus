@@ -107,6 +107,24 @@ export function parseArgs(argv) {
 	return opts;
 }
 
+export function buildMeta(opts, context) {
+	return {
+		generatedAt: new Date().toISOString(),
+		models: opts.models,
+		engineBin: context.engineBin,
+		enginePin: context.enginePin,
+		torusVersion: context.torusVersion,
+		commit: context.commit,
+		runs: opts.runs,
+		warmup: opts.warmup,
+		timeoutSec: opts.timeoutSec,
+		...(opts.tools ? { tools: opts.tools } : {}),
+		taskCount: context.tasks.length,
+		tasks: context.tasks.map((t) => ({ id: t.id, tier: t.tier })),
+		configs: context.configs,
+	};
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const argv = process.argv.slice(2);
 	const opts = parseArgs(argv);
@@ -152,21 +170,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	);
 	const tasks = selectTasks(opts.tasks);
 	const engineBin = resolveEngineBin();
-	const meta = {
-		generatedAt: new Date().toISOString(),
-		models: opts.models,
+	const meta = buildMeta(opts, {
 		engineBin: engineBinLabel(engineBin, ROOT),
 		enginePin: packageJson.devDependencies?.["@earendil-works/pi-coding-agent"] ?? "unknown",
 		torusVersion: packageJson.version,
 		commit,
-		runs: opts.runs,
-		warmup: opts.warmup,
-		timeoutSec: opts.timeoutSec,
-		tools: opts.tools || undefined,
-		taskCount: tasks.length,
-		tasks: tasks.map((t) => ({ id: t.id, tier: t.tier })),
+		tasks,
 		configs,
-	};
+	});
 
 	// Sidecar history is read up front: a corrupt target fails loud before any
 	// tokens are spent, and prior runs feed the HTML run-history section.

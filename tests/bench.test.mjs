@@ -143,6 +143,26 @@ test("parseArgs and USAGE: --tools maps to opts; importing scripts/bench.mjs run
 	);
 });
 
+test("buildMeta records the tools key when set and omits it when empty", async () => {
+	// The trend-skip in report.mjs keys off meta.tools; this pins the writer
+	// side so a dropped key cannot silently feed A/B runs into the release
+	// trend.
+	const { buildMeta } = await import("../scripts/bench.mjs");
+	const opts = { models: ["zai/glm-5.3-flash"], runs: 3, warmup: 1, timeoutSec: 600 };
+	const context = {
+		engineBin: "node_modules/.bin/pi",
+		enginePin: "1.10.0",
+		torusVersion: "0.27.0",
+		commit: "abc1234",
+		tasks: [{ id: "startup-ping", tier: "trivial" }],
+		configs: ["stock", "torus"],
+	};
+	const withTools = buildMeta({ ...opts, tools: "read,codemode" }, context);
+	assert.equal(withTools.tools, "read,codemode");
+	const without = buildMeta({ ...opts, tools: "" }, context);
+	assert.ok(!("tools" in without), "an empty --tools stays out of the meta");
+});
+
 test("aggregateEventLines matches reduceEngineEvent folded over the same fixtures", () => {
 	const lines = [
 		JSON.stringify({ type: "session", id: "s-bench" }),
