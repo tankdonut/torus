@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m[48;2;37;65;49m
+[39m [3m[38;2;150;160;164m1000: attachSessionId[0m
+ [3m[38;2;150;160;164m1021: updateDelegation[0m
+ [3m[38;2;150;160;164m1067: setDelegationModel[0m
+ [3m[38;2;150;160;164m1072: finishDelegation[0m
+ [3m[38;2;150;160;164m1140: RECORD_TEXT_CAP[0m
+ [3m[38;2;150;160;164m1160: parseLastTurnText[0m
+ [3m[38;2;150;160;164m1177: readFullRecordText[0m
+ [3m[38;2;150;160;164m1193: rehydrateFromLogs[0m
+ [3m[38;2;150;160;164m1421: recoverRun[0m
+ [3m[38;2;150;160;164m1448: recoverSession[0m
+ [3m[38;2;150;160;164m1541: type SessionEndReason[0m
+ [3m[38;2;150;160;164m1561: registryShutdown[0m
 
+ [3m[38;2;150;160;164mThat's 64 exports total for registry.ts.[0m
 
- [1m[38;2;222;224;225m$ grep -n -B3 "^export \(function\|const\|async function\|interface\|type\)" extensions/registry.ts | grep -v "^--$" | sed -n '1,200p'
-[0m[48;2;37;65;49m [1m[38;2;222;224;225m| grep -E "^\d+[-:]" | head -150[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 30s)[39m
+ [3m[38;2;150;160;164mFor updateRunRecord I should verify the doc comment quickly — lines 580-592. Actually, I have enough context; the name and the
+[0m [3m[38;2;150;160;164msurrounding code (beacon store writes) make it clear. But to be safe and accurate, let me do one quick grep for its doc comment.
+[0m [3m[38;2;150;160;164mActually, I'll just do a quick read of lines 575-617. It's a small extra read; worth the accuracy.[0m
 
- [38;2;157;165;169mgrep: warning: stray \ before d[39m
+ [3m[38;2;150;160;164mActually, I've already done 3 rounds of reads. One more small read is fine.[0m
 
-
-[49m [3m[38;2;150;160;164mI still need to check the middle exports of fsutil (displayPath, maskPath, maskText — I saw line numbers but not bodies; I read lines
-[0m [3m[38;2;150;160;164m1-400 first read but the middle was truncated; I have docstrings for torusHome through scratchDir.
-[0m [3m[38;2;150;160;164mdisplayPath/maskPath/maskText/readJson/writeJson bodies were in the truncated region — but I know their purpose from names and
-[0m [3m[38;2;150;160;164mcontext: displayPath (probably ~-tilde-ify), maskPath (mask absolute paths to relative), maskText (replace paths in text), readJson
-[0m [3m[38;2;150;160;164m(best-effort read with fallback), writeJson (atomic). Let me grab those docstrings quickly.[0m
-
- [3m[38;2;150;160;164mAlso need registry docstrings for later exports. Let me grep with context.[0m
+ One last small read to confirm the [38;2;167;152;215mupdateRunRecord[39m doc comment I only saw the tail of.
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225m$ sed -n '200,310p' extensions/fsutil.ts; echo ====; sed -n '585,900p' extensions/registry.ts[0m[38;2;157;165;169m[48;2;37;65;49m (timeout 30s)[39m
-
- [38;2;157;165;169m... (426 earlier lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
- [38;2;157;165;169m   agent: string,[39m
- [38;2;157;165;169m   model: string,[39m
-
- [38;2;157;165;169m[torus recovery] The command output failed JSON validation. Echo the payload to a file, inspect it with jq (jq . file or jq 'keys'),
-[39m [38;2;157;165;169mfix the structure, and re-parse — never hand-retype large JSON from memory.[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:586-615[39m
 
 
 [38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠏ live[39m [38;2;126;136;142mt4 · 18.9k→526 · $0.004 · 20s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mzai/glm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt5 · 44.9k→2.4k · $0.010 · 50s · j/k scroll · g/G ends[39m
+[38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2b8e3-6ccb-74f6-85a4-c18cb3d26efb[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

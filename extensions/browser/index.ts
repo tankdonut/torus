@@ -985,7 +985,7 @@ class FleetBrowser implements Component {
 		const who = record.handle
 			? `@${sanitizeRender(record.handle)} (${sanitizeRender(record.agent)})`
 			: sanitizeRender(record.agent);
-		const head = `${theme.bold("torus fleet")} ${theme.fg("dim", "·")} ${theme.fg(entityColor(record.handle ?? record.agent), who)}${badge} ${theme.fg("dim", sanitizeRender(shortModel(record.model)))} ${statusIcon} ${stats}${theme.fg("dim", " · j/k scroll · g/G ends")}`;
+		const head = `${theme.bold("torus fleet")} ${theme.fg("dim", "·")} ${theme.fg(entityColor(record.handle ?? record.agent), who)}${badge} ${theme.fg("dim", sanitizeRender(record.model))} ${statusIcon} ${stats}${theme.fg("dim", " · j/k scroll · g/G ends")}`;
 		return this.statusHeader(head, theme, width, buttons, record.sessionId ?? "no session");
 	}
 
@@ -1012,7 +1012,7 @@ class FleetBrowser implements Component {
 				durationMs: externalRunAgeSeconds(run) * 1000,
 			}),
 		);
-		const head = `${theme.bold("torus fleet")} ${theme.fg("dim", "·")} ${theme.fg(entityColor(run.handle ?? run.label), `@${sanitizeRender(run.handle ?? run.label)}`)}${badge} ${run.model ? theme.fg("dim", sanitizeRender(shortModel(run.model))) : ""} ${statusIcon} ${stats}${theme.fg("dim", " · j/k scroll · g/G ends")}`;
+		const head = `${theme.bold("torus fleet")} ${theme.fg("dim", "·")} ${theme.fg(entityColor(run.handle ?? run.label), `@${sanitizeRender(run.handle ?? run.label)}`)}${badge} ${run.model ? theme.fg("dim", sanitizeRender(run.model)) : ""} ${statusIcon} ${stats}${theme.fg("dim", " · j/k scroll · g/G ends")}`;
 		return this.statusHeader(
 			head,
 			theme,

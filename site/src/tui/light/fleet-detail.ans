@@ -1,32 +1,32 @@
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m [3m[38;2;150;160;164msetDelegationModel, finishDelegation, RECORD_TEXT_CAP. Those were in the truncated middle (824–1140). Grep them specifically.[0m
+[39m[48;2;37;65;49m
 
- One truncated middle band remains (lines ~824–1140). Pulling those doc comments:
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:232-571[39m
+
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:590-849[39m
+
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:850-1149[39m
+
+
+
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1150-1609[39m
+
+
+[49m [3m[38;2;150;160;164mOne truncated section remains: lines ~1356-1516, containing [0m[38;2;167;152;215mrecoverRun[3m[38;2;150;160;164m (1421) and [0m[38;2;167;152;215mrecoverSession[3m[38;2;150;160;164m (1448) exports. Let me read that gap
+[0m [3m[38;2;150;160;164mto summarize them accurately.[0m
+
+ One gap remains around the recoverRun/recoverSession exports.
 
 [48;2;37;65;49m
- [1m[38;2;222;224;225mgrep[0m[48;2;37;65;49m [38;2;167;152;215m/^export (function|const|async function|interface)
-[39m [38;2;167;152;215m(registerTeam|setTeamsHydrator|getTeam|listTeams|dropTeam|repoRoot|listDelegations|resetRegistryForTesting|DelegationStartOptions|star
-[39m [38;2;167;152;215mtDelegation|appendAction|attachSessionId|updateDelegation|setDelegationModel|finishDelegation|RECORD_TEXT_CAP)/[38;2;157;165;169m in
-[39m [38;2;157;165;169mextensions/registry.ts[39m
-
- [38;2;157;165;169mregistry.ts-820- function teams(): Map<string, TeamRecord> {[39m
- [38;2;157;165;169mregistry.ts-821-    return sharedState(TEAMS_KEY, () => new Map<string, TeamRecord>());[39m
- [38;2;157;165;169mregistry.ts-822- }[39m
- [38;2;157;165;169mregistry.ts-823- [39m
- [38;2;157;165;169mregistry.ts:824: export function registerTeam(record: TeamRecord): void {[39m
- [38;2;157;165;169mregistry.ts-825-    teams().set(record.id, record);[39m
- [38;2;157;165;169mregistry.ts-826- }[39m
- [38;2;157;165;169mregistry.ts-827- [39m
- [38;2;157;165;169mregistry.ts-828- /**[39m
- [38;2;157;165;169mregistry.ts-832-  */[39m
- [38;2;157;165;169mregistry.ts-833- let teamsHydrator: (() => void) | null = null;[39m
- [38;2;157;165;169mregistry.ts-834- [39m
- [38;2;157;165;169mregistry.ts-835- /** Install (or clear) the first-read hook; see getTeam and listTeams. */[39m
- [38;2;157;165;169mregistry.ts:836: export function setTeamsHydrator(hydrate: (() => void) | null): void {[39m
- [38;2;157;165;169mregistry.ts-837-    teamsHydrator = hydrate;
-[39m [38;2;157;165;169m... (105 more lines,[39m [38;2;126;136;142mctrl+o[38;2;157;165;169m to expand)[39m
+ [1m[38;2;222;224;225mread[0m[48;2;37;65;49m [38;2;167;152;215mextensions/registry.ts[38;2;205;154;34m:1390-1489[39m
 
 
 [38;2;205;154;34m[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mglm-5.3-flash[39m [38;2;205;154;34m⠧ live[39m [38;2;126;136;142mt4 · 33.7k→1.2k · $0.006 · 50s · j/k scroll · g/G ends · [38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[39m
+[1m[39mtorus fleet[0m [38;2;126;136;142m·[39m [38;2;205;154;34mexplorer[39m [38;2;126;136;142mzai/glm-5.3-flash[39m [38;2;205;154;34m⠦ live[39m [38;2;126;136;142mt10 · 35.6k→688 · $0.012 · 50s · j/k scroll · g/G ends[39m
+[38;2;167;152;215m[s] steer[38;2;126;136;142m · [38;2;234;127;129m[x] stop[38;2;126;136;142m · [38;2;167;152;215m[esc] back[38;2;126;136;142m · 01a2b8e1-eac9-7397-9979-9b982bd910be[39m
 [38;2;205;154;34m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
