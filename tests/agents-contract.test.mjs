@@ -100,7 +100,16 @@ function toolEntryProblem(entry) {
 	return "is not a name in the inventory and not an allowed pattern (mcp__<server>__* or lsp_*) — verify in a live child, then extend KNOWN_TOOLS";
 }
 
-const KNOWN_FIELDS = new Set(["name", "description", "chain", "mode", "tools", "aliases", "model"]);
+const KNOWN_FIELDS = new Set([
+	"name",
+	"description",
+	"chain",
+	"mode",
+	"tools",
+	"aliases",
+	"model",
+	"sandbox",
+]);
 
 // Port artifacts and phantom conventions inherited from earlier persona prompts
 // (docs/reference/agents.md "No phantom tools"), plus literal \uXXXX escape sequences —

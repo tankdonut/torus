@@ -46,12 +46,55 @@ test("rejects files without frontmatter or without description", () => {
 	assert.equal(parseAgentFile("x.md", "---\nname: x\n---\nbody"), null);
 });
 
+test("sandbox: ro and full parse onto the AgentDef", () => {
+	const ro = parseAgentFile("watcher.md", "---\ndescription: x\nsandbox: ro\n---\nbody");
+	assert.ok(ro);
+	assert.equal(ro.sandbox, "ro");
+	const full = parseAgentFile("watcher.md", "---\ndescription: x\nsandbox: full\n---\nbody");
+	assert.ok(full);
+	assert.equal(full.sandbox, "full");
+});
+
+test("sandbox: unknown value drops the field and emits a notice naming the file and value", () => {
+	const captured = [];
+	const original = console.error;
+	console.error = (...args) => captured.push(args.map(String).join(" "));
+	try {
+		const def = parseAgentFile("watcher.md", "---\ndescription: x\nsandbox: bogus\n---\nbody");
+		assert.ok(def);
+		assert.equal(def.sandbox, undefined);
+	} finally {
+		console.error = original;
+	}
+	assert.equal(captured.length, 1, `expected exactly one notice, got ${captured.length}`);
+	assert.ok(captured[0].includes("watcher.md"), `notice must name the file, got: ${captured[0]}`);
+	assert.ok(
+		captured[0].includes("bogus"),
+		`notice must name the dropped value, got: ${captured[0]}`,
+	);
+});
+
+test("sandbox: value-less key and absent key leave no field", () => {
+	const valueless = parseAgentFile("watcher.md", "---\ndescription: x\nsandbox:\n---\nbody");
+	assert.ok(valueless);
+	assert.equal(valueless.sandbox, undefined);
+	const absent = parseAgentFile("watcher.md", "---\ndescription: x\n---\nbody");
+	assert.ok(absent);
+	assert.equal(absent.sandbox, undefined);
+});
+
 test("repo roster invariants: current agents load, leader present, librarian carries research alias", () => {
 	assert.ok(AGENTS.length >= 5, `expected >=5 agents, got ${AGENTS.length}`);
 	const leader = AGENTS.find((a) => a.name === "leader");
 	assert.ok(leader, "leader persona missing");
 	const librarian = AGENTS.find((a) => a.name === "librarian");
 	assert.ok(librarian?.commandAliases?.includes("research"), "librarian alias research missing");
+});
+
+test("existing agent fixtures carry no sandbox field (key not yet set on any roster file)", () => {
+	for (const agent of AGENTS) {
+		assert.equal(agent.sandbox, undefined, `${agent.promptFile}: unexpected sandbox field`);
+	}
 });
 
 test("dispatchToolWarning: task naming a tool outside the persona's allowlist warns, with wildcard coverage honored", async () => {

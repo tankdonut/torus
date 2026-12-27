@@ -35,6 +35,7 @@ export interface AgentDef {
 	tools?: string[];
 	commandAliases?: string[];
 	model?: string;
+	sandbox?: "ro" | "full";
 }
 
 const AGENTS_DIR = path.join(repoRoot(), "agents");
@@ -50,6 +51,15 @@ export function parseAgentFile(fileName: string, raw: string): AgentDef | null {
 	const explicitModel = fields.get("model")?.trim();
 	const name = fields.get("name") ?? path.basename(fileName, ".md");
 	if (!AGENT_NAME_RE.test(name)) return null;
+	const sandboxValue = fields.get("sandbox");
+	let sandbox: "ro" | "full" | undefined;
+	if (sandboxValue === "ro" || sandboxValue === "full") {
+		sandbox = sandboxValue;
+	} else if (sandboxValue) {
+		console.error(
+			`torus: ${fileName}: dropping unknown sandbox value "${sandboxValue}" (expected ro|full)`,
+		);
+	}
 	return {
 		name,
 		description,
@@ -60,6 +70,7 @@ export function parseAgentFile(fileName: string, raw: string): AgentDef | null {
 		tools: tools.length > 0 ? tools : undefined,
 		commandAliases: aliases.length > 0 ? aliases : undefined,
 		model: explicitModel && explicitModel.length > 0 ? explicitModel : undefined,
+		sandbox,
 	};
 }
 
