@@ -107,7 +107,26 @@ test("buildArgs: --tools whitelist appends to the torus argv only; stock and the
 	assert.deepEqual(buildArgs("stock", model, prompt, root, "read,grep"), bareStock);
 });
 
-test("parseArgs and USAGE: --tools maps to opts; importing scripts/bench.mjs runs nothing", async () => {
+test("the bench entry keeps its main-module guard: losing it re-executes the real bench on import", () => {
+	// A guard regression turns every import of scripts/bench.mjs into a full
+	// bench run (parseArgs on the runner argv, then a spawnSync self re-exec),
+	// so the parseArgs import test below would hang instead of failing. This
+	// static check fails in milliseconds instead; the import test carries a
+	// timeout as its behavioral backstop.
+	const entrySource = readFileSync(
+		path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "bench.mjs"),
+		"utf8",
+	);
+	assert.match(
+		entrySource,
+		/if \(process\.argv\[1\] && path\.resolve\(process\.argv\[1\]\) === fileURLToPath\(import\.meta\.url\)\)/,
+		"the main-module guard must wrap the executable body",
+	);
+});
+
+test("parseArgs and USAGE: --tools maps to opts; importing scripts/bench.mjs runs nothing", {
+	timeout: 5000,
+}, async () => {
 	// The entry guards its executable body behind the main-module check, so a
 	// bare import must not parse process.argv, re-exec, or spawn anything.
 	const { parseArgs, USAGE } = await import("../scripts/bench.mjs");
