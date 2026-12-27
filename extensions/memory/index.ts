@@ -16,7 +16,7 @@ import { Type } from "typebox";
 import { knobBoolean, knobNumber, parseZeroDisables } from "../config/knobs.ts";
 import { isTorusContextText } from "../context-block.ts";
 import { parseFrontmatter } from "../frontmatter.ts";
-import { readJson, splitList, writeJson } from "../fsutil.ts";
+import { readJson, splitList, writeFileIfAbsent, writeJson } from "../fsutil.ts";
 import { gitEnv } from "../git-env.ts";
 import { incognitoActive, incognitoSweep } from "../incognito.ts";
 import { TORUS_MARKER } from "../markers.ts";
@@ -152,9 +152,8 @@ function ensureStore(): void {
 	memoryStats.storeSetups += 1;
 	const gitignore = path.join(MEMORY_ROOT, ".gitignore");
 	const wanted = ".dream-state\n.reflect-state\n.git-errors.log\n.githooks\n";
-	if (!existsSync(gitignore)) {
-		writeFileSync(gitignore, wanted, "utf8");
-	} else {
+	const created = writeFileIfAbsent(gitignore, wanted, "utf8");
+	if (!created.wrote && statSync(gitignore, { throwIfNoEntry: false })?.isFile()) {
 		const current = readFileSync(gitignore, "utf8");
 		const missing = wanted.split("\n").filter((line) => line.length > 0 && !current.includes(line));
 		if (missing.length > 0) {

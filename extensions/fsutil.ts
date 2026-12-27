@@ -313,6 +313,36 @@ export function readJson<T>(file: string, fallback: T): T {
 	}
 }
 
+/**
+ * Creation-only write for predictable paths that never follows a symbolic
+ * link. `existsSync` reports a dangling symlink as absent, so an
+ * `if (!existsSync(target)) writeFileSync(target, …)` init follows a planted
+ * link and writes wherever it points — an arbitrary-file write. Here any
+ * occupied name (regular file or symlink, dangling included) counts as
+ * present, and the `wx` flag fails closed on a link planted between the
+ * lstat and the write.
+ */
+export function writeFileIfAbsent(
+	target: string,
+	data: string,
+	options?: BufferEncoding | { encoding?: BufferEncoding; mode?: number },
+): { wrote: boolean } {
+	const opts = typeof options === "string" ? { encoding: options } : (options ?? {});
+	if (lstatSync(target, { throwIfNoEntry: false }) !== undefined) return { wrote: false };
+	mkdirSync(path.dirname(target), { recursive: true });
+	try {
+		writeFileSync(target, data, {
+			encoding: opts.encoding,
+			mode: opts.mode,
+			flag: "wx",
+		});
+		return { wrote: true };
+	} catch (error) {
+		if (!hasCode(error, "EEXIST")) throw error;
+		return { wrote: false };
+	}
+}
+
 /** Atomically write `data` as pretty-printed JSON, creating parent dirs. */
 export function writeJson(file: string, data: unknown): void {
 	mkdirSync(path.dirname(file), { recursive: true });

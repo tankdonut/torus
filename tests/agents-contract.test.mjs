@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -263,6 +263,108 @@ test("child agents follow the canonical skeleton section order", () => {
 			expected,
 			`${file}: H2 sections must be Role, Boundaries, Tools, Process, Output, (Failure,) Discipline — no other H2s (docs/reference/agents.md)`,
 		);
+	}
+});
+
+// Child-loadability cross-check: KNOWN_TOOLS proves a name is real somewhere
+// in the repo, but childExtensionArgs defines what a spawned child actually
+// loads — a grant outside that surface is a phantom: --tools whitelists it,
+// yet no child can ever call it. These tests derive the spawn surface from
+// the childExtensionArgs return value instead of a second hand-list.
+const { childExtensionArgs, WEB_ACCESS_TOOLS } = await import("../extensions/engine-child.ts");
+
+const CHILD_BUILTINS = new Set([
+	"read",
+	"bash",
+	"powershell",
+	"edit",
+	"write",
+	"grep",
+	"find",
+	"ls",
+]);
+const WEB_ACCESS = new Set(WEB_ACCESS_TOOLS);
+
+function extensionToolNames(dir) {
+	const entry = path.join(dir, "index.ts");
+	if (!existsSync(entry)) return [];
+	const sources = [readFileSync(entry, "utf8")];
+	for (const match of sources[0].matchAll(/from "\.\/([^"]+\.ts)"/g)) {
+		const local = path.join(dir, match[1] ?? "");
+		if (existsSync(local)) sources.push(readFileSync(local, "utf8"));
+	}
+	const names = [];
+	for (const source of sources) {
+		for (const match of source.matchAll(/name: "([^"]+)"/g)) names.push(match[1] ?? "");
+	}
+	return names;
+}
+
+const CHILD_DIRS = [];
+{
+	const args = childExtensionArgs(root);
+	for (let i = 0; i + 1 < args.length; i++) {
+		if (args[i] === "--extension") CHILD_DIRS.push(path.dirname(args[i + 1] ?? ""));
+	}
+}
+assert.ok(CHILD_DIRS.length > 0, "childExtensionArgs returned no --extension dirs");
+
+// tool name -> extension dir that registers it, for the whole repo's
+// extensions (child set + the rest), so a failure can name where the
+// phantom tool actually lives
+const REGISTRATIONS = new Map();
+const ALL_EXTENSION_DIRS = readdirSync(path.join(root, "extensions"), { withFileTypes: true })
+	.filter((e) => e.isDirectory())
+	.map((e) => path.join(root, "extensions", e.name));
+for (const dir of [...CHILD_DIRS, ...ALL_EXTENSION_DIRS]) {
+	for (const name of extensionToolNames(dir)) {
+		if (!REGISTRATIONS.has(name)) REGISTRATIONS.set(name, dir);
+	}
+}
+
+const mcpDir = CHILD_DIRS.find((d) => d === path.join(root, "extensions", "mcp"));
+assert.ok(mcpDir, "the child extension set must include the mcp extension");
+const MCP_SERVERS = new Set(
+	[
+		...readFileSync(path.join(mcpDir, "index.ts"), "utf8").matchAll(
+			/registerMcpServer\("([^"]+)"/g,
+		),
+	].map((m) => m[1] ?? ""),
+);
+
+test("every granted tool is loadable in a spawned child", () => {
+	for (const { file, raw } of files) {
+		const def = parseAgentFile(file, raw);
+		assert.ok(def);
+		for (const tool of def.tools ?? []) {
+			if (CHILD_BUILTINS.has(tool)) continue;
+			if (WEB_ACCESS.has(tool)) continue; // pi-web-access loads exactly when the whitelist names one of its tools
+			if (LSP_GRANT.test(tool)) continue; // pi-lsp-client loads for any lsp_* grant
+			if (MCP_SERVER_GLOB.test(tool)) continue; // server registration checked below
+			const source = REGISTRATIONS.get(tool);
+			assert.ok(
+				source && CHILD_DIRS.includes(source),
+				source
+					? `${file}: tool "${tool}" is a phantom grant — it registers in ${path.relative(root, source)}, which childExtensionArgs never loads, so no spawned child can call it`
+					: `${file}: tool "${tool}" is a phantom grant — no extension in this repo registers it, and it is not a child built-in`,
+			);
+		}
+	}
+});
+
+test("mcp__ grants name a server the child mcp extension registers", () => {
+	for (const { file, raw } of files) {
+		const def = parseAgentFile(file, raw);
+		assert.ok(def);
+		for (const tool of def.tools ?? []) {
+			const match = tool.match(/^mcp__([a-z0-9_]+)__/);
+			if (!match) continue;
+			const server = match[1] ?? "";
+			assert.ok(
+				MCP_SERVERS.has(server),
+				`${file}: "${tool}" grants MCP server "${server}" but extensions/mcp/index.ts registers only ${[...MCP_SERVERS].sort().join(", ")} — phantom grant, a child never sees that server`,
+			);
+		}
 	}
 });
 

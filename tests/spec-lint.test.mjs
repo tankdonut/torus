@@ -544,6 +544,45 @@ test("F-task row inside the final verification wave: clean", () => {
 	assert.equal(run.status, 0, `expected exit 0, got ${run.status}\nstdout:\n${run.stdout}`);
 });
 
+// A revision wave appended after the final verification wave parses in file
+// order after the F-task rows, so the work parser's next-task pointer skips
+// its rows during execution; the lint rejects the appended heading and any
+// non-F row sitting after the final verification wave's heading.
+test("a wave heading appended after the final verification wave: exit 1 naming the heading and its rows", () => {
+	const content = PLAN.replace(
+		"## Decisions\nNone.",
+		"## Decisions\nNone.\n\n### Wave 5 — revised\n\n- [ ] 3. Late revision task\n  Files: extensions/specgrammar.ts\n  Acceptance: the revision lands\n  Executor: builder\n",
+	);
+	const finalWaveLine = lineOf(PLAN, "### Final verification wave");
+	expectViolation(
+		"appended-revision-wave",
+		[
+			[
+				"## Decisions\nNone.",
+				"## Decisions\nNone.\n\n### Wave 5 — revised\n\n- [ ] 3. Late revision task\n  Files: extensions/specgrammar.ts\n  Acceptance: the revision lands\n  Executor: builder\n",
+			],
+		],
+		[
+			`${lineOf(content, "### Wave 5 — revised")}: wave heading after the final verification wave — revision waves must be inserted before it (line ${finalWaveLine})`,
+			`${lineOf(content, "- [ ] 3. Late revision task")}: task row after the final verification wave is not an F-task`,
+		],
+	);
+});
+
+test("a revision wave inserted before the final verification wave: exit 0", () => {
+	const file = path.join(dir, "revision-before-final.md");
+	writeFileSync(
+		file,
+		PLAN.replace(
+			"### Final verification wave",
+			"### Wave 3 — revised\n\n- [ ] 3. Late revision task\n  Files: extensions/specgrammar.ts\n  Acceptance: the revision lands\n  Executor: builder\n\n### Final verification wave",
+		),
+		"utf8",
+	);
+	const run = runLint([file]);
+	assert.equal(run.status, 0, `expected exit 0, got ${run.status}\nstdout:\n${run.stdout}`);
+});
+
 test("no Stopping condition section: exit 1", () => {
 	expectViolation(
 		"no-stopping",
@@ -658,6 +697,28 @@ test("two rows carrying one id report the repeated id at the second row; a row w
 		lintSpec(loose).every((v) => v.line === 0),
 		"rows without an id are never duplicates",
 	);
+});
+
+test("a wave heading appended after the final verification wave is reported at the heading's line, a non-F row after it at the row's line", () => {
+	const md = `${EDGES}\n### Wave 3 — revised\n\n- [ ] 5. Late\n  Acceptance: none\n`;
+	assert.deepEqual(lintSpec(md), [
+		{
+			line: lineOf(md, "### Wave 3 — revised"),
+			message: `wave heading after the final verification wave — revision waves must be inserted before it (line ${lineOf(md, "### Final verification wave")})`,
+		},
+		{
+			line: lineOf(md, "- [ ] 5. Late"),
+			message: "task row after the final verification wave is not an F-task",
+		},
+	]);
+});
+
+test("a revision wave inserted before the final verification wave lints clean", () => {
+	const md = EDGES.replace(
+		"### Final verification wave",
+		"### Wave 3 — revised\n\n- [ ] 5. Five\n  Acceptance: none\n\n### Final verification wave",
+	);
+	assert.deepEqual(lintSpec(md), []);
 });
 
 test("a Blocked by line naming an earlier row: exit 0", () => {

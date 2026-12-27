@@ -21,7 +21,15 @@ import {
 	tallyHasDeadTail,
 } from "../engine-child.ts";
 import { stripFrontmatter } from "../frontmatter.ts";
-import { projectKey, projectStateDir, readJson, sleep, torusHome, writeJson } from "../fsutil.ts";
+import {
+	projectKey,
+	projectStateDir,
+	readJson,
+	sleep,
+	torusHome,
+	writeFileIfAbsent,
+	writeJson,
+} from "../fsutil.ts";
 import {
 	type CredentialSourceOpts,
 	DEFAULT_MEMBER_MODEL,
@@ -180,8 +188,7 @@ export function memberMailbox(teamId: string, member: string): string {
 	const dir = path.join(teamDir(teamId), "mailboxes", member);
 	mkdirSync(dir, { recursive: true });
 	for (const file of ["inbox.md", "outbox.md"]) {
-		const target = path.join(dir, file);
-		if (!existsSync(target)) writeFileSync(target, "", "utf8");
+		writeFileIfAbsent(path.join(dir, file), "", "utf8");
 	}
 	return dir;
 }
@@ -547,7 +554,7 @@ export async function updateTasksFile(
 }
 
 async function rolePromptFor(spec: MemberSpec, teamId: string, objective: string): Promise<string> {
-	const agentsDir = path.resolve(import.meta.dirname, "../../agents");
+	const agentsDir = path.join(repoRoot(), "agents");
 	let raw: string | null = null;
 	if (AGENT_NAME_RE.test(spec.agent)) {
 		try {
@@ -578,6 +585,9 @@ ${INFO_HYGIENE}
 PROTOCOL each cycle: finish current instruction, then read your inbox for new messages. Act on each message in order. Report outcomes by appending to your outbox (one block per report, with a timestamp line). Update the tasklist when you claim or complete work. Do not ask for permission to act within the objective — surface blockers in your outbox instead.
 </team-protocol>`;
 }
+
+/** Test-only seam: the persona dir and fallback live inside rolePromptFor; see repoRoot for why TORUS_ROOT anchors it. */
+export const _rolePromptForForTesting = rolePromptFor;
 
 /**
  * Spawns a persistent team member: a long-lived RPC-mode engine child driven

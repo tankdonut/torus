@@ -170,6 +170,7 @@ export function lintSpec(markdown: string): SpecLintViolation[] {
 	const violations: SpecLintViolation[] = [];
 	const add = (line: number, message: string) => violations.push({ line, message });
 	const plan = parseSpec(markdown);
+	const lines = normalizeLines(markdown);
 
 	if (plan.waves.length === 0 && plan.finalWaveLine === null) add(0, "no wave heading");
 	if (plan.tasks.length === 0) add(0, "no column-zero task row");
@@ -215,8 +216,29 @@ export function lintSpec(markdown: string): SpecLintViolation[] {
 
 	if (plan.finalWaveLine === null) {
 		add(0, "no final verification wave section");
-	} else if (!plan.finalTasks.some(isFTask)) {
-		add(plan.finalWaveLine, "final verification wave has no F-task row");
+	} else {
+		if (!plan.finalTasks.some(isFTask)) {
+			add(plan.finalWaveLine, "final verification wave has no F-task row");
+		}
+		// Parse order follows the file, so a wave heading appended after the
+		// final verification wave parses as a later wave whose rows sit after
+		// every F-task row; the work parser's next-task pointer reaches them
+		// only after the final wave, and execution silently skips them. The
+		// grammar inserts revision waves before that heading instead, and only
+		// F-task rows may follow it.
+		for (const task of plan.tasks) {
+			if (task.line > plan.finalWaveLine && !isFTask(task)) {
+				add(task.line, "task row after the final verification wave is not an F-task");
+			}
+		}
+		for (let i = plan.finalWaveLine; i < lines.length; i += 1) {
+			if (NUMBERED_WAVE_HEADING_RE.test(lines[i] ?? "")) {
+				add(
+					i + 1,
+					`wave heading after the final verification wave — revision waves must be inserted before it (line ${plan.finalWaveLine})`,
+				);
+			}
+		}
 	}
 
 	if (!plan.sections.has(STOPPING_CONDITION_SECTION)) add(0, "no Stopping condition section");

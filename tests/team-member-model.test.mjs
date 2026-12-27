@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -28,6 +28,7 @@ process.env.RADIUS_API_KEY = "torus-test-dummy";
 
 const registry = await import("../extensions/registry.ts");
 const team = await import("../extensions/team/index.ts");
+const teamRuntime = await import("../extensions/team/team-runtime.ts");
 
 registry.setCustomSender(() => {});
 
@@ -104,4 +105,43 @@ test("member model shorthands resolve before records are written", async () => {
 	const spawnedModels = Object.fromEntries(spawned.map((s) => [s.spec.name, s.spec.model]));
 	assert.equal(spawnedModels.captain, "zai/glm-5.4", "spawner receives the resolved model");
 	assert.equal(spawnedModels.pinned, "zai/glm-5.4", "explicit ids reach the engine unchanged");
+});
+
+test("member role prompt reads the persona from TORUS_ROOT", async () => {
+	const root = mkdtempSync(path.join(tmpdir(), "torus-agents-root-"));
+	try {
+		mkdirSync(path.join(root, "agents"), { recursive: true });
+		writeFileSync(
+			path.join(root, "agents", "reviewer.md"),
+			[
+				"---",
+				"name: reviewer",
+				"description: fixture persona",
+				"chain: primary",
+				"---",
+				"",
+				"FIXTURE-REVIEWER-BODY torus-root-persona-resolution-marker",
+				"",
+			].join("\n"),
+		);
+		const prev = process.env.TORUS_ROOT;
+		process.env.TORUS_ROOT = root;
+		try {
+			const prompt = await teamRuntime._rolePromptForForTesting(
+				{ name: "captain", agent: "reviewer" },
+				"team-fixture",
+				"fixture objective",
+			);
+			assert.ok(
+				prompt.includes("FIXTURE-REVIEWER-BODY torus-root-persona-resolution-marker"),
+				"role prompt carries the persona body resolved from TORUS_ROOT",
+			);
+			assert.ok(!prompt.includes("ROLE: reviewer"), "AGENT_NAME_RE match found a persona file");
+		} finally {
+			if (prev === undefined) delete process.env.TORUS_ROOT;
+			else process.env.TORUS_ROOT = prev;
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });

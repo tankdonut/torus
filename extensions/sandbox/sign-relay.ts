@@ -52,6 +52,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { runChild } from "../child-run.ts";
+import { writeFileIfAbsent } from "../fsutil.ts";
 
 export interface SignRelayOptions {
 	/** Pre-created private dir; all relay state (watcher side) lives under it. */
@@ -181,7 +182,7 @@ class HostSignRelay implements SignRelay {
 		// Fail-fast marker: wrappers invoked after stop() exit immediately
 		// instead of polling until their timeout. Cleared by the next start().
 		if (existsSync(this.scratchDir)) {
-			writeFileSync(this.stoppedMarkerPath, "");
+			writeFileIfAbsent(this.stoppedMarkerPath, "");
 		}
 	}
 
