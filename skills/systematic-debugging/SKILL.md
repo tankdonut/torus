@@ -82,12 +82,14 @@ You MUST complete each phase before proceeding to the next, and run the Cleanup 
    # Layer 1: env resolution
    node -e 'console.log("[DEBUG-a4f2] env keys:", Object.keys(process.env).filter(k=>k.startsWith("TORUS")).join(","))'
    # Layer 2: launcher argument passing
-   node --experimental-strip-types runtime/bin/torus.mjs --version 2>&1 | sed "s/^/[DEBUG-a4f2] /" | head -5
+   node --experimental-strip-types runtime/bin/torus.mjs --version 2>&1 | sed "s/^/[DEBUG-a4f2] /"
    # Layer 3: spawned child stderr/stdout wiring
    # (add a temporary stderr tee tagged [DEBUG-a4f2] at the spawn boundary, run once, remove)
    ```
 
    **This reveals:** which layer fails (env ✓, resolution ✓, spawn ✗) instead of which layer you assumed.
+
+   Collect evidence in full: never pipe an evidence-gathering command through `head` or `tail`. Truncation is acceptable when reviewing output, never when collecting evidence, where the full result set is the point. When grepping logs for error literals, filter by level (WARN/ERROR) and inspect timestamps rather than trusting substring match counts: your own command text can end up embedded in a logged line and match itself.
 
 5. **Trace Data Flow**
 

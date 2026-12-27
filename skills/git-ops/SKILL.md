@@ -79,12 +79,14 @@ Commit only the user's requested changes. Preserve unrelated dirty work.
 6. Stage by path or hunk so each commit contains only its atomic group.
 7. Before each commit, verify `git diff --staged --stat` and enough staged diff to prove the group is right.
 8. Commit with the detected style. After each commit, verify `git log -1 --oneline`.
+9. Treat a failed hook as corrupted staging state, not as a paused commit. After any failed pre-commit or hook, check `git show --stat HEAD` before the next commit: a failed hook leaves the first commit's files staged, and the next commit sweeps them under the wrong subject. Repair with a soft reset, then re-commit by explicit path.
 
 Grouping rules:
 
 - Split different features, modules, generated artifacts, config, docs, and test-only changes unless they are inseparable.
 - Keep generated files with the source change that produced them when omitting them would leave the repo inconsistent.
 - Never hide failing or unrelated changes inside a broad commit.
+- Park non-target files when a stash-based hook runs. Stashes skip untracked files, so staging a large refactor in parts vets a chimera tree: new untracked files sit in the worktree while the old importers are reverted. Commit a complete clean tree, and keep lockfiles at HEAD until the commit that introduces the new imports.
 
 Final report: list commit hashes, messages, and any remaining uncommitted files.
 

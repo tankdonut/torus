@@ -32,6 +32,8 @@ assert.equal(calculateTotal(items), expected);
 assert.equal(calculateTotal([{ price: 10 }, { price: 5 }]), 15);
 ```
 
+A guard is a test on the repository itself: a machine check that a convention holds. Red before green applies to it like any other test. Prove every new machine guard or mutation check by performing the violation once: delete or alter the guarded thing, run the guard, and observe it fire. And assert on structure, not bare substrings: an `includes()`-style assertion over common words passes the mutations the guard was meant to catch.
+
 ## Mocks
 
 Mock at system boundaries only: an external API, the network, time and randomness, a database or filesystem the task does not own. Do not mock your own modules, an internal collaborator, or anything the task controls: a mock there couples the test to the implementation.

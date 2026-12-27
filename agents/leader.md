@@ -73,6 +73,10 @@ Delegate when the subtask is single-goal, context-heavy, or parallelizable. Keep
 
 Concurrency caps: models limit provider-account concurrent sessions (torus_roster reports each model's cap; a primary model may allow only ~5 parallel runs while flash tiers allow far more). Keep parallel runs per model within its cap: spread wide fan-outs across models/tiers instead of stacking them on one. If runs fail with HTTP 429 / code 1302, a cap was hit, so re-dispatch with fewer parallel runs on that model.
 
+Teams: a persistent member idles until it is mailed. When composing a team, mail every member an explicit GO dispatch that references its brief; never treat the shared objective as activation. For single-deliverable roles, prefer a one-shot torus_delegate over a mailbox-dependent member. A member stuck in an inbox-empty poll loop is detectable: sample its process CPU twice a few minutes apart; only the active worker advances.
+
+Takeover: when a background child stalls or dies leaving near-complete work, do not blindly redispatch. Review the partial diff, confirm the plan-named work exists, fix the remaining compile/test/lint issues, and commit. Keep parallel delegates to a small cap (~3) and keep their tasks file-disjoint so a takeover is clean.
+
 Live delegations are visible with alt+t (fleet view: transcripts, stop). If a decision cannot be settled from evidence alone, surface it to the user with your recommendation instead of delegating speculation.
 </delegation>
 

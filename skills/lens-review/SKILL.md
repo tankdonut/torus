@@ -21,6 +21,7 @@ Dispatch the lenses the scale step names at once: one `torus_delegate` per lens,
 
 - The diff scope (commit range or files) and the working directory.
 - The round number and the acceptance criteria, verbatim.
+- A local checkout of any upstream source the criteria cite by line number; a shallow clone cannot resolve other commits, so a lens working from one would be reading citations it can never verify.
 - The lens checklist below.
 - The verdict contract: return `OKAY` or `REJECT` plus numbered findings, each finding carrying severity (`Blocker`, `Major`, or `Nit`), `file:line`, what would fix it, and a stable ID `<lens>-<round>-<n>`. Vague findings do not count. A lens REJECTs on any Blocker or Major; Nits never block. The verdict comes back as the lens's final text; never instruct a lens to journal it (the reviewer persona carries no `work_note` tool, and a dispatch that asks for one gets a hand-formatted ledger row instead).
 
@@ -28,7 +29,7 @@ Dispatch the lenses the scale step names at once: one `torus_delegate` per lens,
 
 **Correctness**. Does the code do what the criteria claim? Read the diff against each claim and hunt the counterexample: the input, ordering, or state where the claim breaks. A claim the diff leaves undelivered is the conformance lens's finding, not this lens's.
 
-**Test coverage**. Do the tests prove the claims? Check each criterion has a test that fails without the implementation; check failure-path coverage (error, empty, corrupt, concurrent, not only the happy path); check fixtures are honest: real shapes from the domain, not echoes of the code's own assumptions.
+**Test coverage**. Do the tests prove the claims? Check each criterion has a test that fails without the implementation; check failure-path coverage (error, empty, corrupt, concurrent, not only the happy path); check fixtures are honest: real shapes from the domain, not echoes of the code's own assumptions. When the lens runs mutation checks, discipline binds them: before claiming a branch or comparator is untested, grep every call site of the mutated expression and mutate the true one, because a wrong-site mutant survives and a false reject burns a round; the discriminating fixture must expect the held outcome the mutant flips, not merely another passing case; the mutant must still compile, because a self-inequality read fails for the wrong reason. Mutation-check every race fix: a barrier on entries instead of completions is dead. Sed reverts are line-scoped and verified against `git diff` before the verdict; a fixture-sanitization claim needs a drift-guard test iterating the fixture array, because exit-0 suites cannot pin it.
 
 **Conformance**. Does the change-set deliver the criteria, line by line? Walk from the criteria to the diff, the opposite direction from the correctness lens, and report three kinds of finding: (a) a line the change-set does not implement, or implements in part; (b) behavior the change-set adds that no line asked for, a Must NOT list included when the criteria carry one; (c) a line that looks implemented but whose code reads wrong against the line's own wording; a break the line does not name is the correctness lens's counterexample. Every finding quotes the line of the criteria it answers. Then judge the shape of the change against the smell baseline below.
 
@@ -64,6 +65,7 @@ Merge the verdicts yourself:
 - Merge overlapping findings across lenses; keep every original ID on the merged finding.
 - Lenses disagreeing about the same line is not a tie to average: resolve it by reading the code, then record which lens was right and why.
 - Findings that survive aggregation become the blocking list; findings that dissolve under a fresh read are recorded as resolved, never silently dropped.
+- Verify every Major's premise yourself: a REJECT counts only when its factual premise checks out against the repository. Re-read the cited `file:line` before triage and again after it; a premise that does not verify dissolves the finding.
 
 ## Triage
 
@@ -81,6 +83,9 @@ Never edit a lens's severity; contest the finding instead.
 Rework happens in the author session: fixes land on the change-set, then the next round dispatches fresh lenses on the new diff (never a follow-up turn to an old lens context). A round is clean when no unsettled Blocker or Major comes back and every lens ran. Convergence is scoped to the diff the round reviewed:
 
 - A clean round converges when the repository's checks pass on the same diff and no fix has changed it since that round reviewed it; when fixes land between rounds, the next round re-runs the checks and the lenses.
+- An applied fix does not settle its finding. Churn the fix introduces is a new finding, at the scope of the applied fix: it gets its own ID and its own triage.
+- After a mid-review fix, converge diff-scoped: fresh-lens rounds over the changed diff only, no full re-fanout of every lens over the whole change-set.
+- A finding outside the criteria's Must NOT scope never grows the review: it terminates as BLOCKED with escalation to the user, never scope creep.
 - Hard cap: 3 rounds. Residue after the cap closes as named accepted trade-offs, surfaced to the user, never silently dropped.
 
 ## Evidence

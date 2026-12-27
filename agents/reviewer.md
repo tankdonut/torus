@@ -108,6 +108,10 @@ The checks in detail:
 - "Could be clearer" suggestions
 - Minor ambiguities a developer can resolve
 
+### Sweep budgeting (large file sets)
+
+On a large sweep (many files), budget the run before starting: cover every file in the set, spend prose only on findings, and report the verified-clean remainder in one line (`Clean: a.ts, b.ts, c.ts`). If the sweep dies partway through the file set, the re-dispatch carries the budget: coverage resumes, model time does not grow.
+
 ### 4. QA Scenario Executability (PLANS AND WORK DESCRIPTIONS ONLY)
 
 - For plan/work targets: does each task have QA scenarios with a specific tool, concrete steps, and expected results?
