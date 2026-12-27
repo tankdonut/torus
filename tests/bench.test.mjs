@@ -781,3 +781,21 @@ test("committed bench artifacts carry no machine-local absolute home paths", () 
 		);
 	}
 });
+
+test("the committed sidecar parses through parseRunsHistory", () => {
+	// bench-records.json is machine-written; this fails loudly if a corrupted
+	// or schema-drifted file is ever committed, since every consumer reads it
+	// through this parser.
+	const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+	const runs = parseRunsHistory(
+		readFileSync(path.join(root, "docs/bench/bench-records.json"), "utf8"),
+	);
+	assert.ok(
+		Array.isArray(runs) && runs.length >= 6,
+		"the sidecar history carries every committed run",
+	);
+	for (const run of runs) {
+		assert.ok(run.meta && typeof run.meta === "object", "each run carries a meta envelope");
+		assert.ok(Array.isArray(run.records) && run.records.length > 0, "each run carries records");
+	}
+});
