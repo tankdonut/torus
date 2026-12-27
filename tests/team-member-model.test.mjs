@@ -140,6 +140,31 @@ test("team_create refuses a member model outside the available models before any
 	);
 });
 
+test("an empty member model string is unset: no refusal, the member default lands in the record", async () => {
+	registry.resetRegistryForTesting();
+	spawned.length = 0;
+	const result = await createTool().execute(
+		"call",
+		{
+			name: "blankmodel",
+			objective: "test objective",
+			members: [{ name: "scout", agent: "explorer", model: "" }],
+		},
+		undefined,
+		undefined,
+		{ sessionManager: { getSessionId: () => "sess-blank" } },
+	);
+	assert.ok(result.details.teamId, "created, not refused");
+	const delegationModels = Object.fromEntries(
+		registry.listDelegations().map((r) => [r.handle, r.model]),
+	);
+	assert.equal(
+		delegationModels.scout,
+		"zai/glm-5.3-flash",
+		"empty string resolves to the member default",
+	);
+});
+
 test("team_respawn refuses a persisted spec whose member model no longer resolves, before any spawn", async () => {
 	// What a killed parent leaves behind when the pin resolved at creation time
 	// and its provider or chain has since gone away.

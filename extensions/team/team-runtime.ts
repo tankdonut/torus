@@ -605,7 +605,7 @@ export const _rolePromptForForTesting = rolePromptFor;
  * registry row, or a spawn exists.
  */
 export function resolveMemberModel(model: string | undefined): string {
-	if (!model) return DEFAULT_MEMBER_MODEL;
+	if (!model || model.trim() === "") return DEFAULT_MEMBER_MODEL;
 	const resolved = resolveRequestedModel(model);
 	if (resolved === undefined) throw new Error(invalidModelMessage(model));
 	return resolved;

@@ -780,7 +780,10 @@ function memberWithUnavailableModel(
 	members: readonly { name: string; model?: string }[],
 ): { name: string; model?: string } | undefined {
 	return members.find(
-		(member) => member.model !== undefined && resolveRequestedModel(member.model) === undefined,
+		(member) =>
+			member.model !== undefined &&
+			member.model.trim() !== "" &&
+			resolveRequestedModel(member.model) === undefined,
 	);
 }
 
