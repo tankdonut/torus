@@ -98,6 +98,12 @@ test("flashActive: env 1 turns the mode on, other values stay off, an argv flag 
 	process.argv.push("--flash");
 	assert.equal(models.flashActive(), true);
 	process.argv.pop();
+	process.argv.push("--flash=1");
+	assert.equal(models.flashActive(), true, "a --flash=<value> token selects the mode");
+	process.argv.pop();
+	process.argv.push("--flash=0");
+	assert.equal(models.flashActive(), true, "any value selects: values are not read");
+	process.argv.pop();
 	assert.equal(models.flashActive(), false);
 });
 
