@@ -1007,7 +1007,7 @@ test("doctor sandboxCheck: reflects the shared globalThis slot", async () => {
 	try {
 		slot.state = { mode: "off", active: false };
 		assert.equal(sandboxCheck().status, "ok");
-		assert.match(sandboxCheck().detail, /off \(opt-in: TORUS_SANDBOX=full\)/);
+		assert.match(sandboxCheck().detail, /off \(opt-in: TORUS_SANDBOX=full\|ro\)/);
 		slot.state = { mode: "full", active: true };
 		assert.equal(sandboxCheck().status, "ok");
 		assert.match(sandboxCheck().detail, /curated network allowlist/);
@@ -1303,6 +1303,17 @@ test("parseSandboxEnv: TORUS_SANDBOX_DEFAULT, the user policy mode, and ci all o
 		parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "ro" }, undefined, "full").mode,
 		"ro",
 		"the trial default beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "0" }, undefined, "ro").mode,
+		"ro",
+		"the inert off trial default does not suppress the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_AGENT: "critic", TORUS_AUTOMODE_PROFILE: "ci" }, undefined, "ro")
+			.persona,
+		undefined,
+		"under ci the profile (not the tier) decides the mode, so the chip names no source",
 	);
 	assert.equal(
 		parseSandboxEnv({ TORUS_SANDBOX: "off", TORUS_SANDBOX_DEFAULT: "full" }, undefined, "full")

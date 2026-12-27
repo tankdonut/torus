@@ -40,7 +40,7 @@ export function sandboxCheck(): CheckResult {
 	}
 	const { mode, active } = slot.state;
 	if (mode === "off") {
-		return { name: "sandbox", status: "ok", detail: "off (opt-in: TORUS_SANDBOX=full)" };
+		return { name: "sandbox", status: "ok", detail: "off (opt-in: TORUS_SANDBOX=full|ro)" };
 	}
 	if (active) {
 		const detail =

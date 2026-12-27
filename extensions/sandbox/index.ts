@@ -12,7 +12,7 @@
  * failed degrade is fatal instead: every bash tool call is refused while read/edit/write
  * tools stay usable.
  *
- * srt 0.0.77 couples filesystem and network restriction (network is
+ * srt couples filesystem and network restriction (network is
  * schema-required and any defined allowlist activates isolation), so
  * `fs`-only mode is not expressible; the `ro` tier's deny-all rides
  * srt's deniedDomains bare-`*` catch-all (an empty allowedDomains is
@@ -242,8 +242,16 @@ export function parseSandboxEnv(
 			: explicitRo
 				? "ro"
 				: (trialDefault ?? policy?.mode ?? personaTier ?? "off");
+	// The ci trust profile is the top of the stack: it forces full mode over the
+	// explicit knob, the trial default, and the user policy alike (a CI session
+	// must not run unsandboxed just because a lower tier said so). The total
+	// profile resolution never throws — an unrecognized value surfaces via
+	// profileError with the profile resolving to "off".
+	const profileResolution = resolveProfileSource(env);
 	// The tier supplies the mode only when every higher rung abstained; the
 	// persona name then rides the parsed env so the chip can name the source.
+	// Under ci the profile, not the tier, decides the mode, so the chip names
+	// no source.
 	const personaName = (env["TORUS_AGENT"] ?? "").trim();
 	const tierSupplied =
 		!explicitFull &&
@@ -252,14 +260,9 @@ export function parseSandboxEnv(
 		trialDefault === null &&
 		policy?.mode === undefined &&
 		personaTier !== undefined &&
-		personaName.length > 0;
+		personaName.length > 0 &&
+		profileResolution.profile !== "ci";
 	const persona = tierSupplied ? personaName : undefined;
-	// The ci trust profile is the top of the stack: it forces full mode over the
-	// explicit knob, the trial default, and the user policy alike (a CI session
-	// must not run unsandboxed just because a lower tier said so). The total
-	// profile resolution never throws — an unrecognized value surfaces via
-	// profileError with the profile resolving to "off".
-	const profileResolution = resolveProfileSource(env);
 	const mode: SandboxMode = profileResolution.profile === "ci" ? "full" : baseMode;
 	const writableExtras = (env["TORUS_SANDBOX_WRITABLE"] ?? "")
 		.split(":")
