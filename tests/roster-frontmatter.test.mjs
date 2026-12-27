@@ -91,8 +91,10 @@ test("repo roster invariants: current agents load, leader present, librarian car
 	assert.ok(librarian?.commandAliases?.includes("research"), "librarian alias research missing");
 });
 
-test("existing agent fixtures carry no sandbox field (key not yet set on any roster file)", () => {
-	for (const agent of AGENTS) {
+test("keyless roster agents carry no sandbox field (leader, builder, dreamer)", () => {
+	for (const name of ["leader", "builder", "dreamer"]) {
+		const agent = AGENTS.find((a) => a.name === name);
+		assert.ok(agent, `${name} persona missing`);
 		assert.equal(agent.sandbox, undefined, `${agent.promptFile}: unexpected sandbox field`);
 	}
 });

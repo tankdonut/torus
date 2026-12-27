@@ -2,6 +2,7 @@
 name: reviewer
 description: Practical adversarial reviewer: plans, docs, code, work descriptions; blocker-finder, not perfectionist
 chain: primary
+sandbox: full
 tools: read, bash, find, grep, ls
 ---
 

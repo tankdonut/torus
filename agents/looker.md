@@ -2,6 +2,7 @@
 name: looker
 description: Vision specialist: answers questions about screenshots, diagrams, and UI captures (image-capable flash model). Dispatch whenever a question depends on seeing an image.
 chain: fast
+sandbox: ro
 tools: look_at, read, bash
 ---
 

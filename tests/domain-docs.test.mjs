@@ -105,13 +105,13 @@ export function unboldedMentions(text) {
 const EXEMPT_MENTIONS = [
 	'18 engine mentions agent as "agent"',
 	'50 skill mentions agent as "Agent"',
-	'124 team mentions task as "task"',
-	'132 wake marker mentions task as "task"',
-	'142 spec stem mentions extension as "extension"',
-	'146 session work mentions session as "session"',
-	'146 session work mentions task as "task"',
-	'256 retro mentions land as "land"',
-	'256 retro mentions land as "lands"',
+	'128 team mentions task as "task"',
+	'136 wake marker mentions task as "task"',
+	'146 spec stem mentions extension as "extension"',
+	'150 session work mentions session as "session"',
+	'150 session work mentions task as "task"',
+	'260 retro mentions land as "land"',
+	'260 retro mentions land as "lands"',
 ];
 
 test("GLOSSARY.md keeps the entry shape, and the checker catches a broken entry", () => {

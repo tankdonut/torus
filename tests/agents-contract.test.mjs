@@ -182,6 +182,34 @@ test("frontmatter schema: known fields only, valid values, name = filename stem"
 	}
 });
 
+// Persona tiers shipped with the roster: each named agent's default sandbox
+// tier, pinned exactly. leader, builder, and dreamer carry no key on
+// purpose: absence lets the session policy decide, and this pin keeps an
+// accidental key addition visible.
+const SANDBOX_TIERS = {
+	critic: "ro",
+	explorer: "ro",
+	looker: "ro",
+	reviewer: "full",
+	librarian: "full",
+};
+const SANDBOX_KEYLESS = new Set(["leader", "builder", "dreamer"]);
+
+test("persona tiers: named agents carry exactly the pinned sandbox default", () => {
+	for (const { file, raw } of files) {
+		const stem = path.basename(file, ".md");
+		if (!(stem in SANDBOX_TIERS) && !SANDBOX_KEYLESS.has(stem)) continue;
+		const def = parseAgentFile(file, raw);
+		assert.ok(def);
+		const expected = SANDBOX_TIERS[stem];
+		assert.equal(
+			def.sandbox,
+			expected,
+			`${file}: sandbox must be ${expected ?? "absent"} (persona tier drift)`,
+		);
+	}
+});
+
 test("whitelisted agents teach every granted tool in the body", () => {
 	for (const { file, raw } of files) {
 		const def = parseAgentFile(file, raw);

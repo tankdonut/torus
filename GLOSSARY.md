@@ -66,6 +66,10 @@ _Avoid_: notes, cache, the transcript
 How a **session** decides whether a **tool** call needs approval: the default prompt, automode, or bypass.
 _Avoid_: mode alone (a persona, keyword, or executor mode is something else)
 
+**sandbox**:
+The per-command isolation around an **agent**'s `bash` calls: `off`, `ro` (writes confined to tmp and the scratch root, network denied), or `full` (workspace, tmp, and scratch writes, curated exact-host network allowlist). It wraps `bash` only; in-process **tools** run untouched. A **persona tier** is the default tier an **agent** file's frontmatter ships for its **persona**; it is not a **model tier**.
+_Avoid_: jail, container, permission mode (approves calls, the sandbox confines them)
+
 ### Sessions and delegation
 
 **session**:
@@ -89,7 +93,7 @@ The set of **agent** definitions torus parses from its **agent** files: the spec
 _Avoid_: the team, the agents list
 
 **persona**:
-The identity a **session** wears: one per **agent** file, carried into every prompt it sends.
+The identity a **session** wears: one per **agent** file, carried into every prompt it sends. Its frontmatter may carry a **sandbox** tier for **delegated children**.
 _Avoid_: role, character
 
 **agent**:

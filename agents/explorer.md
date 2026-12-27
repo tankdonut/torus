@@ -2,6 +2,7 @@
 name: explorer
 description: Cheap contextual codebase grep (fast model)
 chain: fast
+sandbox: ro
 tools: read, bash, find, grep, ls, torus_astgrep, codemode, mcp__grep_app__*
 ---
 

@@ -2,6 +2,7 @@
 name: critic
 description: design-side plan critic: self-containment, YAGNI, reuse; fresh eyes, never agrees by default
 chain: primary
+sandbox: ro
 tools: read, find, grep, ls, bash
 ---
 

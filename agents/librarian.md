@@ -2,6 +2,7 @@
 name: librarian
 description: External-reference researcher: remote repos, official docs, library internals, OSS usage examples (MCP context7 + grep_app; gh/git/curl via bash)
 chain: fast
+sandbox: full
 tools: read, bash, find, grep, ls, torus_astgrep, torus_sessions, codemode, web_search, fetch_content, mcp__context7__*, mcp__grep_app__*
 aliases: research
 ---
