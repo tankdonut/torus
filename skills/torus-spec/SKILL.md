@@ -53,10 +53,11 @@ Scope ladder first, before any survey; it scales wave count, not structure, and 
    - **Artifact containment**: wave/task IDs, the spec stem, GAP/IS references, and ledger paths are coordination metadata: they live in this spec, the work ledger, and dispatch texts, never in commit messages, code comments, branch names, or any landed artifact. Commits and comments must read as the repo's own work; no acceptance or QA check may require spec markers in history or source.
 
      The checkbox grammar is load-bearing: the `work` tools parse column-zero `- [ ]`/`- [x]` rows for progress, the next task, and the completion gate, never indent a task row, never use a checkbox for non-task detail.
-   - **Final verification wave**: `### Final verification wave` with three checkbox tasks in the same column-zero grammar (`- [ ] F1. <title>`); runs after all waves, all must pass:
+   - **Final verification wave**: `### Final verification wave` with checkbox tasks in the same column-zero grammar (`- [ ] F1. <title>`); runs after all waves, all must pass:
      - F1. Spec-compliance + code-quality review: delegated to `reviewer` with the spec path and landed commits.
      - F2. Stopping-condition QA: the executor exercises the stopping condition on the real surface and captures the named artifact.
      - F3. Ideal-state fidelity: every IS row checked against its evidence; a shortfall becomes a new task, never a note.
+     - F4. Stale-reference sweep, on migration and replacement specs: grep the repo and every agent-facing surface for each name or identifier the change retires; a surviving stale reference becomes a new task, never a note.
    - **Decisions**: every adopted default with rationale, awaiting the report-time validation in step 7.
    - **Open risks**: named, with the trigger that would promote each to a blocker.
 
@@ -69,6 +70,7 @@ Scope ladder first, before any survey; it scales wave count, not structure, and 
 ## Rules
 
 - Every file reference in the spec must be a real path you or a delegate observed.
+- A task whose output derives from observed external behavior cites the observation artifact it derives from, and its `Acceptance:` diffs the output against that artifact where the artifact is machine-checkable; an ideal-state row claims only what an artifact proves.
 - Never invent a verification command: read package.json/Makefile for the repo's real checks.
 - Every task closes a GAP row and every IS row has a proving QA scenario: fill both or the spec is incomplete.
 - Specs are append-only once reviewed: corrections append a "Revision" section; never silently rewrite a reviewed spec.

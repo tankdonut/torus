@@ -54,6 +54,7 @@ Rework happens in the author session: fixes are spec edits, then the next round 
 
 - Converged means ONE clean round on a text whose mechanical pass is green. A fix after a REJECT voids the round: the next round re-runs the mechanical pass and the lenses.
 - Hard cap: 3 rounds. Residue after the cap closes as named accepted trade-offs, surfaced to the user, never silently dropped.
+- Post-cap fixes are never closed unverified: after the author session applies them, it dispatches exactly ONE fresh lens scoped to the post-cap diff (comprehension for wording-only edits, anchor check otherwise), outside the round count. OKAY closes the residue as lens-verified; REJECT reopens the findings into normal triage.
 - An applied fix does not settle a finding: if a fresh lens re-raises it at the same scope, the fix failed; re-open the finding.
 - Churn counts against convergence: a new finding at the exact scope of an applied fix whose revert would resolve it.
 
