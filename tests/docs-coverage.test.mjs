@@ -46,8 +46,24 @@ test("every registered tool/check name in extensions/ appears in docs/reference/
 	}
 });
 
+/**
+ * TORUS_* names the concatenated sources read: bracket literals plus reads
+ * through a same-name const binding (`const X_ENV = "TORUS_X";
+ * process.env[X_ENV]`), which a literal-only match never sees.
+ */
+function extractEnvReads(text) {
+	const consts = new Map(
+		[...text.matchAll(/const ([A-Z][A-Z0-9_]*) = "(TORUS_[A-Z_]+)"/g)].map((m) => [m[1], m[2]]),
+	);
+	const literals = [...text.matchAll(/process\.env\["(TORUS_[A-Z_]+)"\]/g)].map((m) => m[1]);
+	const viaConst = [...text.matchAll(/process\.env\[([A-Z][A-Z0-9_]*)\]/g)]
+		.map((m) => consts.get(m[1]))
+		.filter((v) => v !== undefined);
+	return [...literals, ...viaConst];
+}
+
 test("every TORUS_* env read in extensions/ appears in the docs", () => {
-	const vars = [...sources.matchAll(/process\.env\["(TORUS_[A-Z_]+)"\]/g)].map((m) => m[1]);
+	const vars = extractEnvReads(sources);
 	assert.ok(vars.length > 15, `env-var extraction looks broken (found ${vars.length})`);
 	for (const v of new Set(vars)) {
 		assert.ok(
@@ -55,6 +71,18 @@ test("every TORUS_* env read in extensions/ appears in the docs", () => {
 			`docs/reference/extensions.md or docs/reference/configuration.md missing env var: ${v}`,
 		);
 	}
+});
+
+test("env-read extraction resolves const-indirected reads so they cannot skip the docs check", () => {
+	const fixture = [
+		'export const FOO_ENV = "TORUS_FOO";',
+		'const UNRELATED = "NOT_TORUS";',
+		"process.env[FOO_ENV];",
+		'process.env["TORUS_BAR"];',
+		"process.env[UNBOUND_NAME];",
+		"process.env[UNRELATED];",
+	].join("\n");
+	assert.deepEqual(new Set(extractEnvReads(fixture)), new Set(["TORUS_FOO", "TORUS_BAR"]));
 });
 
 test("every child extension in engine-child.ts appears in the child-set sentence", () => {
