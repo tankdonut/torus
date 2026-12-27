@@ -399,7 +399,9 @@ function historySection(rollup, meta, history) {
 /**
  * Most recent prior sidecar run that measured this model with both configs
  * completing at least one measured run, so the summary can state how the
- * overhead moved since the previous release. Null when no comparable prior
+ * overhead moved since the previous release. Runs that carry a tools
+ * whitelist in their meta are skipped — they measured a different argv, so
+ * they are never the prior-release comparison. Null when no comparable prior
  * run exists (first bench of the model, or only single-config sweeps).
  * @param {Array<{meta: Record<string, unknown>, records: Array<Record<string, unknown>>}>} history
  * @param {string} model
@@ -407,6 +409,7 @@ function historySection(rollup, meta, history) {
 function prevModelTotals(history, model) {
 	for (const run of [...history].reverse()) {
 		const rm = run.meta ?? {};
+		if (rm.tools) continue;
 		const models = Array.isArray(rm.models) ? rm.models : [];
 		if (!models.includes(model)) continue;
 		const tasks = Array.isArray(rm.tasks) ? rm.tasks : [];

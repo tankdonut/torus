@@ -19,15 +19,21 @@ const STDERR_CAP = 4000;
 /**
  * Engine argv for one bench config. Stock is the bare engine in JSON mode;
  * torus appends the canonical child extension set (exactly what delegations
- * get from childExtensionArgs). Unknown configs throw.
+ * get from childExtensionArgs). A truthy `tools` whitelist is appended to
+ * the torus argv only — stock stays bare. Unknown configs throw.
  * @param {string} config
  * @param {string} model
  * @param {string} prompt
  * @param {string} root
+ * @param {string} [tools]
  */
-export function buildArgs(config, model, prompt, root) {
+export function buildArgs(config, model, prompt, root, tools) {
 	const base = ["--mode", "json", "--model", model, "-p", prompt];
-	if (config === "torus") return [...base, ...childExtensionArgs(root)];
+	if (config === "torus") {
+		const args = [...base, ...childExtensionArgs(root)];
+		if (tools) args.push("--tools", tools);
+		return args;
+	}
 	if (config === "stock") return base;
 	throw new Error(`unknown bench config: ${config}`);
 }

@@ -19,7 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const BOOTSTRAP_ENV = "TORUS_BENCH_BOOTSTRAP";
 
-const USAGE = `torus overhead bench — torus vs stock pi token/cost comparison
+export const USAGE = `torus overhead bench — torus vs stock pi token/cost comparison
 
 Usage:
   npm run bench:overhead -- [flags]
@@ -36,6 +36,8 @@ Options:
   --runs N          measured runs per task × config (default: 3)
   --warmup N        warmup runs per task × config, discarded from stats (default: 1)
   --tasks <ids>     comma-separated subset of task ids (default: all)
+  --tools <list>    comma-separated tool names appended to the torus spawn's
+                    argv only (persona-whitelist A/B runs; default: none)
   --stock-only      run only the bare-engine config (no delta rows)
   --torus-only      run only the torus-extension config (no delta rows)
   --timeout <sec>   per-run wall-clock cap, SIGKILL after (default: 600)
@@ -52,12 +54,13 @@ failures are reported and the bench keeps going.
 The bench spawns the real engine and calls the model API — run it with valid
 credentials. The unit tests (tests/bench.test.mjs) never do.`;
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
 	const opts = {
 		models: ["zai/glm-5.3-flash"],
 		runs: 3,
 		warmup: 1,
 		tasks: "",
+		tools: "",
 		stockOnly: false,
 		torusOnly: false,
 		timeoutSec: 600,
@@ -87,6 +90,7 @@ function parseArgs(argv) {
 			if (!Number.isInteger(opts.warmup) || opts.warmup < 0)
 				throw new Error("--warmup must be an integer >= 0");
 		} else if (arg === "--tasks") opts.tasks = next();
+		else if (arg === "--tools") opts.tools = next();
 		else if (arg === "--stock-only") opts.stockOnly = true;
 		else if (arg === "--torus-only") opts.torusOnly = true;
 		else if (arg === "--timeout") {
@@ -103,126 +107,135 @@ function parseArgs(argv) {
 	return opts;
 }
 
-const argv = process.argv.slice(2);
-const opts = parseArgs(argv);
-if (opts.help) {
-	console.log(USAGE);
-	process.exit(0);
-}
-
-if (!process.env[BOOTSTRAP_ENV]) {
-	const hook = pathToFileURL(path.join(ROOT, "tests", "resolve-ts-hook.mjs")).href;
-	const rerun = spawnSync(
-		process.execPath,
-		["--experimental-strip-types", "--import", hook, fileURLToPath(import.meta.url), ...argv],
-		{ stdio: "inherit", env: { ...process.env, [BOOTSTRAP_ENV]: "1" } },
-	);
-	process.exit(rerun.status ?? 1);
-}
-
-const { selectTasks } = await import("./bench/tasks.mjs");
-const { buildSchedule } = await import("./bench/stats.mjs");
-const { CONFIGS, aggregateEventLines, buildArgs, runEngineOnce } = await import(
-	"./bench/engine-run.mjs"
-);
-const { buildHtml, buildMarkdown, engineBinLabel, parseRunsHistory, rollupRecords, serializeRuns } =
-	await import("./bench/report.mjs");
-const { engineChildEnv, resolveEngineBin } = await import("../extensions/engine-child.ts");
-
-const packageJson = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
-const gitCommit = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
-	cwd: ROOT,
-	encoding: "utf8",
-});
-const commit = gitCommit.status === 0 ? gitCommit.stdout.trim() : "unknown";
-
-const configs = CONFIGS.filter((c) =>
-	opts.stockOnly ? c === "stock" : opts.torusOnly ? c === "torus" : true,
-);
-const tasks = selectTasks(opts.tasks);
-const engineBin = resolveEngineBin();
-const meta = {
-	generatedAt: new Date().toISOString(),
-	models: opts.models,
-	engineBin: engineBinLabel(engineBin, ROOT),
-	enginePin: packageJson.devDependencies?.["@earendil-works/pi-coding-agent"] ?? "unknown",
-	torusVersion: packageJson.version,
-	commit,
-	runs: opts.runs,
-	warmup: opts.warmup,
-	timeoutSec: opts.timeoutSec,
-	taskCount: tasks.length,
-	tasks: tasks.map((t) => ({ id: t.id, tier: t.tier })),
-	configs,
-};
-
-// Sidecar history is read up front: a corrupt target fails loud before any
-// tokens are spent, and prior runs feed the HTML run-history section.
-const jsonPath = opts.jsonPath ? path.resolve(opts.jsonPath) : "";
-let sidecarRuns = [];
-if (jsonPath) {
-	let existing = "";
-	try {
-		existing = readFileSync(jsonPath, "utf8");
-	} catch {
-		// no sidecar yet — history starts with this run
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	const argv = process.argv.slice(2);
+	const opts = parseArgs(argv);
+	if (opts.help) {
+		console.log(USAGE);
+		process.exit(0);
 	}
-	if (existing.trim()) sidecarRuns = parseRunsHistory(existing);
-}
 
-const records = [];
-for (const model of opts.models) {
-	const plan = buildSchedule(tasks, configs, opts.runs, opts.warmup);
-	for (const step of plan) {
-		const task = tasks.find((t) => t.id === step.taskId);
-		const args = buildArgs(step.config, model, task.prompt, ROOT);
-		const startedAt = Date.now();
-		const result = await runEngineOnce(
-			engineBin,
-			args,
-			ROOT,
-			step.config === "torus" ? engineChildEnv() : process.env,
-			opts.timeoutSec * 1000,
+	if (!process.env[BOOTSTRAP_ENV]) {
+		const hook = pathToFileURL(path.join(ROOT, "tests", "resolve-ts-hook.mjs")).href;
+		const rerun = spawnSync(
+			process.execPath,
+			["--experimental-strip-types", "--import", hook, fileURLToPath(import.meta.url), ...argv],
+			{ stdio: "inherit", env: { ...process.env, [BOOTSTRAP_ENV]: "1" } },
 		);
-		const ms = Date.now() - startedAt;
-		const aggregate = aggregateEventLines(result.lines);
-		const ok = result.exitCode === 0 && aggregate.turns > 0 && !result.spawnError;
-		const failure = result.spawnError
-			? `spawn failed: ${result.spawnError}`
-			: result.timedOut
-				? `timed out after ${opts.timeoutSec}s`
-				: result.exitCode !== 0
-					? `exit ${result.exitCode}`
-					: "no assistant turn in event stream";
-		records.push({
-			model,
-			taskId: step.taskId,
-			config: step.config,
-			run: step.run,
-			warmup: step.warmup,
-			ok,
-			ms,
-			aggregate,
-			stderr: result.stderr,
-			failure,
-		});
+		process.exit(rerun.status ?? 1);
+	}
+
+	const { selectTasks } = await import("./bench/tasks.mjs");
+	const { buildSchedule } = await import("./bench/stats.mjs");
+	const { CONFIGS, aggregateEventLines, buildArgs, runEngineOnce } = await import(
+		"./bench/engine-run.mjs"
+	);
+	const {
+		buildHtml,
+		buildMarkdown,
+		engineBinLabel,
+		parseRunsHistory,
+		rollupRecords,
+		serializeRuns,
+	} = await import("./bench/report.mjs");
+	const { engineChildEnv, resolveEngineBin } = await import("../extensions/engine-child.ts");
+
+	const packageJson = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+	const gitCommit = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+		cwd: ROOT,
+		encoding: "utf8",
+	});
+	const commit = gitCommit.status === 0 ? gitCommit.stdout.trim() : "unknown";
+
+	const configs = CONFIGS.filter((c) =>
+		opts.stockOnly ? c === "stock" : opts.torusOnly ? c === "torus" : true,
+	);
+	const tasks = selectTasks(opts.tasks);
+	const engineBin = resolveEngineBin();
+	const meta = {
+		generatedAt: new Date().toISOString(),
+		models: opts.models,
+		engineBin: engineBinLabel(engineBin, ROOT),
+		enginePin: packageJson.devDependencies?.["@earendil-works/pi-coding-agent"] ?? "unknown",
+		torusVersion: packageJson.version,
+		commit,
+		runs: opts.runs,
+		warmup: opts.warmup,
+		timeoutSec: opts.timeoutSec,
+		tools: opts.tools || undefined,
+		taskCount: tasks.length,
+		tasks: tasks.map((t) => ({ id: t.id, tier: t.tier })),
+		configs,
+	};
+
+	// Sidecar history is read up front: a corrupt target fails loud before any
+	// tokens are spent, and prior runs feed the HTML run-history section.
+	const jsonPath = opts.jsonPath ? path.resolve(opts.jsonPath) : "";
+	let sidecarRuns = [];
+	if (jsonPath) {
+		let existing = "";
+		try {
+			existing = readFileSync(jsonPath, "utf8");
+		} catch {
+			// no sidecar yet — history starts with this run
+		}
+		if (existing.trim()) sidecarRuns = parseRunsHistory(existing);
+	}
+
+	const records = [];
+	for (const model of opts.models) {
+		const plan = buildSchedule(tasks, configs, opts.runs, opts.warmup);
+		for (const step of plan) {
+			const task = tasks.find((t) => t.id === step.taskId);
+			const args = buildArgs(step.config, model, task.prompt, ROOT, opts.tools);
+			const startedAt = Date.now();
+			const result = await runEngineOnce(
+				engineBin,
+				args,
+				ROOT,
+				step.config === "torus" ? engineChildEnv() : process.env,
+				opts.timeoutSec * 1000,
+			);
+			const ms = Date.now() - startedAt;
+			const aggregate = aggregateEventLines(result.lines);
+			const ok = result.exitCode === 0 && aggregate.turns > 0 && !result.spawnError;
+			const failure = result.spawnError
+				? `spawn failed: ${result.spawnError}`
+				: result.timedOut
+					? `timed out after ${opts.timeoutSec}s`
+					: result.exitCode !== 0
+						? `exit ${result.exitCode}`
+						: "no assistant turn in event stream";
+			records.push({
+				model,
+				taskId: step.taskId,
+				config: step.config,
+				run: step.run,
+				warmup: step.warmup,
+				ok,
+				ms,
+				aggregate,
+				stderr: result.stderr,
+				failure,
+			});
+			console.error(
+				`${ok ? "ok" : "FAIL"} ${model}/${step.taskId}/${step.config} ${step.warmup ? "warmup" : `run ${step.run}/${opts.runs}`} — ${ms}ms, ${aggregate.turns} turn(s), ${aggregate.malformed} malformed line(s)`,
+			);
+		}
+	}
+
+	const rollup = rollupRecords(records, tasks, configs, opts.models);
+	console.log(buildMarkdown(rollup, meta, records, sidecarRuns));
+	if (opts.htmlPath) {
+		writeFileSync(path.resolve(opts.htmlPath), buildHtml(rollup, meta, records, sidecarRuns));
+		console.error(`html report: ${path.resolve(opts.htmlPath)}`);
+	}
+	if (jsonPath) {
+		writeFileSync(jsonPath, serializeRuns([...sidecarRuns, { meta, records }]));
+		const versions = [...sidecarRuns, { meta }].map((r) => r.meta.torusVersion).join(" → ");
 		console.error(
-			`${ok ? "ok" : "FAIL"} ${model}/${step.taskId}/${step.config} ${step.warmup ? "warmup" : `run ${step.run}/${opts.runs}`} — ${ms}ms, ${aggregate.turns} turn(s), ${aggregate.malformed} malformed line(s)`,
+			`json sidecar: ${jsonPath} — ${sidecarRuns.length + 1} run(s) in history (torus ${versions})`,
 		);
 	}
+	process.exit(records.some((r) => !r.ok) ? 1 : 0);
 }
-
-const rollup = rollupRecords(records, tasks, configs, opts.models);
-console.log(buildMarkdown(rollup, meta, records, sidecarRuns));
-if (opts.htmlPath) {
-	writeFileSync(path.resolve(opts.htmlPath), buildHtml(rollup, meta, records, sidecarRuns));
-	console.error(`html report: ${path.resolve(opts.htmlPath)}`);
-}
-if (jsonPath) {
-	writeFileSync(jsonPath, serializeRuns([...sidecarRuns, { meta, records }]));
-	const versions = [...sidecarRuns, { meta }].map((r) => r.meta.torusVersion).join(" → ");
-	console.error(
-		`json sidecar: ${jsonPath} — ${sidecarRuns.length + 1} run(s) in history (torus ${versions})`,
-	);
-}
-process.exit(records.some((r) => !r.ok) ? 1 : 0);

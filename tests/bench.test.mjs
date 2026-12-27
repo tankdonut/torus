@@ -90,6 +90,40 @@ test("buildArgs: stock is the bare JSON-mode argv; torus appends the canonical c
 	);
 });
 
+test("buildArgs: --tools whitelist appends to the torus argv only; stock and the default stay bare", () => {
+	const root = mkdtempSync(path.join(tmpdir(), "torus-bench-tools-"));
+	const prompt = "Read README.md and state the project name.";
+	const model = "zai/glm-5.3-flash";
+	const bareStock = ["--mode", "json", "--model", model, "-p", prompt];
+	const bareTorus = [...bareStock, ...childExtensionArgs(root)];
+	assert.deepEqual(buildArgs("stock", model, prompt, root), bareStock);
+	assert.deepEqual(buildArgs("torus", model, prompt, root), bareTorus);
+	assert.deepEqual(buildArgs("torus", model, prompt, root, ""), bareTorus);
+	assert.deepEqual(buildArgs("torus", model, prompt, root, "read,grep"), [
+		...bareTorus,
+		"--tools",
+		"read,grep",
+	]);
+	assert.deepEqual(buildArgs("stock", model, prompt, root, "read,grep"), bareStock);
+});
+
+test("parseArgs and USAGE: --tools maps to opts; importing scripts/bench.mjs runs nothing", async () => {
+	// The entry guards its executable body behind the main-module check, so a
+	// bare import must not parse process.argv, re-exec, or spawn anything.
+	const { parseArgs, USAGE } = await import("../scripts/bench.mjs");
+	assert.equal(parseArgs([]).tools, "", "--tools defaults to empty");
+	assert.equal(parseArgs(["--tools", "read,grep"]).tools, "read,grep");
+	assert.equal(parseArgs(["--tasks", "t1", "--tools", "read"]).tasks, "t1");
+	assert.ok(
+		USAGE.includes("  --tools <list>    comma-separated tool names appended to the torus spawn's"),
+		"USAGE documents the --tools option",
+	);
+	assert.ok(
+		USAGE.includes("argv only (persona-whitelist A/B runs; default: none)"),
+		"USAGE carries the option's second line",
+	);
+});
+
 test("aggregateEventLines matches reduceEngineEvent folded over the same fixtures", () => {
 	const lines = [
 		JSON.stringify({ type: "session", id: "s-bench" }),
@@ -574,6 +608,60 @@ test("summaryRows: headline totals, overhead delta, and movement vs the prior co
 	assert.deepEqual(prior.ms, ["1,200 ms", "2,200 ms", "+1,000", "+400 vs torus 0.6.0"]);
 	assert.deepEqual(prior.cacheRead, ["500", "500", "0", "0 vs torus 0.6.0"]);
 	assert.deepEqual(prior.cost, ["$0.001", "$0.002", "+$0.001", "$0 vs torus 0.6.0"]);
+});
+
+test("summaryRows: trend lookup skips prior runs that carry a tools whitelist", () => {
+	const { stock, torusOk, warmups } = fixtureDataset();
+	const records = [...warmups, ...stock, ...torusOk];
+	const tasks = [{ id: "t1", tier: "trivial" }];
+	const rollup = rollupRecords(records, tasks, ["stock", "torus"], ["m1"]);
+	const priorAgg = (tokensIn, cost) => ({
+		turns: 2,
+		tokensIn,
+		tokensOut: 30,
+		cacheRead: 500,
+		cacheWrite: 0,
+		cost,
+		malformed: 0,
+	});
+	// Newest comparable run measured a tools whitelist (0.7.0); the trend
+	// must fall back to the older bare run (0.6.0).
+	const history = [
+		{
+			meta: {
+				models: ["m1"],
+				tasks,
+				configs: ["stock", "torus"],
+				torusVersion: "0.6.0",
+			},
+			records: [
+				rec({ config: "stock", run: 1, ms: 900, aggregate: priorAgg(110, 0.001) }),
+				rec({ config: "torus", run: 1, ms: 1500, aggregate: priorAgg(150, 0.002) }),
+			],
+		},
+		{
+			meta: {
+				models: ["m1"],
+				tasks,
+				configs: ["stock", "torus"],
+				torusVersion: "0.7.0",
+				tools: "read,grep",
+			},
+			records: [
+				rec({ config: "stock", run: 1, ms: 100, aggregate: priorAgg(10, 0.0001) }),
+				rec({ config: "torus", run: 1, ms: 200, aggregate: priorAgg(20, 0.0002) }),
+			],
+		},
+	];
+	const rows = Object.fromEntries(summaryRows(rollup, history).map((r) => [r.key, r.cells]));
+	assert.deepEqual(rows.tokensIn, ["120", "220", "+100", "+60 vs torus 0.6.0"]);
+	assert.deepEqual(rows.ms, ["1,200 ms", "2,200 ms", "+1,000", "+400 vs torus 0.6.0"]);
+
+	const onlyTools = [{ ...history[1], records: history[0].records }];
+	const rowsOnlyTools = Object.fromEntries(
+		summaryRows(rollup, onlyTools).map((r) => [r.key, r.cells]),
+	);
+	assert.equal(rowsOnlyTools.tokensIn[3], "first recorded run");
 });
 
 test("buildMarkdown and buildHtml lead with the summary; single-config sweeps skip it", () => {

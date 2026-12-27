@@ -95,6 +95,7 @@ npm run bench:overhead -- --model zai/glm-5.3-flash,zai/glm-5.3
 | `--runs N` | measured runs per task × config (default 3) |
 | `--warmup N` | warmup runs per task × config, discarded from stats (default 1) |
 | `--tasks <ids>` | comma-separated task subset (default: all tasks) |
+| `--tools <list>` | comma-separated tool names appended to the torus spawn's argv only (persona-whitelist A/B runs) |
 | `--stock-only` / `--torus-only` | single-config sweeps (no delta rows) |
 | `--timeout <sec>` | per-run wall-clock cap (default 600) |
 | `--json <path>` | append the run's raw records (warmups included) to the sidecar history; delete the file to start fresh |
