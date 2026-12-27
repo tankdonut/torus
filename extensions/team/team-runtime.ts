@@ -732,6 +732,7 @@ export function spawnMember(
 				},
 				onSettled: () => settleResolve?.(),
 			},
+			spec.agent,
 		);
 	let child = createChild(headModel);
 

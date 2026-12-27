@@ -197,6 +197,7 @@ async function runEngineRpc(
 		pid?: number;
 	}) => void,
 	onSession?: (sessionId: string) => void,
+	agentName?: string,
 ): Promise<SpawnResult> {
 	const engineBin = resolveEngineBin();
 	const result: SpawnResult = {
@@ -221,20 +222,26 @@ async function runEngineRpc(
 		settleResolve = resolve;
 	});
 
-	const child = new RpcChild(engineBin, args, cwd, {
-		onEvent: (event) => {
-			const before = result.usage.turns;
-			consumeEventLine(event, result, onAction);
-			if (onTurn && result.usage.turns > before) {
-				onTurn({
-					text: result.finalText,
-					turns: result.usage.turns,
-					usage: { ...result.usage },
-				});
-			}
+	const child = new RpcChild(
+		engineBin,
+		args,
+		cwd,
+		{
+			onEvent: (event) => {
+				const before = result.usage.turns;
+				consumeEventLine(event, result, onAction);
+				if (onTurn && result.usage.turns > before) {
+					onTurn({
+						text: result.finalText,
+						turns: result.usage.turns,
+						usage: { ...result.usage },
+					});
+				}
+			},
+			onSettled: () => settleResolve?.(),
 		},
-		onSettled: () => settleResolve?.(),
-	});
+		agentName,
+	);
 	onControl?.({
 		stop: () => child.kill(),
 		pid: child.pid,
@@ -296,6 +303,7 @@ async function runEngineJson(
 	onAction?: (line: string) => void,
 	onSpawned?: (stop: () => void, pid: number | undefined) => void,
 	onSession?: (sessionId: string) => void,
+	agentName?: string,
 ): Promise<SpawnResult> {
 	const engineBin = resolveEngineBin();
 	// A stop that aborted the signal before this fallback spawned (an operator
@@ -349,7 +357,7 @@ async function runEngineJson(
 			cwd,
 			shell: false,
 			stdio: ["ignore", "pipe", "pipe"],
-			env: engineChildEnv(),
+			env: engineChildEnv(agentName),
 		});
 		onSpawned?.(() => child.kill("SIGTERM"), child.pid);
 		let buffer = "";
@@ -1183,6 +1191,7 @@ export async function runDelegation(
 						onActionWrapped,
 						(control) => attachControl(delegationId, control),
 						(sessionId) => attachSessionId(delegationId, sessionId),
+						agent.name,
 					);
 				} catch (rpcError) {
 					appendAction(
@@ -1202,6 +1211,7 @@ export async function runDelegation(
 								...(pid !== undefined ? { pid } : {}),
 							}),
 						(sessionId) => attachSessionId(delegationId, sessionId),
+						agent.name,
 					);
 				}
 			})();

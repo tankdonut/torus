@@ -38,13 +38,16 @@ export function childSessionsMode(): ChildSessionsMode {
 /**
  * Environment for spawned engine children. Sets TORUS_ENGINE_CHILD so
  * parent-only extensions (worktree lifecycle tools) skip registration in
- * delegation and team-member sessions. In `separate` mode it also redirects
- * the child's session storage to the state-dir child-sessions root — unless
- * the parent process already carries an explicit PI_CODING_AGENT_SESSION_DIR,
- * which is an operator choice and passes through untouched.
+ * delegation and team-member sessions. When a roster persona name is passed
+ * it also carries TORUS_AGENT, so the child knows which persona it serves.
+ * In `separate` mode it additionally redirects the child's session storage to
+ * the state-dir child-sessions root — unless the parent process already
+ * carries an explicit PI_CODING_AGENT_SESSION_DIR, which is an operator
+ * choice and passes through untouched.
  */
-export function engineChildEnv(): NodeJS.ProcessEnv {
+export function engineChildEnv(agentName?: string): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...process.env, TORUS_ENGINE_CHILD: "1" };
+	if (agentName) env["TORUS_AGENT"] = agentName;
 	if (
 		childSessionsMode() === "separate" &&
 		process.env["PI_CODING_AGENT_SESSION_DIR"] === undefined

@@ -1,12 +1,47 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 // engine-child.ts: JSONL event parse/reduce pair + child extension args.
 // parseEngineEvent/reduceEngineEvent are the same contract the RPC and JSON
 // transports feed through — tally drift here corrupts every fleet readout.
+
+// The TORUS_AGENT harnesses below spawn engine children and write
+// delegation-registry/team state: TORUS_HOME must land before the first
+// extension import (registry and team-runtime derive their roots at module
+// load) so the run stays inside an isolated home. Notify and tmux are pinned
+// off to keep every spawn inside the stub and engine-double boundaries.
+const HOME = mkdtempSync(path.join(tmpdir(), "torus-engine-child-env-"));
+process.env["TORUS_HOME"] = HOME;
+const PREV_ENV = {};
+for (const key of [
+	"ZAI_API_KEY",
+	"OPENCODE_API_KEY",
+	"RADIUS_API_KEY",
+	"TORUS_NOTIFY",
+	"TORUS_TMUX",
+]) {
+	PREV_ENV[key] = process.env[key];
+}
+// Chain resolution credential-gates provider entries: presence-only dummies
+// (nothing reads their values) keep the delegation run hermetic.
+for (const key of ["ZAI_API_KEY", "OPENCODE_API_KEY", "RADIUS_API_KEY"]) {
+	process.env[key] = "torus-test-dummy";
+}
+process.env["TORUS_NOTIFY"] = "0";
+process.env["TORUS_TMUX"] = "0";
+
+after(() => {
+	for (const [key, value] of Object.entries(PREV_ENV)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	rmSync(HOME, { recursive: true, force: true });
+});
 
 const {
 	parseEngineEvent,
@@ -17,6 +52,12 @@ const {
 	needsLspClient,
 } = await import("../extensions/engine-child.ts");
 const { childSessionsRoot, projectKeyFor } = await import("../extensions/fsutil.ts");
+const { syncBuiltinESMExports } = await import("node:module");
+const registry = await import("../extensions/registry.ts");
+const roster = await import("../extensions/roster/index.ts");
+const delegation = await import("../extensions/delegation.ts");
+const runtime = await import("../extensions/team/team-runtime.ts");
+const { RpcChild } = await import("../extensions/rpc.ts");
 
 test("parseEngineEvent accepts JSON objects and rejects junk", () => {
 	assert.deepEqual(parseEngineEvent('{"type":"session","id":"s1"}'), { type: "session", id: "s1" });
@@ -532,6 +573,31 @@ test("engineChildEnv marks the child without clobbering inherited env", () => {
 	}
 });
 
+test("engineChildEnv without an agent name sets no TORUS_AGENT", () => {
+	const ambient = process.env["TORUS_AGENT"];
+	delete process.env["TORUS_AGENT"];
+	try {
+		const env = engineChildEnv();
+		assert.equal(env["TORUS_ENGINE_CHILD"], "1");
+		assert.equal(env["TORUS_AGENT"], undefined, "no name passed → no TORUS_AGENT");
+		assert.equal(engineChildEnv("")["TORUS_AGENT"], undefined, "an empty name is no name");
+	} finally {
+		if (ambient !== undefined) process.env["TORUS_AGENT"] = ambient;
+	}
+});
+
+test("engineChildEnv carries the roster persona name as TORUS_AGENT", () => {
+	const ambient = process.env["TORUS_AGENT"];
+	delete process.env["TORUS_AGENT"];
+	try {
+		const env = engineChildEnv("critic");
+		assert.equal(env["TORUS_AGENT"], "critic");
+		assert.equal(env["TORUS_ENGINE_CHILD"], "1");
+	} finally {
+		if (ambient !== undefined) process.env["TORUS_AGENT"] = ambient;
+	}
+});
+
 // Child-session storage mode (TORUS_CHILD_SESSIONS, default separate): the env
 // children spawn with. A sandboxed TORUS_HOME keeps the state-dir expectation
 // and any ambient config file out of the assertion; every knob var is snapshotted.
@@ -604,4 +670,207 @@ test("unrecognized TORUS_CHILD_SESSIONS values fall back to separate", () => {
 			path.join(home, "state", projectKeyFor(process.cwd()), "child-sessions"),
 		);
 	});
+});
+
+// The env objects below are captured at the spawn boundary: child_process.spawn
+// is patched for the duration of a run and syncBuiltinESMExports() points the
+// name-bound imports in delegation.ts and rpc.ts at the patch (the pattern
+// fsutil-project.test.mjs established for patching builtin exports).
+
+function fakeChild({ exited = false } = {}) {
+	const child = new EventEmitter();
+	child.stdout = new EventEmitter();
+	child.stderr = new EventEmitter();
+	child.stdin = new EventEmitter();
+	child.stdin.writable = true;
+	child.pid = 42424;
+	child.exitCode = exited ? 0 : null;
+	child.signalCode = null;
+	child.killed = false;
+	child.kill = () => true;
+	return child;
+}
+
+/** Patch spawn, run the async body, capture every (bin, args, env) triple. */
+async function captureSpawnsDuring(run) {
+	const real = childProcess.spawn;
+	const captured = [];
+	childProcess.spawn = (bin, args, opts) => {
+		// RPC attempts die on their first command (an already-exited child
+		// refuses sends, the way a non-RPC engine dying on close does); a JSON
+		// child closes after the listeners attach so its spawn settles.
+		const jsonMode = (args ?? []).includes("json");
+		const child = fakeChild({ exited: !jsonMode });
+		captured.push({ bin, args, env: opts?.env });
+		if (jsonMode) setImmediate(() => child.emit("close", 0));
+		return child;
+	};
+	syncBuiltinESMExports();
+	try {
+		return { captured, result: await run() };
+	} finally {
+		childProcess.spawn = real;
+		syncBuiltinESMExports();
+	}
+}
+
+test("delegation spawns carry the dispatched agent's name in the child env", async () => {
+	registry.resetRegistryForTesting();
+	roster.resetFailureMemoForTesting();
+	registry.setCustomSender(() => {});
+	const previousBin = process.env["TORUS_ENGINE_BIN"];
+	process.env["TORUS_ENGINE_BIN"] = "torus-stub-engine";
+	try {
+		const { captured } = await captureSpawnsDuring(() =>
+			delegation.runDelegation("builder", "env probe", undefined, undefined, "sess-agent-env"),
+		);
+		const rpcSpawns = captured.filter((s) => s.args.includes("rpc"));
+		const jsonSpawns = captured.filter((s) => s.args.includes("json"));
+		assert.ok(rpcSpawns.length > 0, "the rpc attempt must reach the spawn boundary");
+		assert.ok(jsonSpawns.length > 0, "the json fallback must reach the spawn boundary");
+		for (const spawn of rpcSpawns) {
+			assert.equal(spawn.env["TORUS_AGENT"], "builder", "rpc child env carries the persona");
+			assert.equal(spawn.env["TORUS_ENGINE_CHILD"], "1");
+		}
+		for (const spawn of jsonSpawns) {
+			assert.equal(spawn.env["TORUS_AGENT"], "builder", "json child env carries the persona");
+			assert.equal(spawn.env["TORUS_ENGINE_CHILD"], "1");
+		}
+	} finally {
+		if (previousBin === undefined) delete process.env["TORUS_ENGINE_BIN"];
+		else process.env["TORUS_ENGINE_BIN"] = previousBin;
+		registry.resetRegistryForTesting();
+		roster.resetFailureMemoForTesting();
+	}
+});
+
+test("RpcChild folds the agent name into the child env", () => {
+	const real = childProcess.spawn;
+	const captured = [];
+	childProcess.spawn = (_bin, _args, opts) => {
+		captured.push(opts?.env);
+		return fakeChild({ exited: true });
+	};
+	syncBuiltinESMExports();
+	try {
+		new RpcChild("torus-stub-engine", ["--mode", "rpc"], process.cwd(), {}, "critic");
+		new RpcChild("torus-stub-engine", ["--mode", "rpc"], process.cwd(), {});
+	} finally {
+		childProcess.spawn = real;
+		syncBuiltinESMExports();
+	}
+	assert.equal(captured.length, 2);
+	assert.equal(captured[0]["TORUS_AGENT"], "critic");
+	assert.equal(captured[0]["TORUS_ENGINE_CHILD"], "1");
+	assert.equal(captured[1]["TORUS_AGENT"], undefined, "no name → no TORUS_AGENT");
+});
+
+// Minimal RPC-mode engine double: dumps its child env at startup, then answers
+// every command and settles after each prompt (the team-protocol harness shape).
+const MEMBER_ENGINE = `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+
+const envFile = process.env["FAKE_ENGINE_ENVFILE"] ?? "/dev/null";
+appendFileSync(
+	envFile,
+	"TORUS_AGENT=" + (process.env["TORUS_AGENT"] ?? "") + "\\nTORUS_ENGINE_CHILD=" + (process.env["TORUS_ENGINE_CHILD"] ?? "") + "\\n",
+	"utf8",
+);
+
+let buffer = "";
+
+const handleLine = (line) => {
+	let command;
+	try {
+		command = JSON.parse(line);
+	} catch {
+		return;
+	}
+	if (command.type !== "get_state" && command.type !== "prompt" && command.type !== "steer") {
+		return;
+	}
+	const response = JSON.stringify({
+		type: "response",
+		id: command.id,
+		data: { sessionId: "fake-session" },
+	});
+	process.stdout.write(response + "\\n");
+	if (command.type !== "get_state") {
+		process.stdout.write(JSON.stringify({ type: "agent_settled" }) + "\\n");
+	}
+};
+
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+	buffer += chunk;
+	let newline = buffer.indexOf("\\n");
+	while (newline !== -1) {
+		handleLine(buffer.slice(0, newline));
+		buffer = buffer.slice(newline + 1);
+		newline = buffer.indexOf("\\n");
+	}
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+function sleep(ms) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function readOrEmpty(file) {
+	try {
+		return readFileSync(file, "utf8");
+	} catch {
+		return "";
+	}
+}
+
+async function waitFor(label, predicate) {
+	const deadline = Date.now() + 30_000;
+	while (!predicate()) {
+		if (Date.now() > deadline) assert.fail(`${label} never happened within 30s`);
+		await sleep(100);
+	}
+}
+
+test("team member children carry spec.agent as TORUS_AGENT", async () => {
+	const teamId = `agent-env-${process.pid}`;
+	const engineDir = path.join(HOME, "engines", teamId);
+	mkdirSync(engineDir, { recursive: true });
+	const engine = path.join(engineDir, "engine.mjs");
+	const envFile = path.join(engineDir, "env.log");
+	writeFileSync(engine, MEMBER_ENGINE, "utf8");
+	chmodSync(engine, 0o755);
+	const previousBin = process.env["TORUS_ENGINE_BIN"];
+	const previousEnvFile = process.env["FAKE_ENGINE_ENVFILE"];
+	process.env["FAKE_ENGINE_ENVFILE"] = envFile;
+	process.env["TORUS_ENGINE_BIN"] = engine;
+	const handle = runtime.spawnMember(
+		teamId,
+		{ name: "critic", agent: "builder" },
+		"env probe",
+		() => {},
+		() => {},
+	);
+	try {
+		await waitFor("the member engine env dump", () =>
+			readOrEmpty(envFile).includes("TORUS_AGENT="),
+		);
+	} finally {
+		if (previousBin === undefined) delete process.env["TORUS_ENGINE_BIN"];
+		else process.env["TORUS_ENGINE_BIN"] = previousBin;
+		if (previousEnvFile === undefined) delete process.env["FAKE_ENGINE_ENVFILE"];
+		else process.env["FAKE_ENGINE_ENVFILE"] = previousEnvFile;
+		handle.stop();
+		await handle.exited;
+	}
+	const dump = readOrEmpty(envFile);
+	const agentLines = dump.split("\n").filter((line) => line.startsWith("TORUS_AGENT="));
+	assert.ok(agentLines.length > 0, "the member engine recorded its child env");
+	for (const line of agentLines) {
+		assert.equal(line, "TORUS_AGENT=builder", "the member child carries spec.agent, not spec.name");
+	}
+	for (const line of dump.split("\n").filter((line) => line.startsWith("TORUS_ENGINE_CHILD="))) {
+		assert.equal(line, "TORUS_ENGINE_CHILD=1");
+	}
 });
