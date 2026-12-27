@@ -6,9 +6,9 @@
  * exports TORUS_FLASH=1 for the spawned engine (the flag overrides any
  * pre-set env value), then forwards the remaining tokens unchanged.
  *
- * Semantics mirror incognito.mjs: both spellings accepted anywhere
- * (`--flash` and `--flash=1`), repeated flags are harmless, and no value
- * token is consumed. The mode itself lives in the engine: every chain
+ * Semantics mirror incognito.mjs: any `--flash` token is accepted anywhere
+ * (`--flash`, `--flash=1`, or any other `--flash=<value>` — the value is
+ * never read), repeated flags are harmless, and no value token is consumed. The mode itself lives in the engine: every chain
  * consumer resolves the primary tier as the fast tier, and each session
  * starts on the fast chain head (extensions/models/index.ts and
  * extensions/model-fallback/index.ts read the variable).

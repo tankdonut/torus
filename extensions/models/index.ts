@@ -109,7 +109,9 @@ function tierChain(
  */
 export function flashActive(): boolean {
 	if ((process.env["TORUS_FLASH"] ?? "") === "1") return true;
-	return process.argv.includes("--flash");
+	return (
+		process.argv.includes("--flash") || process.argv.some((token) => token.startsWith("--flash="))
+	);
 }
 
 /**
