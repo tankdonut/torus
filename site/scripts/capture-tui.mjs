@@ -262,6 +262,18 @@ function teardown(stateDirArg, success) {
 	}
 }
 
+// A signal kills the run without reaching the try/catch/finally below, so an
+// interrupted capture once stranded the operator's theme on the last flip
+// (the flips end on light) with the session and state dir still live — the
+// rebind wait can run minutes and invites exactly that Ctrl-C. teardown() is
+// synchronous end to end, so the handler restores on the way out.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+	process.on(signal, () => {
+		teardown(stateDir, false);
+		process.exit(process.exitCode);
+	});
+}
+
 const boot = (theme = "dark") => {
 	// Each capture session re-pins the chains: the teardown between sessions
 	// restores the operator's config, so a one-shot pin at import would leave
