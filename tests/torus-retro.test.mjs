@@ -99,7 +99,7 @@ test("retro skill sentences cannot drift", () => {
 
 test("the retro's two sources and its digest invocation cannot drift", () => {
 	assert.ok(
-		skill.includes("1. The work ledger, `$TORUS_STATE_DIR/work/<spec stem>.ledger.jsonl`."),
+		skill.includes("1. The work ledger, `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`."),
 		"torus-retro lost the work ledger as its first source",
 	);
 	assert.ok(

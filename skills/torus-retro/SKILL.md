@@ -11,19 +11,19 @@ You run a retro on completed work: one executed spec, or this session's own work
 
 Resolve the target from the first line that holds:
 
-1. The spec the user names.
-2. The spec bound to this session: the injected work block names it and its work ledger.
+1. The spec or work the user names.
+2. The work bound to this session (a spec, a task issue, or session work): the injected work block names it and its work ledger.
 3. A work ledger under `$TORUS_STATE_DIR/work/` this session appended rows to.
-4. The session content itself: what this session did, what failed, and what was declined.
+4. The session content itself, only when no ledger exists: what this session did, what failed, and what was declined, stated in the output as the weaker source.
 
 ## Sources
 
 Read these, in this order, and cite the row or the finding behind every proposal:
 
-1. The work ledger, `$TORUS_STATE_DIR/work/<spec stem>.ledger.jsonl`. Run `node <skill dir>/bin/retro.mjs <work ledger.jsonl>`, where `<skill dir>` is this skill's directory, for the digest: the event counts, then the rows a retro reads next, each with its line number. Then read those lines in the work ledger itself.
+1. The work ledger, `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`. Run `node <skill dir>/bin/retro.mjs <work ledger.jsonl>`, where `<skill dir>` is this skill's directory, for the digest: the event counts, then the rows a retro reads next, each with its line number. Then read those lines in the work ledger itself.
 2. The gate report, when the spec had a review gate: `$TORUS_STATE_DIR/plans/gates/<spec stem>.gate.md`. Its accepted trade-offs and its declined findings are proposals a review gate already judged worth keeping.
 
-3. The session content, when the target holds no work ledger or gate report: this session's own record of what it did, what failed, and what was declined. Cite the concrete event where a ledger row would sit, and state in the output that the evidence is the session record, the weaker source.
+3. The session content, when the target holds no work ledger or gate report: this session's own record of what it did, what failed, and what was declined. A ledger bound to this session is a work ledger whatever it binds, session work included, and reads through the same `retro.mjs` digest as item 1; the session content stands in only when no ledger exists. Cite the concrete event where a ledger row would sit, and state in the output that the evidence is the session record, the weaker source.
 
 A target with no record behind it has no retro: say so and stop. That means a named spec that never executed, or a session that did nothing.
 

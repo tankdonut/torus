@@ -1,6 +1,6 @@
 ---
 name: torus-execute
-description: "Execute a saved torus-spec spec: delegation-first for splittable waves, per-task worktrees, two-context verification of every done claim, an evidence ledger, and a final verification wave. Use when the user names a spec file (from the project's plans dir under ~/.torus/state/) or says 'execute the spec', or, with no spec file, takes work from the tracker. Requires an existing spec or a task issue on the tracker; create a spec with torus-spec."
+description: "Execute a saved torus-spec spec: delegation-first for splittable waves, per-task worktrees, two-context verification of every done claim, an evidence ledger, and a final verification wave. Use when the user names a spec file (from the project's plans dir under ~/.torus/state/) or says 'execute the spec', or, with no spec file, binds the user's directive as session work and runs the same recipe on it, or takes work from the tracker. Requires an existing spec, a task issue on the tracker, or a directive; create a spec with torus-spec."
 ---
 
 # torus-execute
@@ -9,7 +9,7 @@ You are the wave owner. The spec is the contract: you route its waves, delegate 
 
 ## Setup
 
-1. Read the spec file (`$TORUS_STATE_DIR/plans/<file>.md`). With no spec named, a spec already bound to this session (the injected work block) comes first: resume it through `work_start` with the spec file the block names. With nothing bound, take work from the tracker: follow Pickup below. Do not improvise a spec.
+1. Read the spec file (`$TORUS_STATE_DIR/plans/<file>.md`). With no spec named, work already bound to this session (the injected work block) comes first: resume it through `work_start` with the binding the block names. With nothing bound, a directive that describes the work to do is session work: it routes through this skill's recipe with the substitutions under Session work below; it never publishes and never enters the pickup flow. A request for tracker work, or no directive at all, takes work from the tracker: follow Pickup below. Do not improvise a spec.
 2. Check `torus_recall` for memories tagged to this project that bear on the spec; note conflicts with its constraints.
 3. Register the whole spec up front: `work_start` with the spec file. Verify the approval marker first (a column-zero `Approval: <user/date>` or `Approval: skipped (--yes)` line); it refuses to bind an unapproved spec. The signer should be the checkout's git identity (`git config user.name`, fallback `$USER`); a different name means someone else accepted the spec, so confirm with the user before binding. If the user directed executing without review, pass `assumeApproved: true` (the binding is recorded as approval "assumed" in the start ledger row). Binding spec↔session reports progress and the spec's frontier, and injects an active-work block into every turn: the compaction-proof resume pointer. Set the objective as this session's goal, and every wave and task as todos via `torus_todowrite`, one todo per task, updated the instant status changes, never batch-completed.
 4. Journal evidence with `work_note`. Typed rows land in `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`: `task-done` (verification + evidence), `verified` (verifiedBy: lead|reviewer), `blocked` (the blocker), `wave-gate` (command + exit code).
@@ -20,7 +20,7 @@ The spec file (checkboxes) + work ledger are the durable state. After any restar
 
 ## Pickup (an interactive session)
 
-A session that starts with no spec file takes work from the tracker instead. The task issue body is self-sufficient: a `Delivers:` line, one section per published key (`Change`, `Acceptance`, `QA`, `Closes`, `Seams`, `Files`, `References`, `Executor`, each with its lists and fenced blocks beneath), so the body alone is the contract. This is the interactive variant: a scheduled serve fire (a plain delegation) holds no work tools and follows the serve recipe's direct flow instead.
+A session that starts with no spec file and no directive takes work from the tracker instead. The task issue body is self-sufficient: a `Delivers:` line, one section per published key (`Change`, `Acceptance`, `QA`, `Closes`, `Seams`, `Files`, `References`, `Executor`, each with its lists and fenced blocks beneath), so the body alone is the contract. This is the interactive variant: a scheduled serve fire (a plain delegation) holds no work tools and follows the serve recipe's direct flow instead.
 
 A raw issue wearing a hand-applied kind label is not pickup work: with no `Spec:` and `Task:` lines no CLI command can name it, and `frontier` never lists it. Send it back through its route: triage keeps it a raw issue with its brief, or a one-task mini-spec makes it claimable.
 
@@ -30,6 +30,21 @@ A raw issue wearing a hand-applied kind label is not pickup work: with no `Spec:
 4. Finish with `work_complete`: it closes the task issue with the work ledger as the evidence comment and stops the work block. On a gap the run cannot close, `block --stem <stem> --task <id> --reason "<the blocked by reason>"` by hand instead, and say so in the report. Name the task issue by title and ref in the report.
 
 When the task turns out to need two contexts, a design decision only the user can settle, or a full review gate over a fresh spec, fall back to the re-plan flow: re-plan with `torus-spec` as one task at `$TORUS_STATE_DIR/plans/<yyyy-mm-dd>-<stem>-<id>.md`, its Destination carrying `Task: <stem> <id>`, bind the fresh spec with `work_start`, and on pass close the original task issue by hand with `close --stem <stem> --task <id>` (the evidence is the fresh spec's work ledger); never `sync --spec <fresh spec>`, because the fresh spec names another stem.
+
+## Session work (a directive with no spec)
+
+A directive that describes the work to do, naming no spec and no task issue, is session work. You own it as you own a spec: the directive is the contract, and the recipe below (Per wave, Final verification wave, Completion) runs on it with the substitutions in this section. You never publish it: there is no spec file to sync and no task issue to close, so the Tracker paragraph above does not apply.
+
+Bind it with `work_start` passing `session: <name>`, plus the `objective` when the directive states one. The binding opens a dated ledger, and the directive is the approval, so there is no marker to verify. The work block it injects carries the slug, the objective, the status, and the ledger tail, and names the task structure: the session todo list. Set the objective as this session's goal and every task as a todo via `torus_todowrite`, as the spec flow does; on a rebind, rebuild the open items from the ledger's task rows, as the block says.
+
+- **Acceptance source**: the user's directive plus the artifact it names, in place of the spec's acceptance rows, QA scenarios, and Must-NOT list. Record both as ledger rows at bind time (`work_note`, event: `note`), because every dispatch, every pass verdict, and the final review read their criteria from those rows.
+- **Task structure**: the session todo list, in place of spec checkboxes. Done means the todo item is completed AND its `task-done` row is in the ledger; either one alone is an open task.
+- **Wave boundaries**: ledger `wave-gate` rows, in place of the spec's waves. A wave is the batch you gate together: it lands, the repo's check runs on main, and the row you journal is its boundary.
+- **Unchanged from the spec flow**: the dispatch contract (self-contained task text, the `Seams:` line, [torus-tdd](../torus-tdd/SKILL.md) through the delegation's `skills` parameter, the red baseline the builder delta-verifies), per-task worktrees where the work spans files, and the wave gate (the repo's full check on main).
+- **Final verification**: run the `lens-review` skill over the landed commits with the directive as the criteria, prose included, in place of the spec's F1–F3; land its verdict rows in the ledger (`work_note`, event: `verified`, `verifiedBy: reviewer`).
+- **Completion**: `work_complete` with the summary. It refuses while the todo list holds an open item or the ledger lacks a lens-review `verified` row with verdict `OKAY`; do what it names, then complete.
+
+Scale the run to the work: a single-file fix under session work does not spawn a multi-wave ceremony. It is one todo, one gate on main, and one lens review over its commit; a second batch you gate together is the next wave.
 
 ## Per wave
 

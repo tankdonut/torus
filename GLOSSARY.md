@@ -142,6 +142,10 @@ _Avoid_: plan (the artifact), blueprint, proposal
 A **spec** file's name without its extension: the key the **tracker**, the **work ledger**, and the **gate report** share.
 _Avoid_: slug, spec id
 
+**session work**:
+Work backed by neither a **spec** nor a **task issue**: the directive given in the **session** is its approval, the session todo list is its task structure, and its **work ledger** is the evidence. Its key is the dated slug, shared by nothing outside that ledger, unlike the **spec stem**. It never **publishes** to the **tracker**; when it must become claimable, it graduates to the published-spec route through torus-spec.
+_Avoid_: ad-hoc work, slug work, unbound work
+
 **task**:
 One unit of work in a **spec**: an implementation with its test, sized for one worker in one run. It is a checkbox row of the **spec** file and, once published, a **task issue** on the **tracker**.
 _Avoid_: step, story, issue, item, ticket
@@ -187,11 +191,11 @@ The **wave** and **task** numbers, **spec stem**, **IS row** and **GAP row** ref
 _Avoid_: metadata, spec info
 
 **work ledger**:
-The append-only record of typed evidence rows for one **spec**. Its rows cover each done **task**, **verdict**, blocker, **wave gate**, note, convergence, and completion.
+The append-only record of typed evidence rows for one **spec**, or for **session work** under its dated slug. Its rows cover each done **task**, **verdict**, blocker, **wave gate**, note, convergence, and completion.
 _Avoid_: journal, log, bare ledger
 
 **work block**:
-The text the work **tools** inject into every turn of a **session** bound to a **spec**: the **spec**'s path, its progress, the **frontier**'s **tasks**, and the **work ledger**'s last rows.
+The text the work **tools** inject into every turn of a **session** with active work: a bound **spec**'s path, progress, and **frontier**'s **tasks**; a bound **task issue**'s **frontier** snapshot; or **session work**'s slug, objective, and todo-list pointer; and in every case the **work ledger**'s last rows.
 _Avoid_: context block, status line
 
 **land**:

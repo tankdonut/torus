@@ -698,24 +698,32 @@ Every live count (the `todos ● done / total` tool block, the `todo:done/total`
 
 ### `work`
 
-Spec-execution state: binds a torus-spec spec file to a session so execution survives compaction and restarts.
+Work-execution state: binds a spec file, a tracker task issue, or [session work](../../GLOSSARY.md) to a session as active work, so execution survives compaction and restarts.
 
 | Tool | Purpose |
 | --- | --- |
-| `work_start` | Bind a spec: absolute path or unique stem/prefix under the project's plans dir (`$TORUS_STATE_DIR/plans`, which holds the spec files). Spec lint gate: refuses a spec that fails the spec grammar (`REFUSED — spec lint: <line>: <message>`, checked before the approval gate). Approval gate: refuses unless the spec carries a column-zero `Approval: <user/date>` line or the recorded escape `Approval: skipped (--yes)`; `assumeApproved` binds an unmarked spec and journals `approval: "assumed"` in the start row (the lint gate still applies). Creates or rebinds (rebinding resumes, elapsed spans runs). Parent sessions only |
+| `work_start` | Bind active work: exactly one of `spec` (a spec file), `issue` (a tracker task issue), or `session` (this session's own work); any other combination is refused, and the bindings below carry each one's gates. Creates or rebinds (rebinding resumes, elapsed spans runs). Parent sessions only |
 | `work_note` | Append a typed ledger row (event: task-done\|verified\|blocked\|wave-gate\|note\|converge, + wave/task/verification/evidence/verifiedBy; lens/verdict/round ride only the verified event) and return the tail. With an explicit `slug` any session appends: slug resolution is exact match, else unique substring match, with ambiguity/miss errors listing candidates so a paraphrased dispatch slug costs at most one retry. Delegated builders journal gotchas this way, and rows carry the writer's session id |
-| `work_complete` | Complete the work (summary). Machine gate: refuses while any column-zero checkbox is open (unchecked, not closed-with-gap) or the spec is missing, then records elapsed and stops the per-turn block. Parent sessions only |
+| `work_complete` | Complete the work (summary). The gate is per binding (listed below); on success it records elapsed and stops the per-turn block. Parent sessions only |
 
 - **Hooks:** `context`: inject work block for the newest active binding of the session
-- **Interactions:** delegated child engines load the extension but get only `work_note`: `work_start`/`work_complete` skip registration when `TORUS_ENGINE_CHILD=1`, so children can journal into a spec's ledger but never rebind or complete work
+- **Interactions:** delegated child engines load the extension but get only `work_note`: `work_start`/`work_complete` skip registration when `TORUS_ENGINE_CHILD=1`, so children can journal into a work ledger but never rebind or complete work
 
-State at `$TORUS_STATE_DIR/work/<slug>.json` (spec↔session binding, status, elapsed); evidence in an append-only `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`. Progress is never cached: it is parsed live from the spec's column-zero checkbox rows (`- [ ]` / `- [x]` / `- [~]`), so the spec file stays the single source of truth; closed-with-gap rows (`- [~]`) count as done for the gate, are skipped by next-task selection, and are named in the completion report. While active, every turn injects a work block (spec path, done/total, the spec's frontier, ledger tail).
+State at `$TORUS_STATE_DIR/work/<slug>.json` (the work↔session binding, status, elapsed); evidence in an append-only `$TORUS_STATE_DIR/work/<slug>.ledger.jsonl`. For a spec binding, progress is never cached: it is parsed live from the spec's column-zero checkbox rows (`- [ ]` / `- [x]` / `- [~]`), so the spec file stays the single source of truth; closed-with-gap rows (`- [~]`) count as done for the gate, are skipped by next-task selection, and are named in the completion report.
 
-The [frontier](../../GLOSSARY.md) is the open tasks that can run now. It takes the earliest wave with open work and skips tasks whose `Blocked by:` ids name open tasks.
+`work_start` takes exactly one of three bindings. Each has its own approval, completion gate, and work block, injected into every turn until `work_complete`:
+
+- **Spec binding** (`spec`): absolute path or unique stem/prefix under the project's plans dir (`$TORUS_STATE_DIR/plans`, which holds the spec files). Spec lint gate: refuses a spec that fails the spec grammar (`REFUSED — spec lint: <line>: <message>`, checked before the approval gate). Approval gate: refuses unless the spec carries a column-zero `Approval: <user/date>` line or the recorded escape `Approval: skipped (--yes)`; `assumeApproved` binds an unmarked spec and journals `approval: "assumed"` in the start row (the lint gate still applies). Completion gate: refuses while any column-zero checkbox is open (unchecked, not closed-with-gap) or the spec is missing. The work block carries the spec path, done/total, the spec's frontier, and the ledger tail.
+- **Issue binding** (`issue`: a tracker task issue number): claims the open task issue through the tracker backend and snapshots its body and the same spec's other open task issues as the frontier. It refuses when the tracker is off, the number is unknown, or the issue is closed. No approval marker applies: the claim is the approval, journaled in the start row. Completion runs the tracker live: it refuses when the bound task issue is already closed, then appends the complete ledger row and closes the issue with the ledger file as evidence. The work block names the task issue, the frontier snapshot (`Next:`, then `Frontier:`), and the ledger tail.
+- **Session binding** (`session`: the work's short name, plus an optional `objective`): opens a dated work ledger for session work, a session's own multi-batch program that has no spec and no task issue. The in-session directive is the approval (the start row records it; `assumeApproved` stays spec-only), the session todo list is the task structure, and the ledger is the evidence. The name keys a dated slug (`<yyyy-mm-dd>-<name>`), and a rebind by the same name resumes that slug; a name that matches several slugs is refused, naming the candidates. Completion gate: refuses while the todo list holds open items or the ledger lacks a lens-review `verified` row with verdict `OKAY`, naming what is missing.
+
+The session work block carries the slug, the objective when one was given, the binding status, the ledger tail, and the task-structure pointer: a fixed sentence that names the session todo list and says to rebuild its open items from the ledger's task rows on a rebind. It parses no checkbox rows and prints no task list of its own, so the todo list stays the single task-structure surface.
+
+For a spec binding, the [frontier](../../GLOSSARY.md) is the open tasks that can run now. It takes the earliest wave with open work and skips tasks whose `Blocked by:` ids name open tasks.
 
 The block prints the first as `Next:` and each further task as `Frontier:`, ten `Frontier:` lines at most. The tenth line counts the rest instead of naming a task. Rows of the final verification wave get no `Frontier:` line. When every open task waits on an open blocker, a `Blocked:` line stands in for `Next:` and counts them.
 
-Companion skill: `torus-execute` (writes checkboxes in the spec, journals via `work_note`, ends via `work_complete`). Spec coordinates (waves, tasks, slugs) stay in the spec and ledger; landed commits and code comments never carry them.
+Companion skill: `torus-execute` (tracks progress in the spec's checkboxes or the session todo list, journals via `work_note`, ends via `work_complete`). Spec coordinates (waves, tasks, slugs) stay in the spec and ledger; landed commits and code comments never carry them.
 
 ### `handoff`
 
