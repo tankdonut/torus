@@ -373,22 +373,23 @@ Opt-in per-command isolation for agent bash calls, built on srt (`@anthropic-ai/
 
 No tools or commands.
 
-- **Hooks:** `session_start`: statusline chip `sbx:on`/`sbx:off`/`sbx:down` + trust-dialog ctx capture; `tool_call`: rewrite the bash command (fail-closed blocks); `tool_result`: annotate sandbox violations onto stderr; `session_shutdown`: chip clear + manager reset (kills socat bridges + proxies)
-- **Env:** `TORUS_SANDBOX=off|full` (default off; opt in with `TORUS_SANDBOX=full`; bypass mode never activates the sandbox); `TORUS_SANDBOX_DEFAULT=full` opts the environment into default-on for unset `TORUS_SANDBOX` (the shipped default stays off); `TORUS_SANDBOX_WRITABLE` extra writable roots, colon-separated; `TORUS_SANDBOX_NET_ADD` appends allowed hosts; `TORUS_SANDBOX_NET_ONLY` replaces the allowlist
+- **Hooks:** `session_start`: statusline chip `sbx:on`/`sbx:ro`/`sbx:off`/`sbx:down` + trust-dialog ctx capture; `tool_call`: rewrite the bash command (fail-closed blocks); `tool_result`: annotate sandbox violations onto stderr; `session_shutdown`: chip clear + manager reset (kills socat bridges + proxies)
+- **Env:** `TORUS_SANDBOX=off|ro|full` (default off; opt in with `TORUS_SANDBOX=full`; `ro`/`read-only` selects the read-only tier; bypass mode never activates the sandbox); `TORUS_SANDBOX_DEFAULT=full|ro` opts the environment into a default-on tier for unset `TORUS_SANDBOX` (the shipped default stays off); `TORUS_SANDBOX_WRITABLE` extra writable roots, colon-separated; `TORUS_SANDBOX_NET_ADD` appends allowed hosts; `TORUS_SANDBOX_NET_ONLY` replaces the allowlist
 - **Interactions:** `/doctor` reports mode/deps/state; delegated children confine to their own worktree cwd
 
 #### Boundaries and failure modes
 
-With `TORUS_SANDBOX` in the on family, every bash tool call is rewritten through bwrap (Linux) or Seatbelt (macOS):
+With `TORUS_SANDBOX` in the on or ro family, every bash tool call is rewritten through bwrap (Linux) or Seatbelt (macOS):
 
 | Boundary | Rule |
 | --- | --- |
 | Writes | Confined to the workspace + `/tmp` + `TORUS_SANDBOX_WRITABLE` extras + the canonical scratch root + git plumbing (the repo's git common dir and the torus worktrees root; linked worktrees share refs/objects with the main repo) |
 | Network | Restricted to a curated exact-host allowlist (npm/PyPI/crates/GitHub/Golang proxy hosts; keeps installs and git-over-https working) |
+| Read-only tier | Under `ro`, writes are confined to the per-session tmp dir + the scratch root only (no workspace, no `TORUS_SANDBOX_WRITABLE` extras, no policy roots, no git plumbing), all network is denied outright, and install-cache widening never fires |
 
-`interactive_bash` and user `!` commands are never wrapped. Fail-closed: a wrap failure blocks the call with an actionable reason. Missing bwrap/socat or init failure degrades to unsandboxed with a one-time stderr notice (`TORUS_SANDBOX=off` silences). `fs`-only mode is not expressible with srt (network restriction is schema-coupled), and unknown `TORUS_SANDBOX` values fall back to the effective default (`TORUS_SANDBOX_DEFAULT`, else off) with a one-time notice.
+`interactive_bash` and user `!` commands are never wrapped. Fail-closed: a wrap failure blocks the call with an actionable reason. Missing bwrap/socat or init failure degrades to unsandboxed with a one-time stderr notice (`TORUS_SANDBOX=off` silences); `ro` degrades exactly like `full`, and the chip reads `sbx:down` while degraded. `fs`-only mode is not expressible with srt (network restriction is schema-coupled; `ro` gets its deny-all from a `deniedDomains: ["*"]` catch-all, since an empty allowlist alone is ask-gated rather than denied), and unknown `TORUS_SANDBOX` values fall back to the effective default (`TORUS_SANDBOX_DEFAULT`, else off) with a one-time notice.
 
-Activation pre-creates a per-session private scratch dir under `/tmp` and points the wrapped `TMPDIR` at it, so concurrent sandboxes never share scratch. The writable set also includes the canonical scratch root (`$TORUS_SCRATCH_DIR`, durable agent scratch; see the fsutil rows in [docs/reference/configuration.md](configuration.md)), pre-created at activation so it cannot be dropped from `allowWrite`. With `TORUS_SANDBOX_DEFAULT=full` set in the environment, new sessions start sandboxed while the shipped default stays off; an explicit `TORUS_SANDBOX=off` still wins.
+Activation pre-creates a per-session private scratch dir under `/tmp` and points the wrapped `TMPDIR` at it, so concurrent sandboxes never share scratch. The writable set also includes the canonical scratch root (`$TORUS_SCRATCH_DIR`, durable agent scratch; see the fsutil rows in [docs/reference/configuration.md](configuration.md)), pre-created at activation so it cannot be dropped from `allowWrite`. With `TORUS_SANDBOX_DEFAULT=full` or `TORUS_SANDBOX_DEFAULT=ro` set in the environment, new sessions start sandboxed at that tier while the shipped default stays off; an explicit `TORUS_SANDBOX=off` still wins.
 
 #### Network trust dialog
 

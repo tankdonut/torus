@@ -31,7 +31,7 @@ export function formatDoctorReport(checks: CheckResult[]): string {
 	return formatCheckReport("torus doctor", checks);
 }
 
-type SandboxShared = { state: { mode: "off" | "full"; active: boolean } };
+type SandboxShared = { state: { mode: "off" | "ro" | "full"; active: boolean } };
 
 export function sandboxCheck(): CheckResult {
 	const slot = (globalThis as Record<symbol, SandboxShared | undefined>)[SANDBOX_SLOT];
@@ -43,18 +43,18 @@ export function sandboxCheck(): CheckResult {
 		return { name: "sandbox", status: "ok", detail: "off (opt-in: TORUS_SANDBOX=full)" };
 	}
 	if (active) {
-		return {
-			name: "sandbox",
-			status: "ok",
-			detail: "full — writes confined, curated network allowlist",
-		};
+		const detail =
+			mode === "ro"
+				? "ro — writes confined to tmp+scratch, network denied"
+				: "full — writes confined, curated network allowlist";
+		return { name: "sandbox", status: "ok", detail };
 	}
 	const deps =
 		which("bwrap") && which("socat") ? "bwrap/socat present — init failed" : "bwrap/socat missing";
 	return {
 		name: "sandbox",
 		status: "warn",
-		detail: `requested full but running unsandboxed (${deps})`,
+		detail: `requested ${mode} but running unsandboxed (${deps})`,
 	};
 }
 

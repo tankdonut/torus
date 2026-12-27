@@ -24,7 +24,7 @@ import { parseNetEntries, type SandboxMode } from "./index.ts";
 
 /** Raw policy as it appears under torus.sandbox in a settings file. */
 export type SandboxPolicy = {
-	mode?: "off" | "full";
+	mode?: "off" | "ro" | "full";
 	writable?: string[];
 	hosts?: { add?: string[]; only?: string[]; deny?: string[] };
 	credentials?: { files?: string[]; envVars?: string[] };
@@ -188,10 +188,10 @@ function sanitizeUserPolicy(
 	const policy: SandboxPolicy = {};
 	const mode = raw["mode"];
 	if (mode !== undefined && mode !== null) {
-		if (mode === "off" || mode === "full") policy.mode = mode;
+		if (mode === "off" || mode === "ro" || mode === "full") policy.mode = mode;
 		else
 			notices.push(
-				`[torus: sandbox] ${file}: torus.sandbox.mode must be "off" or "full" — ignored`,
+				`[torus: sandbox] ${file}: torus.sandbox.mode must be "off", "ro", or "full" — ignored`,
 			);
 	}
 	const writable = stringList(raw["writable"], "writable", file, notices);

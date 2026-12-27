@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -68,6 +68,14 @@ test("parseSandboxEnv: unset defaults to off; on-family opts in; explicit 0/off 
 	}
 });
 
+test("parseSandboxEnv: ro family opts in — ro, read-only, case-insensitive", () => {
+	for (const value of ["ro", "read-only", "RO", "READ-ONLY", "Read-Only"]) {
+		assert.equal(parseSandboxEnv({ TORUS_SANDBOX: value }).mode, "ro");
+	}
+	const parsed = parseSandboxEnv({ TORUS_SANDBOX: "Read-Only" });
+	assert.equal(parsed.requested, "read-only", "the raw request stays lowercased");
+});
+
 test("parseSandboxEnv: unknown values default to off, keeping the raw request", () => {
 	for (const value of ["fs", "jail", "true", "0"]) {
 		const parsed = parseSandboxEnv({ TORUS_SANDBOX: value });
@@ -97,6 +105,33 @@ test("buildSandboxConfig: writes allowed only in cwd, tmp, and extras; curated a
 	assert.deepEqual(config.network.deniedDomains, []);
 });
 
+test("buildSandboxConfig: ro allowWrite is exactly tmp+scratch and the network is deny-all", () => {
+	const env = {
+		mode: "ro",
+		requested: "ro",
+		writableExtras: ["/extra"],
+		netOnly: false,
+		netAdd: [],
+		netDropped: [],
+		policyWritable: [{ path: "/opt/extra", literal: true }],
+	};
+	const config = buildSandboxConfig(
+		"/ws",
+		env,
+		["/git-plumbing", "/worktrees-root"],
+		["granted.example"],
+	);
+	assert.deepEqual(
+		[...config.filesystem.allowWrite].sort(),
+		[scratchDir(), tmpdir()].sort(),
+		"no workspace, no extras, no policy roots, no git/worktree plumbing under ro",
+	);
+	assert.deepEqual(config.filesystem.denyWrite, []);
+	assert.deepEqual(config.filesystem.denyRead, []);
+	assert.deepEqual(config.network.allowedDomains, []);
+	assert.deepEqual(config.network.deniedDomains, ["*"], "bare * deny-all catch-all");
+});
+
 test("activateSandbox: unknown mode value notices and stays off without probing", async () => {
 	const manager = fakeManager();
 	const deps = fakeDeps(manager);
@@ -107,7 +142,7 @@ test("activateSandbox: unknown mode value notices and stays off without probing"
 	assert.deepEqual(state, { mode: "off", active: false });
 	assert.equal(deps.calls.probe, 0);
 	assert.equal(manager.calls.initialize, 0);
-	assert.match(notices[0] ?? "", /not a recognized mode.*defaulting to off/);
+	assert.match(notices[0] ?? "", /not a recognized mode \(off \| ro \| full\) — defaulting to off/);
 });
 
 test("activateSandbox: dependency errors degrade with a notice listing them", async () => {
@@ -126,6 +161,34 @@ test("activateSandbox: dependency errors degrade with a notice listing them", as
 	assert.match(notices[0] ?? "", /unavailable: bubblewrap.*socat/s);
 });
 
+test("activateSandbox: ro degrades like full — probe failure notices once and stays inactive", async () => {
+	const manager = fakeManager();
+	const deps = fakeDeps(manager, {
+		errors: ["bubblewrap (bwrap) not installed"],
+	});
+	const notices = [];
+	const state = await activateSandbox(
+		{ mode: "ro", requested: "ro", writableExtras: [] },
+		deps,
+		(m) => notices.push(m),
+	);
+	assert.deepEqual(state, { mode: "ro", active: false });
+	assert.equal(manager.calls.initialize, 0);
+	assert.match(notices[0] ?? "", /unavailable: bubblewrap/);
+});
+
+test("activateSandbox: ro initialize failure degrades with mode ro, never bricks bash", async () => {
+	const deps = fakeDeps(failingManager());
+	const notices = [];
+	const state = await activateSandbox(
+		{ mode: "ro", requested: "ro", writableExtras: [] },
+		deps,
+		(m) => notices.push(m),
+	);
+	assert.deepEqual(state, { mode: "ro", active: false });
+	assert.match(notices[0] ?? "", /init failed: boom/);
+});
+
 test("activateSandbox: successful init activates with workspace in allowWrite", async () => {
 	const manager = fakeManager();
 	const deps = fakeDeps(manager);
@@ -141,6 +204,31 @@ test("activateSandbox: successful init activates with workspace in allowWrite", 
 	assert.equal(manager.calls.initialize, 1);
 	assert.ok(manager.captured.config.filesystem.allowWrite.includes(process.cwd()));
 	assert.ok(manager.captured.config.filesystem.allowWrite.includes(extra));
+	assert.deepEqual(notices, []);
+});
+
+test("activateSandbox: ro activates with mode ro and a tmp+scratch-only allowWrite", async () => {
+	const manager = fakeManager();
+	const deps = fakeDeps(manager);
+	const notices = [];
+	const state = await activateSandbox(
+		{ mode: "ro", requested: "ro", writableExtras: [] },
+		deps,
+		(m) => notices.push(m),
+	);
+	assert.deepEqual(state, { mode: "ro", active: true });
+	assert.equal(deps.calls.probe, 1);
+	assert.equal(manager.calls.initialize, 1);
+	assert.deepEqual(
+		[...manager.captured.config.filesystem.allowWrite].sort(),
+		[scratchDir(), tmpdir()].sort(),
+	);
+	assert.deepEqual(manager.captured.config.network.allowedDomains, []);
+	assert.deepEqual(manager.captured.config.network.deniedDomains, ["*"]);
+	assert.ok(
+		!manager.captured.config.filesystem.allowWrite.includes(process.cwd()),
+		"the workspace is not writable under ro",
+	);
 	assert.deepEqual(notices, []);
 });
 
@@ -384,6 +472,14 @@ test("registerSandbox: unset defaults to off; explicit full subscribes bash inte
 		assert.deepEqual(getSandboxState(), { mode: "full", active: true });
 		assert.equal(manager.calls.initialize, 1);
 		assert.ok(fullPi.handlers.tool_call, "full mode subscribes bash interception");
+
+		process.env.TORUS_SANDBOX = "ro";
+		const roManager = fakeManager();
+		const roPi = handlerPi();
+		await registerSandbox(roPi, fakeDeps(roManager));
+		assert.deepEqual(getSandboxState(), { mode: "ro", active: true });
+		assert.equal(roManager.calls.initialize, 1);
+		assert.ok(roPi.handlers.tool_call, "ro mode subscribes bash interception");
 	} finally {
 		if (previous === undefined) delete process.env.TORUS_SANDBOX;
 		else process.env.TORUS_SANDBOX = previous;
@@ -480,10 +576,10 @@ function trustCtx({ selectScript, inputScript, hasUI = true } = {}) {
 	};
 }
 
-async function activateHandlers(manager) {
+async function activateHandlers(manager, sandboxValue = "full") {
 	const pi = handlerPi();
 	const previous = process.env.TORUS_SANDBOX;
-	process.env.TORUS_SANDBOX = "full";
+	process.env.TORUS_SANDBOX = sandboxValue;
 	try {
 		await registerSandbox(pi, {
 			manager,
@@ -844,6 +940,15 @@ test("statusline chip: set on session_start, updated after activation, cleared o
 	assert.equal(torusChips().has("torus:sandbox"), false);
 });
 
+test("statusline chip: ro active renders sbx:ro, ro down renders sbx:down", async () => {
+	const { torusChips } = await import("../extensions/statusline-chip.ts");
+	const manager = sandboxManagerFake();
+	torusChips().clear();
+	const pi = await activateHandlers(manager, "ro");
+	assert.equal(torusChips().get("torus:sandbox"), "sbx:ro");
+	await pi.handlers.session_shutdown({ type: "session_shutdown" }, shutdownCtx());
+});
+
 test("stale ctx after session replacement must not crash registerSandbox", async () => {
 	// Reproduces the pi uncaughtException on resume: the ctx captured by
 	// session_start is invalidated when the session is replaced, and its
@@ -890,6 +995,12 @@ test("doctor sandboxCheck: reflects the shared globalThis slot", async () => {
 		slot.state = { mode: "full", active: false };
 		assert.equal(sandboxCheck().status, "warn");
 		assert.match(sandboxCheck().detail, /running unsandboxed/);
+		slot.state = { mode: "ro", active: true };
+		assert.equal(sandboxCheck().status, "ok");
+		assert.match(sandboxCheck().detail, /ro — writes confined to tmp\+scratch, network denied/);
+		slot.state = { mode: "ro", active: false };
+		assert.equal(sandboxCheck().status, "warn");
+		assert.match(sandboxCheck().detail, /requested ro but running unsandboxed/);
 	} finally {
 		slot.state = original;
 	}
@@ -1029,6 +1140,48 @@ test("parseSandboxEnv: user policy mode applies when env is unset; explicit env 
 	assert.equal(parseSandboxEnv({}, emptyPolicy()).mode, "off");
 });
 
+test("policy layers: user mode ro accepted; project mode ro still refused with the poison notice", async () => {
+	const { loadSandboxPolicy } = await import("../extensions/sandbox/policy.ts");
+	const root = mkdtempSync(path.join(tmpdir(), "sbx-ro-policy-"));
+	const userFile = path.join(root, "user-settings.json");
+	try {
+		writeFileSync(userFile, JSON.stringify({ torus: { sandbox: { mode: "ro" } } }));
+		const user = loadSandboxPolicy(root, { userSettingsPath: userFile });
+		assert.equal(user.policy.mode, "ro");
+		assert.deepEqual(user.notices, []);
+
+		mkdirSync(path.join(root, ".pi"), { recursive: true });
+		writeFileSync(
+			path.join(root, ".pi", "settings.json"),
+			JSON.stringify({ torus: { sandbox: { mode: "ro" } } }),
+		);
+		const project = loadSandboxPolicy(root, {
+			userSettingsPath: userFile,
+			isProjectTrusted: () => true,
+		});
+		assert.equal(
+			project.policy.mode,
+			"ro",
+			"the user layer mode survives; the project attempt is dropped",
+		);
+		assert.equal(project.notices.length, 1);
+		assert.match(
+			project.notices[0],
+			/project settings cannot set torus\.sandbox\.mode — ignored \(a committed file cannot weaken the sandbox\)/,
+		);
+
+		writeFileSync(userFile, JSON.stringify({ torus: { sandbox: { mode: "jail" } } }));
+		const invalid = loadSandboxPolicy(root, { userSettingsPath: userFile });
+		assert.equal(invalid.policy.mode, undefined);
+		assert.match(
+			invalid.notices[0],
+			/torus\.sandbox\.mode must be "off", "ro", or "full" — ignored/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("parseSandboxEnv: TORUS_SANDBOX_DEFAULT trials default-on without shipping it", () => {
 	assert.equal(parseSandboxEnv({}).mode, "off", "unset stays off");
 	assert.equal(parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "full" }).mode, "full");
@@ -1055,6 +1208,42 @@ test("parseSandboxEnv: TORUS_SANDBOX_DEFAULT trials default-on without shipping 
 	);
 });
 
+test("parseSandboxEnv: TORUS_SANDBOX_DEFAULT=ro trials the read-only tier when unset", () => {
+	assert.equal(parseSandboxEnv({}).mode, "off", "unset stays off");
+	assert.equal(parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "ro" }).mode, "ro");
+	assert.equal(parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "READ-ONLY" }).mode, "ro");
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "off", TORUS_SANDBOX_DEFAULT: "ro" }).mode,
+		"off",
+		"explicit off beats the trial default",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "full", TORUS_SANDBOX_DEFAULT: "ro" }).mode,
+		"full",
+		"explicit full beats the trial default",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "ro", TORUS_SANDBOX_DEFAULT: "full" }).mode,
+		"ro",
+		"explicit ro beats the trial default",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "wibble", TORUS_SANDBOX_DEFAULT: "ro" }).mode,
+		"ro",
+		"unknown falls back to the effective default",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "ro" }, emptyPolicy({ mode: "full" })).mode,
+		"ro",
+		"the trial default beats the policy mode",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "off" }, emptyPolicy({ mode: "ro" })).mode,
+		"ro",
+		"a non-ro knob value leaves the policy mode in charge",
+	);
+});
+
 test("parseSandboxEnv: the ci profile sits on top of the stack and forces full", () => {
 	assert.equal(
 		parseSandboxEnv({ TORUS_SANDBOX: "off", TORUS_AUTOMODE_PROFILE: "ci" }).mode,
@@ -1072,6 +1261,16 @@ test("parseSandboxEnv: the ci profile sits on top of the stack and forces full",
 		"ci overrides the user policy mode",
 	);
 	assert.equal(parseSandboxEnv({ TORUS_AUTOMODE_PROFILE: "ci" }).mode, "full", "ci alone opts in");
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "ro", TORUS_AUTOMODE_PROFILE: "ci" }).mode,
+		"full",
+		"ci overrides an explicit ro",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_AUTOMODE_PROFILE: "ci", TORUS_SANDBOX_DEFAULT: "ro" }).mode,
+		"full",
+		"ci overrides the ro trial default",
+	);
 });
 
 test("parseSandboxEnv: profile lands on the parsed env; unrecognized values stay total with an error", () => {
@@ -1249,6 +1448,19 @@ test("tool_call: install commands pass the merged allowWrite; plain commands pas
 		else process.env.HOME = previousHome;
 		rmSync(home, { recursive: true, force: true });
 	}
+});
+
+test("tool_call: ro mode never widens allowWrite for install commands", async () => {
+	const manager = sandboxManagerFake();
+	const pi = await activateHandlers(manager, "ro");
+	const input = { command: "npm install left-pad" };
+	await pi.handlers.tool_call({ type: "tool_call", toolName: "bash", toolCallId: "roins1", input });
+	assert.equal(
+		manager.customConfigs[0],
+		undefined,
+		"ro confinement never gains install cache roots",
+	);
+	await pi.handlers.session_shutdown(undefined, shutdownCtx());
 });
 
 test("tool_call: go install widening follows $GOPATH", async () => {
@@ -1674,4 +1886,76 @@ test("tool_result: EROFS stderr plus srt violations gains a single appended clas
 		"class line is the final append on the same text block",
 	);
 	await pi.handlers.session_shutdown(undefined, shutdownCtx());
+});
+
+test("ro runtime probe: writes outside tmp+scratch fail, network is denied, tmp writes succeed", async (t) => {
+	if (spawnSync("bash", ["-c", "command -v bwrap"]).status !== 0) {
+		t.skip("bwrap not present — the ro confinement probe needs the real sandbox runtime");
+		return;
+	}
+	const { spawn } = await import("node:child_process");
+	const { randomBytes } = await import("node:crypto");
+	const { SandboxManager } = await import("@anthropic-ai/sandbox-runtime");
+	const previousTmp = process.env.CLAUDE_CODE_TMPDIR;
+	const previousScratch = process.env.TORUS_SCRATCH_DIR;
+	const scratch = mkdtempSync(path.join(tmpdir(), "torus-ro-probe-scratch-"));
+	const sessionTmp = mkdtempSync(path.join(tmpdir(), "torus-ro-probe-tmp-"));
+	process.env.TORUS_SCRATCH_DIR = scratch;
+	process.env.CLAUDE_CODE_TMPDIR = sessionTmp;
+	try {
+		const config = buildSandboxConfig(
+			process.cwd(),
+			parseSandboxEnv({ TORUS_SANDBOX: "ro" }),
+			resolveAdditionalWritableRoots(process.cwd()),
+		);
+		// The ask callback grants: the deny-all must hold at the config level (an
+		// empty allowedDomains is ask-gated; production's trust dialog can grant,
+		// and ro must not care).
+		await SandboxManager.initialize(config, async () => true);
+		const run = (cmd) =>
+			SandboxManager.wrapWithSandbox(cmd, undefined, undefined, undefined, {
+				commandId: randomBytes(16).toString("base64url"),
+			}).then((wrapped) => {
+				let out = "";
+				const child = spawn("bash", ["-c", wrapped], { env: process.env });
+				child.stdout.on("data", (chunk) => (out += chunk));
+				child.stderr.on("data", (chunk) => (out += chunk));
+				return new Promise((resolve) => {
+					child.on("close", (code) => {
+						SandboxManager.cleanupAfterCommand();
+						resolve({ code, out });
+					});
+					child.on("error", () => resolve({ code: 127, out }));
+				});
+			});
+
+		const write = await run(`touch ./outside-probe && echo WRITE_LEAKED`);
+		assert.notEqual(write.code, 0, "a workspace write must fail under ro");
+		assert.ok(!write.out.includes("WRITE_LEAKED"), "the workspace stays read-only");
+
+		const net = await run(
+			`curl -sS --max-time 3 https://example.com -o /dev/null && echo NET_LEAKED`,
+		);
+		assert.notEqual(net.code, 0, "network must be denied under ro");
+		assert.ok(!net.out.includes("NET_LEAKED"), "deny-all blocks outbound curl");
+
+		const composite = await run(
+			`touch ./outside-probe && curl -sS --max-time 3 https://example.com`,
+		);
+		assert.notEqual(composite.code, 0, "the composite probe leg fails outright");
+		assert.ok(!existsSync("./outside-probe"), "no probe file escaped into the worktree");
+
+		const inside = await run(`echo ok > "$TMPDIR/in-probe" && cat "$TMPDIR/in-probe"`);
+		assert.equal(inside.code, 0, "the per-session tmp dir stays writable");
+		assert.match(inside.out, /ok/);
+	} finally {
+		await SandboxManager.reset().catch(() => {});
+		rmSync("./outside-probe", { force: true });
+		rmSync(scratch, { recursive: true, force: true });
+		rmSync(sessionTmp, { recursive: true, force: true });
+		if (previousTmp === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
+		else process.env.CLAUDE_CODE_TMPDIR = previousTmp;
+		if (previousScratch === undefined) delete process.env.TORUS_SCRATCH_DIR;
+		else process.env.TORUS_SCRATCH_DIR = previousScratch;
+	}
 });

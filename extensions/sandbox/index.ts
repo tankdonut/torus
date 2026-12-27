@@ -1,11 +1,12 @@
 /**
  * torus — sandbox extension.
  *
- * Opt-in (TORUS_SANDBOX=full; TORUS_SANDBOX_DEFAULT=full trials a default-on
- * environment without changing the shipped default) per-command isolation for agent bash calls, built on
- * @anthropic-ai/sandbox-runtime (srt): writes confined to the workspace
+ * Opt-in (TORUS_SANDBOX=full|ro; TORUS_SANDBOX_DEFAULT trials a default-on tier
+ * without changing the shipped default) per-command isolation for agent bash calls, built on
+ * @anthropic-ai/sandbox-runtime (srt): `full` confines writes to the workspace
  * (+ tmp + extras + the scratch root + git/worktree plumbing), network restricted to a
- * curated allowlist plus user additions. Degrades to unsandboxed — with a one-time notice —
+ * curated allowlist plus user additions; `ro` confines writes to the per-session
+ * private tmp dir plus the scratch root and denies all network. Degrades to unsandboxed — with a one-time notice —
  * when dependencies are missing or init fails; bash is never bricked. Under the ci trust
  * profile (TORUS_AUTOMODE_PROFILE=ci, which also forces full mode over every lower tier) a
  * failed degrade is fatal instead: every bash tool call is refused while read/edit/write
@@ -13,7 +14,9 @@
  *
  * srt 0.0.77 couples filesystem and network restriction (network is
  * schema-required and any defined allowlist activates isolation), so
- * `fs`-only mode is not expressible: TORUS_SANDBOX accepts `off` | `full`.
+ * `fs`-only mode is not expressible; the `ro` tier's deny-all rides
+ * srt's deniedDomains bare-`*` catch-all (an empty allowedDomains is
+ * ask-gated, not a config-level deny). TORUS_SANDBOX accepts `off` | `ro` | `full`.
  *
  * Worktrees: delegated children run with cwd = their worktree and confine
  * to it; the git common dir (linked worktrees share refs/objects with the
@@ -86,7 +89,7 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 	note: "darwin Seatbelt via srt unverified; win32 unsupported; sign-relay may invoke ssh-keygen for ssh signing",
 };
 
-export type SandboxMode = "off" | "full";
+export type SandboxMode = "off" | "ro" | "full";
 
 export interface SandboxEnv {
 	mode: SandboxMode;
@@ -116,6 +119,7 @@ export interface SandboxEnv {
 
 const OFF_VALUES = new Set(["0", "off"]);
 const FULL_VALUES = new Set(["1", "on", "full"]);
+const RO_VALUES = new Set(["ro", "read-only"]);
 
 /** Exact-host entries (srt matching is exact-host; *.x covers strict subdomains only). */
 export const CURATED_NET_ALLOWLIST: readonly string[] = [
@@ -182,18 +186,24 @@ export function parseSandboxEnv(
 	// Precedence: explicit TORUS_SANDBOX > TORUS_SANDBOX_DEFAULT (trial knob:
 	// run an environment default-on ahead of the shipped default flipping) >
 	// user-layer policy mode > off. The policy's mode comes from the user
-	// layer only (projects cannot set it); a non-on knob value is inert.
+	// layer only (projects cannot set it); a knob value outside the on/ro
+	// families is inert.
 	const defaultKnob = (env["TORUS_SANDBOX_DEFAULT"] ?? "").trim().toLowerCase();
-	const trialDefault = FULL_VALUES.has(defaultKnob);
+	const trialDefault: SandboxMode | null = FULL_VALUES.has(defaultKnob)
+		? "full"
+		: RO_VALUES.has(defaultKnob)
+			? "ro"
+			: null;
 	const explicitFull = FULL_VALUES.has(requested);
 	const explicitOff = OFF_VALUES.has(requested);
+	const explicitRo = RO_VALUES.has(requested);
 	const baseMode: SandboxMode = explicitFull
 		? "full"
 		: explicitOff
 			? "off"
-			: trialDefault
-				? "full"
-				: (policy?.mode ?? "off");
+			: explicitRo
+				? "ro"
+				: (trialDefault ?? policy?.mode ?? "off");
 	// The ci trust profile is the top of the stack: it forces full mode over the
 	// explicit knob, the trial default, and the user policy alike (a CI session
 	// must not run unsandboxed just because a lower tier said so). The total
@@ -304,6 +314,23 @@ export function buildSandboxConfig(
 					...seededHosts,
 				];
 	const credentials = buildCredentialsConfig(sandboxEnv);
+	if (sandboxEnv.mode === "ro") {
+		// ro: no workspace, no extras, no policy roots, no git/worktree plumbing —
+		// writes land in the per-session private tmp (covered by the tmpdir()
+		// entry) and the scratch root only. The network deny-all rides
+		// deniedDomains' bare-`*` catch-all: an empty allowedDomains alone is
+		// ask-gated (a granting ask callback opens it), the deny list is the
+		// config-level lock.
+		return {
+			filesystem: {
+				denyRead: [],
+				allowWrite: [tmpdir(), scratchDir()],
+				denyWrite: [],
+			},
+			network: { allowedDomains: [], deniedDomains: ["*"] },
+			...(credentials ? { credentials } : {}),
+		};
+	}
 	return {
 		filesystem: {
 			denyRead: [],
@@ -389,10 +416,11 @@ export async function activateSandbox(
 	const unrecognized =
 		sandboxEnv.requested !== "" &&
 		!FULL_VALUES.has(sandboxEnv.requested) &&
+		!RO_VALUES.has(sandboxEnv.requested) &&
 		!OFF_VALUES.has(sandboxEnv.requested);
 	if (unrecognized) {
 		sink(
-			`[torus: sandbox] TORUS_SANDBOX=${sandboxEnv.requested} is not a recognized mode (off | full) — defaulting to ${sandboxEnv.mode}`,
+			`[torus: sandbox] TORUS_SANDBOX=${sandboxEnv.requested} is not a recognized mode (off | ro | full) — defaulting to ${sandboxEnv.mode}`,
 		);
 	}
 	if (sandboxEnv.mode === "off") {
@@ -408,12 +436,12 @@ export async function activateSandbox(
 		if (sandboxEnv.profile === "ci") {
 			const reason = probe.errors.join(", ");
 			sink(ciUnavailableMessage(reason));
-			return { mode: "full", active: false, fatal: reason };
+			return { mode: sandboxEnv.mode, active: false, fatal: reason };
 		}
 		sink(
 			`[torus: sandbox] unavailable: ${probe.errors.join(", ")} — running unsandboxed (TORUS_SANDBOX=off silences this)`,
 		);
-		return { mode: "full", active: false };
+		return { mode: sandboxEnv.mode, active: false };
 	}
 	// srt silently drops allowWrite paths that don't exist at init time, so
 	// every root must be on disk before initialize; a root that can't be
@@ -429,12 +457,12 @@ export async function activateSandbox(
 		const reason = error instanceof Error ? error.message : String(error);
 		if (sandboxEnv.profile === "ci") {
 			sink(ciUnavailableMessage(reason));
-			return { mode: "full", active: false, fatal: reason };
+			return { mode: sandboxEnv.mode, active: false, fatal: reason };
 		}
 		sink(`[torus: sandbox] init failed: ${reason} — running unsandboxed`);
-		return { mode: "full", active: false };
+		return { mode: sandboxEnv.mode, active: false };
 	}
-	return { mode: "full", active: true };
+	return { mode: sandboxEnv.mode, active: true };
 }
 
 /** The one-time activation notice and the per-call block share one spelling. */
@@ -476,7 +504,8 @@ let lastCtx: ExtensionContext | null = null;
 
 function chipText(state: SandboxState): string {
 	if (state.mode === "off") return "sbx:off";
-	return state.active ? "sbx:on" : "sbx:down";
+	if (!state.active) return "sbx:down";
+	return state.mode === "ro" ? "sbx:ro" : "sbx:on";
 }
 
 function setSandboxStatus(text: string | undefined): void {
@@ -514,7 +543,9 @@ function maybeReloadTrustedPolicy(): void {
 	}
 	activePolicy = reloaded.policy;
 	const reloadedEnv = parseSandboxEnv(process.env, activePolicy);
-	if (reloadedEnv.mode !== "full") return;
+	// Every non-off mode rebuilds: full folds the project layer in, ro's
+	// config drops it by construction (tmp + scratch only, deny-all network).
+	if (reloadedEnv.mode === "off") return;
 	lastConfig = buildSandboxConfig(
 		process.cwd(),
 		reloadedEnv,
@@ -693,6 +724,9 @@ function installCacheRoots(tool: string, env: NodeJS.ProcessEnv = process.env): 
  * command would defeat the workspace confinement.
  */
 function installWriteWidening(command: string): Partial<SandboxRuntimeConfig> | undefined {
+	// ro allows no writable root beyond tmp + scratch: install cache roots are
+	// $HOME paths, so widening them would breach the tier's confinement.
+	if (shared.state.mode === "ro") return undefined;
 	const tool = installManager(command);
 	if (tool === null || lastConfig === null) return undefined;
 	const roots = installCacheRoots(tool);
