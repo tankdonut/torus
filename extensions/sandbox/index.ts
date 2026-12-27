@@ -60,6 +60,7 @@ import {
 	resolveProfileSource,
 } from "../automode-policy/config.ts";
 import { scratchDir, torusHome } from "../fsutil.ts";
+import { loadAgents } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { SANDBOX_SLOT } from "../shared-state.ts";
 import { setTorusChip } from "../statusline-chip.ts";
@@ -99,6 +100,8 @@ export interface SandboxEnv {
 	profile: AutomodeProfile;
 	/** Set when TORUS_AUTOMODE_PROFILE holds an unrecognized value (profile resolves to "off"). */
 	profileError?: string;
+	/** Persona whose roster tier supplied the mode; the chip suffixes it. Unset when a higher rung decided. */
+	persona?: string;
 	writableExtras: string[];
 	netOnly: boolean;
 	netAdd: string[];
@@ -178,16 +181,51 @@ export function parseNetEntries(raw: string): {
 	return { entries, dropped };
 }
 
+/** Structural subset of an AgentDef the tier lookup needs, so callers can pass any roster-shaped list. */
+export interface PersonaSandboxSource {
+	name: string;
+	sandbox?: "ro" | "full";
+}
+
+/**
+ * The persona's sandbox tier from the roster (TORUS_AGENT names it); a persona
+ * without a sandbox field or an unknown name resolves to undefined, leaving
+ * the ladder untouched.
+ */
+export function resolvePersonaTier(
+	agentName: string | undefined,
+	agents: readonly PersonaSandboxSource[],
+): "ro" | "full" | undefined {
+	if (agentName === undefined || agentName.length === 0) return undefined;
+	return agents.find((agent) => agent.name === agentName)?.sandbox;
+}
+
+/**
+ * Roster tier for this process's TORUS_AGENT: the load reads the torus
+ * installation's agents dir (never the user's project) and must fail safe —
+ * a bad roster costs the tier, never a throw past extension init.
+ */
+function personaTierForEnv(env: NodeJS.ProcessEnv): "ro" | "full" | undefined {
+	const agentName = (env["TORUS_AGENT"] ?? "").trim();
+	if (agentName.length === 0) return undefined;
+	try {
+		return resolvePersonaTier(agentName, loadAgents());
+	} catch {
+		return undefined;
+	}
+}
+
 export function parseSandboxEnv(
 	env: NodeJS.ProcessEnv,
 	policy?: ResolvedSandboxPolicy,
+	personaTier?: "ro" | "full",
 ): SandboxEnv {
 	const requested = (env["TORUS_SANDBOX"] ?? "").trim().toLowerCase();
 	// Precedence: explicit TORUS_SANDBOX > TORUS_SANDBOX_DEFAULT (trial knob:
 	// run an environment default-on ahead of the shipped default flipping) >
-	// user-layer policy mode > off. The policy's mode comes from the user
-	// layer only (projects cannot set it); a knob value outside the on/ro
-	// families is inert.
+	// user-layer policy mode > persona tier (TORUS_AGENT's roster entry) > off.
+	// The policy's mode comes from the user layer only (projects cannot set it);
+	// a knob value outside the on/ro families is inert.
 	const defaultKnob = (env["TORUS_SANDBOX_DEFAULT"] ?? "").trim().toLowerCase();
 	const trialDefault: SandboxMode | null = FULL_VALUES.has(defaultKnob)
 		? "full"
@@ -203,7 +241,19 @@ export function parseSandboxEnv(
 			? "off"
 			: explicitRo
 				? "ro"
-				: (trialDefault ?? policy?.mode ?? "off");
+				: (trialDefault ?? policy?.mode ?? personaTier ?? "off");
+	// The tier supplies the mode only when every higher rung abstained; the
+	// persona name then rides the parsed env so the chip can name the source.
+	const personaName = (env["TORUS_AGENT"] ?? "").trim();
+	const tierSupplied =
+		!explicitFull &&
+		!explicitOff &&
+		!explicitRo &&
+		trialDefault === null &&
+		policy?.mode === undefined &&
+		personaTier !== undefined &&
+		personaName.length > 0;
+	const persona = tierSupplied ? personaName : undefined;
 	// The ci trust profile is the top of the stack: it forces full mode over the
 	// explicit knob, the trial default, and the user policy alike (a CI session
 	// must not run unsandboxed just because a lower tier said so). The total
@@ -228,6 +278,7 @@ export function parseSandboxEnv(
 		requested,
 		profile: profileResolution.profile,
 		...(profileResolution.error !== undefined ? { profileError: profileResolution.error } : {}),
+		...(persona !== undefined ? { persona } : {}),
 		writableExtras,
 		netOnly,
 		netAdd: netAdd.entries,
@@ -399,6 +450,8 @@ export interface SandboxDeps {
 export interface SandboxState {
 	mode: SandboxMode;
 	active: boolean;
+	/** Persona whose roster tier supplied the mode; the chip suffixes the name. */
+	persona?: string;
 	/** Set when the ci trust profile made a degrade fatal: every bash tool call must be refused with this reason. */
 	fatal?: string;
 }
@@ -426,6 +479,7 @@ export async function activateSandbox(
 	if (sandboxEnv.mode === "off") {
 		return { mode: "off", active: false };
 	}
+	const persona = sandboxEnv.persona ? { persona: sandboxEnv.persona } : {};
 	const probe = await deps.probe();
 	if ((sandboxEnv.netDropped ?? []).length > 0) {
 		sink(
@@ -436,12 +490,12 @@ export async function activateSandbox(
 		if (sandboxEnv.profile === "ci") {
 			const reason = probe.errors.join(", ");
 			sink(ciUnavailableMessage(reason));
-			return { mode: sandboxEnv.mode, active: false, fatal: reason };
+			return { mode: sandboxEnv.mode, active: false, fatal: reason, ...persona };
 		}
 		sink(
 			`[torus: sandbox] unavailable: ${probe.errors.join(", ")} — running unsandboxed (TORUS_SANDBOX=off silences this)`,
 		);
-		return { mode: sandboxEnv.mode, active: false };
+		return { mode: sandboxEnv.mode, active: false, ...persona };
 	}
 	// srt silently drops allowWrite paths that don't exist at init time, so
 	// every root must be on disk before initialize; a root that can't be
@@ -457,12 +511,12 @@ export async function activateSandbox(
 		const reason = error instanceof Error ? error.message : String(error);
 		if (sandboxEnv.profile === "ci") {
 			sink(ciUnavailableMessage(reason));
-			return { mode: sandboxEnv.mode, active: false, fatal: reason };
+			return { mode: sandboxEnv.mode, active: false, fatal: reason, ...persona };
 		}
 		sink(`[torus: sandbox] init failed: ${reason} — running unsandboxed`);
-		return { mode: sandboxEnv.mode, active: false };
+		return { mode: sandboxEnv.mode, active: false, ...persona };
 	}
-	return { mode: sandboxEnv.mode, active: true };
+	return { mode: sandboxEnv.mode, active: true, ...persona };
 }
 
 /** The one-time activation notice and the per-call block share one spelling. */
@@ -502,10 +556,11 @@ export function getSandboxState(): SandboxState {
 const STATUS_KEY = "torus:sandbox";
 let lastCtx: ExtensionContext | null = null;
 
-function chipText(state: SandboxState): string {
+export function chipText(state: SandboxState): string {
+	const tierSource = state.persona ? ` (${state.persona})` : "";
 	if (state.mode === "off") return "sbx:off";
-	if (!state.active) return "sbx:down";
-	return state.mode === "ro" ? "sbx:ro" : "sbx:on";
+	if (!state.active) return `sbx:down${tierSource}`;
+	return `${state.mode === "ro" ? "sbx:ro" : "sbx:on"}${tierSource}`;
 }
 
 function setSandboxStatus(text: string | undefined): void {
@@ -542,7 +597,7 @@ function maybeReloadTrustedPolicy(): void {
 		process.stderr.write(`${notice}\n`);
 	}
 	activePolicy = reloaded.policy;
-	const reloadedEnv = parseSandboxEnv(process.env, activePolicy);
+	const reloadedEnv = parseSandboxEnv(process.env, activePolicy, personaTierForEnv(process.env));
 	// Every non-off mode rebuilds: full folds the project layer in, ro's
 	// config drops it by construction (tmp + scratch only, deny-all network).
 	if (reloadedEnv.mode === "off") return;
@@ -989,7 +1044,7 @@ export async function registerSandbox(_pi: ExtensionAPI, deps?: SandboxDeps): Pr
 	registerApproval();
 	activePolicy = policyResult.policy;
 	activeSeededHosts = deps?.seededHosts;
-	const sandboxEnv = parseSandboxEnv(process.env, activePolicy);
+	const sandboxEnv = parseSandboxEnv(process.env, activePolicy, personaTierForEnv(process.env));
 	if (sandboxEnv.profileError !== undefined) {
 		process.stderr.write(`${sandboxEnv.profileError}\n`);
 	}

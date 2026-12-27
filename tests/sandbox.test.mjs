@@ -13,6 +13,8 @@ const {
 	getSandboxState,
 	resolveAdditionalWritableRoots,
 	parseNetEntries,
+	resolvePersonaTier,
+	chipText,
 	CURATED_NET_ALLOWLIST,
 	INSTALL_CACHE_ROOTS,
 	classifyDenial,
@@ -949,6 +951,23 @@ test("statusline chip: ro active renders sbx:ro, ro down renders sbx:down", asyn
 	await pi.handlers.session_shutdown({ type: "session_shutdown" }, shutdownCtx());
 });
 
+test("statusline chip: a tier-supplied mode carries the persona name, the suffix survives degrade", () => {
+	assert.equal(chipText({ mode: "full", active: true, persona: "reviewer" }), "sbx:on (reviewer)");
+	assert.equal(chipText({ mode: "ro", active: true, persona: "critic" }), "sbx:ro (critic)");
+	assert.equal(chipText({ mode: "ro", active: false, persona: "critic" }), "sbx:down (critic)");
+	assert.equal(
+		chipText({ mode: "full", active: false, persona: "reviewer" }),
+		"sbx:down (reviewer)",
+	);
+	assert.equal(
+		chipText({ mode: "full", active: true }),
+		"sbx:on",
+		"no tier keeps today's spelling",
+	);
+	assert.equal(chipText({ mode: "ro", active: true }), "sbx:ro");
+	assert.equal(chipText({ mode: "off", active: false }), "sbx:off");
+});
+
 test("stale ctx after session replacement must not crash registerSandbox", async () => {
 	// Reproduces the pi uncaughtException on resume: the ctx captured by
 	// session_start is invalidated when the session is replaced, and its
@@ -1242,6 +1261,145 @@ test("parseSandboxEnv: TORUS_SANDBOX_DEFAULT=ro trials the read-only tier when u
 		"ro",
 		"a non-ro knob value leaves the policy mode in charge",
 	);
+});
+
+test("parseSandboxEnv: a persona tier slots between the user policy mode and off", () => {
+	assert.equal(parseSandboxEnv({}, undefined, "ro").mode, "ro", "tier beats off");
+	assert.equal(parseSandboxEnv({}, undefined, "full").mode, "full", "tier beats off");
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "off" }, undefined, "ro").mode,
+		"off",
+		"the explicit kill switch beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "off" }, undefined, "full").mode,
+		"off",
+		"the explicit kill switch beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "full" }, undefined, "ro").mode,
+		"full",
+		"an explicit on beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "ro" }, undefined, "full").mode,
+		"ro",
+		"an explicit ro beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "wibble" }, undefined, "ro").mode,
+		"ro",
+		"an unknown value falls to the effective default, tier included",
+	);
+});
+
+test("parseSandboxEnv: TORUS_SANDBOX_DEFAULT, the user policy mode, and ci all outrank the persona tier", () => {
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "full" }, undefined, "ro").mode,
+		"full",
+		"the trial default beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX_DEFAULT: "ro" }, undefined, "full").mode,
+		"ro",
+		"the trial default beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_SANDBOX: "off", TORUS_SANDBOX_DEFAULT: "full" }, undefined, "full")
+			.mode,
+		"off",
+		"the explicit knob still beats the trial default with a tier in play",
+	);
+	assert.equal(
+		parseSandboxEnv({}, emptyPolicy({ mode: "full" }), "ro").mode,
+		"full",
+		"the user policy mode beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({}, emptyPolicy({ mode: "ro" }), "full").mode,
+		"ro",
+		"the user policy mode beats the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_AUTOMODE_PROFILE: "ci" }, undefined, "ro").mode,
+		"full",
+		"ci forces full over the tier",
+	);
+	assert.equal(
+		parseSandboxEnv({ TORUS_AUTOMODE_PROFILE: "ci", TORUS_SANDBOX: "off" }, undefined, "full").mode,
+		"full",
+		"ci forces full over the tier and the kill switch",
+	);
+});
+
+test("resolvePersonaTier: the named persona's sandbox field; undefined for no field, unknown names, no name", () => {
+	const agents = [
+		{ name: "reviewer", sandbox: "full" },
+		{ name: "critic", sandbox: "ro" },
+		{ name: "plain" },
+	];
+	assert.equal(resolvePersonaTier("reviewer", agents), "full");
+	assert.equal(resolvePersonaTier("critic", agents), "ro");
+	assert.equal(
+		resolvePersonaTier("plain", agents),
+		undefined,
+		"a persona without a sandbox field leaves resolution unchanged",
+	);
+	assert.equal(
+		resolvePersonaTier("ghost", agents),
+		undefined,
+		"an unknown persona name leaves resolution unchanged",
+	);
+	assert.equal(resolvePersonaTier(undefined, agents), undefined);
+	assert.equal(resolvePersonaTier("", agents), undefined);
+});
+
+test("wiring: TORUS_AGENT plus the roster resolve the tier; the persona name rides only when the tier supplied the mode", () => {
+	const agents = [
+		{ name: "reviewer", sandbox: "full" },
+		{ name: "critic", sandbox: "ro" },
+		{ name: "plain" },
+	];
+	const tiered = parseSandboxEnv(
+		{ TORUS_AGENT: "critic" },
+		undefined,
+		resolvePersonaTier("critic", agents),
+	);
+	assert.equal(tiered.mode, "ro");
+	assert.equal(tiered.persona, "critic", "the tier source rides the parsed env for the chip");
+
+	const plain = parseSandboxEnv(
+		{ TORUS_AGENT: "plain" },
+		undefined,
+		resolvePersonaTier("plain", agents),
+	);
+	assert.equal(plain.mode, "off");
+	assert.equal(plain.persona, undefined, "no tier, no suffix");
+
+	const killed = parseSandboxEnv(
+		{ TORUS_AGENT: "critic", TORUS_SANDBOX: "off" },
+		undefined,
+		resolvePersonaTier("critic", agents),
+	);
+	assert.equal(killed.mode, "off");
+	assert.equal(killed.persona, undefined, "a higher rung deciding clears the persona suffix");
+});
+
+test("activateSandbox: the persona tier source survives both an active and a degraded activation", async () => {
+	const active = await activateSandbox(
+		parseSandboxEnv({ TORUS_AGENT: "reviewer" }, undefined, "full"),
+		fakeDeps(fakeManager()),
+		() => {},
+	);
+	assert.deepEqual(active, { mode: "full", active: true, persona: "reviewer" });
+
+	const notices = [];
+	const degraded = await activateSandbox(
+		parseSandboxEnv({ TORUS_AGENT: "critic" }, undefined, "ro"),
+		fakeDeps(fakeManager(), { errors: ["no bwrap"] }),
+		(m) => notices.push(m),
+	);
+	assert.deepEqual(degraded, { mode: "ro", active: false, persona: "critic" });
 });
 
 test("parseSandboxEnv: the ci profile sits on top of the stack and forces full", () => {
