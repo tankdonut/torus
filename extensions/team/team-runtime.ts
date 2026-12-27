@@ -29,7 +29,7 @@ import {
 	markModelFailed,
 	resolveModels,
 } from "../models/index.ts";
-import { AGENTS, ENV_CONVENTION } from "../personas.ts";
+import { AGENTS, ENV_CONVENTION, INFO_HYGIENE } from "../personas.ts";
 import { AGENT_NAME_RE, repoRoot } from "../registry.ts";
 import { RpcChild } from "../rpc.ts";
 
@@ -572,6 +572,8 @@ YOUR CHANNELS (plain files — use read/write via your tools):
 - Other members' inboxes: ${mailRoot}/<member>/inbox.md — message them by appending a \`[FROM ${spec.name}] <iso-ts>\` header line followed by your text.
 
 ${ENV_CONVENTION}
+
+${INFO_HYGIENE}
 
 PROTOCOL each cycle: finish current instruction, then read your inbox for new messages. Act on each message in order. Report outcomes by appending to your outbox (one block per report, with a timestamp line). Update the tasklist when you claim or complete work. Do not ask for permission to act within the objective — surface blockers in your outbox instead.
 </team-protocol>`;

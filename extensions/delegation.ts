@@ -44,6 +44,7 @@ import {
 	DELEGATABLE,
 	ENV_CONVENTION,
 	firstDelegatable,
+	INFO_HYGIENE,
 	rosterText,
 } from "./personas.ts";
 import {
@@ -1561,9 +1562,9 @@ function availableSkillNames(cwd: string): string[] {
 function systemPromptFor(agent: AgentDef): string {
 	const body = agent.promptBody;
 	if (!body) {
-		return `TORUS AGENT: ${agent.name}\nROLE: ${agent.description}\n\n${ENV_CONVENTION}`;
+		return `TORUS AGENT: ${agent.name}\nROLE: ${agent.description}\n\n${ENV_CONVENTION}\n\n${INFO_HYGIENE}`;
 	}
-	return `${substituteMarkers(stripFrontmatter(body))}\n\n${ENV_CONVENTION}`;
+	return `${substituteMarkers(stripFrontmatter(body))}\n\n${ENV_CONVENTION}\n\n${INFO_HYGIENE}`;
 }
 
 function substituteMarkers(prompt: string): string {

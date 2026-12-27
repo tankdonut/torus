@@ -13,7 +13,7 @@ import { CONTEXT_POLICY } from "../context-block.ts";
 import { stripFrontmatter } from "../frontmatter.ts";
 import { projectStateDir, pruneOrphanSessionFiles, readJson, writeJson } from "../fsutil.ts";
 import { applyPersonaTheme } from "../persona-theme.ts";
-import { AGENTS, personaModel } from "../personas.ts";
+import { AGENTS, INFO_HYGIENE, personaModel } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { repoRoot, sessionPersona, setSessionPersona } from "../registry.ts";
 import { sessionFileExists } from "../session-files.ts";
@@ -237,7 +237,8 @@ export function registerPrompts(pi: ExtensionAPI): void {
 			: "";
 		pendingKeyword = null;
 		return {
-			systemPrompt: event.systemPrompt + persona + delegationPolicy() + CONTEXT_POLICY + mode,
+			systemPrompt:
+				event.systemPrompt + persona + delegationPolicy() + CONTEXT_POLICY + INFO_HYGIENE + mode,
 		};
 	});
 }

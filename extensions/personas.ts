@@ -86,6 +86,25 @@ export const ENV_CONVENTION = [
 	"Scratch: durable files (clones, artifacts that must survive a reboot) go under $TORUS_SCRATCH_DIR/<agent>/ (unique suffix for anything a sibling run might also create); ephemeral temp uses mktemp/$TMPDIR.",
 ].join("\n");
 
+/**
+ * Static information-hygiene policy appended to every torus session's system
+ * prompt — the session persona (prompts extension), delegated children
+ * (systemPromptFor), and team members (team-protocol) — so the rule rides
+ * every spawn surface from one source. Kept compact: every session pays for
+ * it, and the delegation-overhead bench tracks its cost.
+ */
+export const INFO_HYGIENE =
+	"[torus information hygiene] Nothing that leaves this session — code, docs, " +
+	"configs, commits, issue text, published artifacts — may contain identifying " +
+	"information, personal data, or secrets: usernames, real home-directory " +
+	"paths, hostnames, IPs, MAC addresses, hardware or serial IDs, account " +
+	"identifiers; names, emails, or phone numbers that are not already public; " +
+	"API keys, tokens, passwords, private keys. Use repository-relative paths, " +
+	"~, or placeholders (<user>, example.org); load credentials from the " +
+	"environment or a secret store, never inline them; review staged files by " +
+	"explicit path, never whole-directory adds; scrub identifying and sensitive " +
+	"strings before anything is committed or published.";
+
 /** Agents available for delegation (every roster agent that is not a session persona). */
 export const DELEGATABLE: AgentDef[] = AGENTS.filter((a) => a.mode !== "session");
 
