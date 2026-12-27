@@ -19,11 +19,13 @@ import {
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { torusContextBlock } from "../context-block.ts";
 import { displayPath, projectStateDir, torusHome } from "../fsutil.ts";
 import { TORUS_MARKER } from "../markers.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { currentSessionId } from "../registry.ts";
 import { lintSpec } from "../specgrammar.ts";
+import { readTodoState } from "../todo-state.ts";
 import { resolveTrackerConfig } from "../tracker/config.ts";
 import type { TrackerBackend } from "../tracker/core.ts";
 import { createGithubBackend } from "../tracker/github.ts";
@@ -41,7 +43,11 @@ import {
 	listWorkStates,
 	parseSpecTasks,
 	readLedger,
+	readLedgerFull,
 	readWorkState,
+	SESSION_LEDGER_TAIL,
+	SESSION_TASK_STRUCTURE,
+	type SessionWorkState,
 	safeReaddir,
 	type WorkIssue,
 	type WorkState,
@@ -383,6 +389,14 @@ function refusedResult(text: string): AgentToolResult<unknown> {
 	return { content: [{ type: "text", text }], details: {}, isError: true };
 }
 
+/** Names joined for a refusal's `got …` tail: `a`, `a and b`, or `a, b, and c`. */
+function listed(names: readonly string[]): string {
+	const last = names.at(-1);
+	if (last === undefined) return "none";
+	const head = names.slice(0, -1);
+	return head.length === 0 ? last : `${head.join(", ")}${head.length > 1 ? "," : ""} and ${last}`;
+}
+
 /** File binding: the pre-issue work_start body, unchanged. */
 async function startSpecBinding(
 	sessionId: string,
@@ -522,6 +536,104 @@ async function startIssueBinding(
 }
 
 /**
+ * A session binding's persisted state. `specPath` is an explicit null — what
+ * tells session work from a spec binding, where an issue binding merely omits
+ * the field — and the optional objective rides along for the per-turn block.
+ * WorkState types specPath as an optional string, so the shape is asserted at
+ * the disk boundary rather than declared there.
+ */
+/** The session start row's provenance: the in-session directive stands in for an approval marker. */
+const SESSION_START_TEXT = "session work started (directive is the approval)";
+
+/** The per-turn pointer at session work's task-structure surface: the block carries no task list of its own. */
+/**
+ * Session binding: open a dated ledger for the session's own multi-batch
+ * program. The name is the work's short name and a fresh slug is today's date
+ * plus it; a work whose slug uniquely contains the name resumes instead, so
+ * a later session rebinding the same short name keeps one ledger. No approval
+ * gate (the in-session directive is the approval) and no spec to parse (the
+ * session todo list is the task structure).
+ */
+function startSessionBinding(
+	sessionId: string,
+	name: string,
+	objective?: string,
+): AgentToolResult<unknown> {
+	const trimmed = name.trim();
+	if (trimmed === "") return refusedResult("REFUSED — session work needs a short name");
+	if (objective !== undefined && /\r?\n/.test(objective))
+		return refusedResult("REFUSED — the objective must be a single line");
+	const short = slugFor(trimmed);
+	const resolved = resolveLedgerSlug(short);
+	if ("error" in resolved && resolved.error.startsWith("ambiguous"))
+		return refusedResult(resolved.error);
+	const prior =
+		"error" in resolved ? null : (readWorkState(resolved.slug) as SessionWorkState | null);
+	if (prior && prior.specPath !== null) {
+		const binding = prior.issue ? "task-issue" : "spec";
+		const by = prior.issue ? "issue" : "spec";
+		return refusedResult(
+			`REFUSED — work "${prior.slug}" is a ${binding} binding, not session work — bind it by ${by} or pick another session name`,
+		);
+	}
+	if (prior?.status === "complete")
+		return refusedResult(
+			`REFUSED — work "${prior.slug}" is complete — session work does not reopen; start a new session work under a different name`,
+		);
+	const slug = prior?.slug ?? `${today()}-${short}`;
+	const goal = objective?.trim() || prior?.objective;
+	const now = Date.now();
+	const state: SessionWorkState = {
+		slug,
+		specPath: null,
+		sessionId,
+		status: "active",
+		createdAt: prior?.createdAt ?? now,
+		startedAt: prior?.startedAt ?? now,
+		lastActiveAt: now,
+		completedAt: null,
+		...(goal !== undefined && { objective: goal }),
+	};
+	writeWorkState(state as unknown as WorkState);
+	appendLedgerEntry(slug, {
+		ts: new Date().toISOString(),
+		sessionId,
+		event: "start",
+		text: SESSION_START_TEXT,
+	});
+	const body = [
+		`${prior ? "Resumed" : "Started"}: ${slug} (session work${prior ? `, ${formatElapsed(now - state.startedAt)} since it began` : ""})`,
+		...(goal !== undefined ? [`Objective: ${goal}`] : []),
+		SESSION_TASK_STRUCTURE,
+	].join("\n");
+	return { content: [{ type: "text", text: body }], details: { slug } };
+}
+
+/**
+ * The per-turn block for a session-bound work, or null when the session's
+ * active work is a spec or issue binding (their renderer stays theirs). The
+ * block carries the slug, the objective, the binding status, the ledger tail,
+ * and the pointer at the todo list; it parses no checkbox rows and reports
+ * no frontier of its own.
+ */
+export function sessionWorkContextBlock(sessionId: string | null): string | null {
+	const state = activeWorkFor(sessionId) as SessionWorkState | null;
+	if (!state || state.specPath !== null) return null;
+	const tail = readLedger(state.slug, SESSION_LEDGER_TAIL);
+	const tailLines =
+		tail.length > 0
+			? `\nLedger tail:\n${tail.map((e) => `- [${e.event}] ${e.text.slice(0, 120)}`).join("\n")}`
+			: "";
+	return torusContextBlock(
+		"work",
+		`Active session work; the in-session directive is the contract and the ledger is the evidence, resume from them, never from memory
+Work: ${state.slug} (session binding, ${state.status})
+${state.objective === undefined ? "" : `Objective: ${state.objective}\n`}${SESSION_TASK_STRUCTURE}${tailLines}
+Record evidence with work_note; only work_complete (which refuses while the todo list holds an open item or the ledger lacks a verified OKAY row) ends execution.`,
+	);
+}
+
+/**
  * Issue binding completion: the backend runs live — a closed bound issue is a
  * refusal — then the complete ledger row lands and the issue closes with the
  * ledger file as its evidence. State completes only after the ledger row is
@@ -573,6 +685,126 @@ async function completeIssueBinding(
 	return done;
 }
 
+/**
+ * Two ledger task strings name the same task: equal, or one is the id
+ * prefix of the other (`3` for `3. Add the param`, `F1` for `F1: Verify`).
+ */
+function sameTask(a: string, b: string): boolean {
+	if (a === b) return true;
+	const [short, long] = a.length <= b.length ? ([a, b] as const) : ([b, a] as const);
+	return long.startsWith(short) && /^[^a-z0-9]/i.test(long.slice(short.length));
+}
+
+/**
+ * Task rows the ledger names without the done pair closing them, first-named
+ * first. Done means a task-done row carries the evidence AND a completed or
+ * dropped todo item carries the structure — either one alone is an open task.
+ * With no todo list at all the ledger's own closure is the only record, so a
+ * program that never built its list still cannot complete past a task its
+ * task-done rows do not close.
+ */
+function unclosedSessionTasks(
+	rows: LedgerEntry[],
+	todos: { content: string; status: string }[],
+): string[] {
+	const doneTasks = rows.flatMap((row) =>
+		row.event === "task-done" && row.task ? [row.task] : [],
+	);
+	const settled = todos
+		.filter((t) => t.status === "completed" || t.status === "dropped")
+		.map((t) => t.content);
+	const structureCloses =
+		todos.length === 0
+			? () => true
+			: (task: string) => settled.some((content) => sameTask(content, task));
+	const open = new Set<string>();
+	for (const row of rows) {
+		const task = row.task;
+		if (row.event === "task-done" || !task) continue;
+		if (!doneTasks.some((done) => sameTask(done, task)) || !structureCloses(task)) open.add(task);
+	}
+	return [...open];
+}
+
+/**
+ * Gate for work_complete on a session binding: null when the session todo
+ * list is closed, the ledger's task rows are done, and a lens-review OKAY
+ * verdict is attributed to this run, otherwise the blocking message naming
+ * what remains.
+ */
+export function sessionCompletionBlocker(sessionId: string, slug: string): string | null {
+	// The todo entry's readTodos is this same read, one directory over; an
+	// entry may not import another entry's directory, so the shared module
+	// is the import.
+	const todos = readTodoState(sessionId).todos;
+	// Whole history, not the tail window: a task row older than the window
+	// still blocks a program that never closed it.
+	const rows = readLedgerFull(slug);
+	const missing: string[] = [];
+	const open = todos.filter((t) => t.status !== "completed");
+	if (open.length > 0) {
+		const shown = open.slice(0, 10).map((t) => `- ${t.content.slice(0, 120)}`);
+		const more = open.length - shown.length;
+		missing.push(
+			`the session todo list still has ${open.length} open item(s):\n${shown.join("\n")}${more > 0 ? `\n- …and ${more} more` : ""}`,
+		);
+	}
+	const unclosed = unclosedSessionTasks(rows, todos);
+	if (unclosed.length > 0) {
+		missing.push(
+			todos.length === 0
+				? `the session todo list is empty and the ledger holds ${unclosed.length} task row(s) no task-done row closes:\n${unclosed.map((task) => `- ${task.slice(0, 120)}`).join("\n")}\nrebuild them as open items, or journal how each closed`
+				: `the ledger holds ${unclosed.length} task row(s) that are not done — done means a task-done row closes the work AND a completed or dropped todo item matches it:\n${unclosed.map((task) => `- ${task.slice(0, 120)}`).join("\n")}\nrebuild them as open items, or journal how each closed`,
+		);
+	}
+	const lastStart = rows.map((row) => row.event === "start").lastIndexOf(true);
+	const okay = rows
+		.slice(lastStart + 1)
+		.some((row) => row.event === "verified" && row.verdict === "OKAY" && row.verifiedBy);
+	if (!okay) {
+		missing.push(
+			"the ledger holds no verified row with verdict OKAY attributed to this run (verifiedBy present, appended after the latest start row) — the lens-review final verification journals one",
+		);
+	}
+	return missing.length === 0 ? null : missing.join("\n");
+}
+
+/** The completion summary's retro nudge: blocked rows or repeated rejections give a retro material. */
+function retroHint(ledgerRows: LedgerEntry[]): string {
+	return ledgerRows.some((row) => row.event === "blocked") ||
+		ledgerRows.filter((row) => row.event === "verified" && row.verdict === "REJECT").length >= 2
+		? "\nThis ledger holds blocked rows or repeated rejections; a retro has material — consider running the retro skill."
+		: "";
+}
+
+/**
+ * Session binding completion: the gate is sessionCompletionBlocker (the
+ * todo list and the ledger are the whole record), then the state completes
+ * and the complete ledger row lands, as a file binding's does.
+ */
+function completeSessionBinding(active: WorkState, summary: string): AgentToolResult<unknown> {
+	const now = Date.now();
+	const state: WorkState = { ...active, status: "complete", lastActiveAt: now, completedAt: now };
+	const ledgerRows = readLedger(state.slug, Number.POSITIVE_INFINITY);
+	writeWorkState(state);
+	appendLedgerEntry(state.slug, {
+		ts: new Date().toISOString(),
+		sessionId: currentSessionId() ?? "unknown",
+		event: "complete",
+		text: summary.slice(0, 500),
+	});
+	const body = [
+		"WORK COMPLETE",
+		`WORK: ${state.slug} (session work)`,
+		`ELAPSED: ${formatElapsed(now - state.startedAt)}`,
+		`LEDGER ROWS: ${ledgerRows.length}`,
+	].join("\n");
+	return {
+		content: [{ type: "text", text: `${body}${retroHint(ledgerRows)}` }],
+		details: { complete: true },
+	};
+}
+
 export function registerWork(pi: ExtensionAPI): void {
 	// Bind the session-entry mirror (see appendLedgerEntry); guarded because
 	// test fakes and older engines may not expose appendEntry.
@@ -599,7 +831,7 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_start",
 				label: "Work Start",
 				description:
-					'Bind a torus spec file (spec) or a tracker task issue (issue) to this session as active work — exactly one of the two. Spec binding: approval gate refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Parses the spec\'s column-zero checkboxes (`- [ ]`, `- [x]`, or `- [~]` closing a task with a recorded gap), reports progress and the spec\'s frontier (the next task, then the further tasks that can run now). Issue binding: claims the open task issue through the tracker backend (refuses when the tracker is off, the number is unknown, or the issue is closed) and snapshots its body and the plan\'s other open task issues as the frontier — no approval marker, the claim is the approval. Both bindings inject a work block into every turn until work_complete. Rebinding an existing work resumes it (elapsed time spans runs). Parent sessions only — delegated children never rebind work.',
+					'Bind a torus spec file (spec), a tracker task issue (issue), or this session\'s own work (session) as active work — exactly one of the three. Spec binding: approval gate refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Issue binding: claims the open task issue through the tracker backend (refuses when the tracker is off, the number is unknown, or the issue is closed) and snapshots its body and the plan\'s other open task issues as the frontier — the claim is the approval. Session binding: opens a dated work ledger for this session\'s own authorized multi-batch program — the in-session directive is the approval, the session todo list is the task structure, and the ledger is the evidence. All bindings inject a work block into every turn until work_complete. Rebinding an existing work resumes it (elapsed time spans runs). Parent sessions only — delegated children never rebind work.',
 				parameters: Type.Object({
 					spec: Type.Optional(
 						Type.String({
@@ -610,6 +842,18 @@ export function registerWork(pi: ExtensionAPI): void {
 					issue: Type.Optional(
 						Type.Number({
 							description: "Tracker task issue number to bind as active work",
+						}),
+					),
+					session: Type.Optional(
+						Type.String({
+							description:
+								"Session binding: a short name for this session's own work (no spec file, no task issue). The work slug is today's date plus the name",
+						}),
+					),
+					objective: Type.Optional(
+						Type.String({
+							description:
+								"Session binding only: one line stating what the work must achieve, carried into the work block",
 						}),
 					),
 					assumeApproved: Type.Optional(
@@ -630,15 +874,24 @@ export function registerWork(pi: ExtensionAPI): void {
 					}
 					const spec = params.spec;
 					const issue = params.issue;
-					if ((spec === undefined) === (issue === undefined)) {
+					const session = params.session;
+					const given = [
+						...(spec === undefined ? [] : ["spec"]),
+						...(issue === undefined ? [] : ["issue"]),
+						...(session === undefined ? [] : ["session"]),
+					];
+					if (given.length !== 1) {
 						return refusedResult(
-							`REFUSED — pass exactly one of spec (bind a spec file) or issue (bind a tracker task issue): got ${
-								spec !== undefined ? "both" : "neither"
+							`REFUSED — pass exactly one of spec, issue, or session work: got ${
+								given.length === 0 ? "none" : listed(given)
 							}`,
 						);
 					}
 					if (issue !== undefined) {
 						return await startIssueBinding(sessionId, issue);
+					}
+					if (session !== undefined) {
+						return startSessionBinding(sessionId, session, params.objective);
 					}
 					return await startSpecBinding(sessionId, spec ?? "", params.assumeApproved ?? false);
 				},
@@ -820,7 +1073,7 @@ export function registerWork(pi: ExtensionAPI): void {
 				name: "work_complete",
 				label: "Work Complete",
 				description:
-					"Parent sessions only. Mark the session's active work complete. A spec-file binding is gated machine-side: refuses while ANY column-zero checkbox in the spec is open (`- [ ]`; `- [x]` and `- [~]` both close a task, `~` with a recorded gap) or the spec is missing, listing what remains. An issue binding runs the tracker live: refuses when the bound task issue is already closed, otherwise appends the complete ledger row and closes the issue with the session's ledger file as evidence. On success records elapsed time, appends the complete ledger row, lists gap-closed tasks, and stops the per-turn work block.",
+					"Parent sessions only. Mark the session's active work complete. A spec-file binding is gated machine-side: refuses while ANY column-zero checkbox in the spec is open (`- [ ]`; `- [x]` and `- [~]` both close a task, `~` with a recorded gap) or the spec is missing, listing what remains. An issue binding runs the tracker live: refuses when the bound task issue is already closed, otherwise appends the complete ledger row and closes the issue with the session's ledger file as evidence. A session binding is gated on the record it keeps: refuses while the session todo list holds an open item (a session with no todo state counts as closed only when the ledger holds no task row a task-done row fails to close) or the ledger holds no `verified` row with verdict `OKAY`, naming what is missing. On success records elapsed time, appends the complete ledger row, lists gap-closed tasks, and stops the per-turn work block.",
 				parameters: Type.Object({
 					summary: Type.String({
 						description:
@@ -839,6 +1092,13 @@ export function registerWork(pi: ExtensionAPI): void {
 					const issue = active.state.issue;
 					if (issue) {
 						return await completeIssueBinding(active.state, issue, params.summary);
+					}
+					if (active.state.specPath === null) {
+						const blocker = sessionCompletionBlocker(active.state.sessionId, active.state.slug);
+						if (blocker) {
+							return refusedResult(`REFUSED — ${blocker}`);
+						}
+						return completeSessionBinding(active.state, params.summary);
 					}
 					const specPath = active.state.specPath ?? "";
 					let markdown: string;
@@ -892,14 +1152,8 @@ export function registerWork(pi: ExtensionAPI): void {
 							? ["GAPS:", ...gapRows.map((t) => `- L${t.line}: ${t.title.slice(0, 80)}`)]
 							: []),
 					];
-					const retroHint =
-						ledgerRows.some((row) => row.event === "blocked") ||
-						ledgerRows.filter((row) => row.event === "verified" && row.verdict === "REJECT")
-							.length >= 2
-							? "\nThis ledger holds blocked rows or repeated rejections; a retro has material — consider running the retro skill."
-							: "";
 					return {
-						content: [{ type: "text", text: `${body.join("\n")}${retroHint}` }],
+						content: [{ type: "text", text: `${body.join("\n")}${retroHint(ledgerRows)}` }],
 						details: { complete: true },
 					};
 				},
@@ -908,7 +1162,8 @@ export function registerWork(pi: ExtensionAPI): void {
 	}
 
 	pi.on("context", (event) => {
-		const block = workContextBlock(currentSessionId());
+		const sessionId = currentSessionId();
+		const block = sessionWorkContextBlock(sessionId) ?? workContextBlock(sessionId);
 		if (!block) return undefined;
 		event.messages.push({
 			role: "user",

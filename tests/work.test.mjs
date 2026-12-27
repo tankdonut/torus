@@ -39,9 +39,11 @@ const {
 	ledgerAppendError,
 	resolveLedgerSlug,
 	_setWorkTrackerFactory,
+	sessionWorkContextBlock,
 } = await import("../extensions/work/index.ts");
 const { setCurrentSessionId } = await import("../extensions/registry.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
+const { writeTodos } = await import("../extensions/todo/index.ts");
 
 /** Per-project state dir for a cwd — derived at call time so chdir tests follow along. */
 function projectDir(cwd = process.cwd()) {
@@ -1453,11 +1455,11 @@ test("work_start refuses when both or neither of spec and issue are given", asyn
 	const { work_start } = workTools();
 	const both = await work_start.execute("t", { spec: "whatever", issue: 12 });
 	assert.equal(both.isError, true);
-	assert.match(both.content[0].text, /exactly one of spec .* or issue /);
-	assert.match(both.content[0].text, /got both/);
+	assert.match(both.content[0].text, /exactly one of spec, issue, or session work/);
+	assert.match(both.content[0].text, /got spec and issue$/);
 	const neither = await work_start.execute("t", {});
 	assert.equal(neither.isError, true);
-	assert.match(neither.content[0].text, /got neither/);
+	assert.match(neither.content[0].text, /got none$/);
 	assert.deepEqual(calls.claimed, [], "no claim on a malformed call");
 	_setWorkTrackerFactory(null);
 });
@@ -1649,4 +1651,682 @@ test("work_start binds a real local-backend task issue end to end, and work_comp
 		process.chdir(realCwd);
 		restoreEnv();
 	}
+});
+
+// ---- session bindings (the session's own program: no spec file, no task issue) ----
+
+/** The clock the session-binding tests run under: local 27 December 2026, 10:00. */
+const SESSION_CLOCK = new Date(2026, 11, 27, 10, 0, 0).getTime();
+
+/** The dated slug a session binding derives for `name` under SESSION_CLOCK. */
+const dated = (name) => `2026-12-27-${name}`;
+
+test("work_start binds session work: a dated slug, specPath null, and the start row's provenance text", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-bind");
+	const { work_start } = workTools();
+
+	const out = await work_start.execute("t", {
+		session: "smoke-run",
+		objective: "prove the binding",
+	});
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	assert.equal(
+		out.details.slug,
+		dated("smoke-run"),
+		"the slug is today's date plus the short name",
+	);
+	assert.match(out.content[0].text, /^Started: /);
+	assert.match(out.content[0].text, /\nObjective: prove the binding\n/);
+
+	const state = readWorkState(dated("smoke-run"));
+	assert.equal(
+		state?.specPath,
+		null,
+		"a session binding carries an explicit null, not a spec path",
+	);
+	assert.equal(state?.issue, undefined, "and no issue snapshot");
+	assert.equal(state?.status, "active");
+	assert.equal(state?.sessionId, "ses-session-bind");
+	const rows = readLedger(dated("smoke-run"), 5);
+	assert.deepEqual(
+		rows.map((row) => [row.event, row.text]),
+		[["start", "session work started (directive is the approval)"]],
+	);
+
+	const before = listWorkStates().length;
+	const blank = await work_start.execute("t", { session: "  " });
+	assert.equal(blank.isError, true);
+	assert.equal(blank.content[0].text, "REFUSED — session work needs a short name");
+	assert.equal(listWorkStates().length, before, "the refusal wrote no state");
+});
+
+test("work_start refuses every mix of session with spec or issue: the exactly-one-of refusal names all three", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-forms");
+	const calls = stubTracker([trackerIssue({ ref: 12 })]);
+	const { work_start } = workTools();
+	const before = listWorkStates().length;
+	const head = "REFUSED — pass exactly one of spec, issue, or session work: ";
+	const cases = [
+		[{ spec: "whatever", session: "smoke-run" }, "got spec and session"],
+		[{ issue: 12, session: "smoke-run" }, "got issue and session"],
+		[{ spec: "whatever", issue: 12, session: "smoke-run" }, "got spec, issue, and session"],
+	];
+	for (const [params, tail] of cases) {
+		const refused = await work_start.execute("t", params);
+		assert.equal(refused.isError, true, JSON.stringify(params));
+		assert.equal(refused.content[0].text, head + tail, JSON.stringify(params));
+	}
+	assert.deepEqual(calls.claimed, [], "no claim while the binding mode is ambiguous");
+	assert.equal(listWorkStates().length, before, "no state while the binding mode is ambiguous");
+	_setWorkTrackerFactory(null);
+});
+
+test("work_start resumes session work by short name: a fresh session id rebinds the dated slug", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	// the earlier run, bound on another day by another session, with a builder's row beside its start
+	const slug = "2026-12-24-resume-run";
+	plantState({
+		slug,
+		specPath: null,
+		sessionId: "ses-session-earlier",
+		createdAt: 1,
+		startedAt: 1,
+		lastActiveAt: 1,
+	});
+	appendLedgerEntry(slug, {
+		ts: "1",
+		sessionId: "ses-session-earlier",
+		event: "start",
+		text: "session work started (directive is the approval)",
+	});
+	appendLedgerEntry(slug, { ts: "2", sessionId: "builder", event: "note", text: "builder gotcha" });
+
+	setCurrentSessionId("ses-session-fresh");
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", { session: "resume-run" });
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	assert.equal(
+		out.details.slug,
+		slug,
+		"today's date is 2026-12-27: the earlier dated slug resumes",
+	);
+	assert.match(out.content[0].text, /^Resumed: /);
+	const state = readWorkState(slug);
+	assert.equal(state?.sessionId, "ses-session-fresh");
+	assert.equal(state?.specPath, null);
+	assert.equal(state?.status, "active");
+	assert.equal(state?.startedAt, 1, "elapsed time spans runs");
+	assert.deepEqual(
+		readLedger(slug, 5).map((row) => [row.event, row.text]),
+		[
+			["start", "session work started (directive is the approval)"],
+			["note", "builder gotcha"],
+			["start", "session work started (directive is the approval)"],
+		],
+	);
+	assert.equal(readWorkState(dated("resume-run")), null, "no second, today-dated state");
+});
+
+test("a short name that matches two works, or one work that is not session work, refuses instead of guessing", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-collide");
+	const { work_start } = workTools();
+
+	plantState({ slug: "2026-12-02-fork-run", specPath: null, sessionId: "ses-a", lastActiveAt: 1 });
+	plantState({ slug: "2026-12-20-fork-run", specPath: null, sessionId: "ses-b", lastActiveAt: 2 });
+	const ambiguous = await work_start.execute("t", { session: "fork-run" });
+	assert.equal(ambiguous.isError, true);
+	assert.match(ambiguous.content[0].text, /^ambiguous work slug "fork-run" — candidates: /);
+	assert.ok(ambiguous.content[0].text.includes("2026-12-02-fork-run"));
+	assert.ok(ambiguous.content[0].text.includes("2026-12-20-fork-run"));
+
+	// a spec binding and an issue binding answer to the same short name: the session path must not clobber either
+	plantState({ slug: "spec-owned", specPath: "/nowhere.md", sessionId: "ses-c", lastActiveAt: 3 });
+	plantState({
+		slug: "2026-12-21-issue-owned",
+		issue: {
+			ref: 7,
+			stem: "2026-12-21-issue-owned",
+			task: "1",
+			title: "One",
+			body: "",
+			frontier: [],
+		},
+		sessionId: "ses-d",
+		lastActiveAt: 4,
+	});
+	const specOwned = await work_start.execute("t", { session: "spec-owned" });
+	assert.equal(specOwned.isError, true);
+	assert.match(
+		specOwned.content[0].text,
+		/^REFUSED — work "spec-owned" is a spec binding, not session work/,
+	);
+	assert.equal(readWorkState("spec-owned")?.specPath, "/nowhere.md");
+	assert.deepEqual(readLedger("spec-owned", 5), []);
+	const issueOwned = await work_start.execute("t", { session: "issue-owned" });
+	assert.equal(issueOwned.isError, true);
+	assert.match(
+		issueOwned.content[0].text,
+		/^REFUSED — work "2026-12-21-issue-owned" is a task-issue binding, not session work/,
+	);
+	assert.equal(readWorkState("2026-12-21-issue-owned")?.issue?.ref, 7);
+	assert.deepEqual(readLedger("2026-12-21-issue-owned", 5), []);
+});
+
+test("the work block for session work carries slug, objective, status, ledger tail, and the todo pointer: no checkbox parse, no frontier", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-block");
+	const handlers = new Map();
+	const { work_start } = workTools({ on: (name, handler) => handlers.set(name, handler) });
+	const out = await work_start.execute("t", { session: "block-run", objective: "prove the block" });
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	appendLedgerEntry(dated("block-run"), {
+		ts: "1",
+		sessionId: "builder",
+		event: "note",
+		text: "builder gotcha",
+	});
+
+	const event = { messages: [] };
+	handlers.get("context")(event);
+	assert.equal(event.messages.length, 1, "one injected block per turn");
+	const block = event.messages[0].content[0].text;
+	const at = block.indexOf("Active session work");
+	assert.ok(at !== -1, block);
+	assert.deepEqual(block.slice(at).split("\n").slice(0, 7), [
+		"Active session work; the in-session directive is the contract and the ledger is the evidence, resume from them, never from memory",
+		`Work: ${dated("block-run")} (session binding, active)`,
+		"Objective: prove the block",
+		"task structure: the session todo list — rebuild open items from this ledger's task rows on rebind",
+		"Ledger tail:",
+		"- [start] session work started (directive is the approval)",
+		"- [note] builder gotcha",
+	]);
+	assert.ok(
+		block.endsWith(
+			"Record evidence with work_note; only work_complete (which refuses while the todo list holds an open item or the ledger lacks a verified OKAY row) ends execution.\n</torus-work>",
+		),
+		block,
+	);
+	assert.ok(!/^(Next|Frontier|Blocked):/m.test(block), "no frontier of its own");
+	assert.ok(!block.includes("tasks checked"), "no checkbox parse");
+	assert.ok(!block.includes("Plan MISSING"), "a missing spec is not this binding's alarm");
+
+	// a spec binding keeps its own block through the same handler
+	plantPlan("spec-block", validPlanBody());
+	setCurrentSessionId("ses-spec-block");
+	const specBound = await work_start.execute("t", { spec: "spec-block" });
+	assert.equal(specBound.isError, undefined);
+	const specEvent = { messages: [] };
+	handlers.get("context")(specEvent);
+	assert.match(specEvent.messages[0].content[0].text, /\nNext: L5 1\. A\n/);
+});
+
+test("the compaction fold renders session work as the per-turn block does: the todo pointer, a five-row ledger tail, no Plan MISSING", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-fold");
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", { session: "fold-run", objective: "prove the fold" });
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	const slug = dated("fold-run");
+	// six builder rows beside the start row: only the newest five fit the session tail
+	for (let n = 1; n <= 6; n += 1) {
+		appendLedgerEntry(slug, {
+			ts: String(n),
+			sessionId: "builder",
+			event: "note",
+			text: `builder note ${n}`,
+		});
+	}
+
+	const block = workContextBlock("ses-session-fold");
+	assert.ok(block.startsWith("<torus-work>\nActive session work;"), block);
+	assert.ok(!block.includes("Plan MISSING"), "a session binding has no spec to miss");
+	assert.ok(!block.includes("tasks checked"), "no checkbox parse");
+	assert.ok(!/^(Next|Frontier|Blocked):/m.test(block), "no frontier of its own");
+	const at = block.indexOf("Work: ");
+	assert.ok(at !== -1, block);
+	assert.deepEqual(block.slice(at).split("\n").slice(0, 9), [
+		`Work: ${slug} (session binding, active)`,
+		"Objective: prove the fold",
+		"task structure: the session todo list — rebuild open items from this ledger's task rows on rebind",
+		"Ledger tail:",
+		"- [note] builder note 2",
+		"- [note] builder note 3",
+		"- [note] builder note 4",
+		"- [note] builder note 5",
+		"- [note] builder note 6",
+	]);
+	assert.equal(
+		block,
+		sessionWorkContextBlock("ses-session-fold"),
+		"the fold block and the per-turn block are one text",
+	);
+
+	// no objective: the line is absent, and the two surfaces still agree
+	setCurrentSessionId("ses-session-fold-bare");
+	const bare = await work_start.execute("t", { session: "bare-run" });
+	assert.equal(bare.isError, undefined, bare.content?.[0]?.text);
+	const bareBlock = workContextBlock("ses-session-fold-bare");
+	assert.ok(
+		bareBlock.includes(`\nWork: ${dated("bare-run")} (session binding, active)\ntask structure:`),
+		bareBlock,
+	);
+	assert.ok(!bareBlock.includes("Objective:"), bareBlock);
+	assert.equal(bareBlock, sessionWorkContextBlock("ses-session-fold-bare"));
+});
+
+test("workTitleLine names session work by its slug", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-title");
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", { session: "title-run" });
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	assert.equal(workTitleLine("ses-session-title"), `session work ${dated("title-run")}`);
+});
+
+test("the fold block for a spec or issue binding is unchanged: its own header, two ledger rows, no session lines", async () => {
+	plantPlan("fold-spec", validPlanBody());
+	setCurrentSessionId("ses-fold-spec");
+	const specBound = await workTools().work_start.execute("t", { spec: "fold-spec" });
+	assert.equal(specBound.isError, undefined, specBound.content?.[0]?.text);
+	for (let n = 1; n <= 3; n += 1) {
+		appendLedgerEntry("fold-spec", {
+			ts: String(n),
+			sessionId: "s",
+			event: "note",
+			text: `spec note ${n}`,
+		});
+	}
+	assert.equal(
+		clockless(workContextBlock("ses-fold-spec")),
+		[
+			"<torus-work>",
+			"Active spec execution; the spec file is the contract, resume from it and the ledger, never from memory",
+			"Spec: $TORUS_STATE_DIR/plans/fold-spec.md — 0/2 tasks checked (T)",
+			"Next: L5 1. A",
+			"Ledger tail:",
+			"- [note] spec note 2",
+			"- [note] spec note 3",
+			"Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.",
+			"</torus-work>",
+		].join("\n"),
+	);
+
+	const plan = "2026-10-09-fold-issue";
+	stubTracker([
+		trackerIssue({ ref: 12, task: "1", title: "One", plan }),
+		trackerIssue({ ref: 13, task: "2", title: "Two", blockers: [12], plan }),
+		trackerIssue({ ref: 14, task: "3", title: "Three", plan }),
+	]);
+	setCurrentSessionId("ses-fold-issue");
+	const issueBound = await workTools().work_start.execute("t", { issue: 12 });
+	assert.equal(issueBound.isError, undefined, issueBound.content?.[0]?.text);
+	for (let n = 1; n <= 3; n += 1) {
+		appendLedgerEntry(plan, {
+			ts: String(n),
+			sessionId: "s",
+			event: "note",
+			text: `issue note ${n}`,
+		});
+	}
+	assert.equal(
+		workContextBlock("ses-fold-issue"),
+		[
+			"<torus-work>",
+			"Active task-issue execution; the issue body is the contract, resume from it and the ledger, never from memory",
+			"Task issue: #12 — One",
+			"Next: 1. One",
+			"Frontier: 2. Two (blocked)",
+			"Frontier: 3. Three (open)",
+			"Ledger tail:",
+			"- [note] issue note 2",
+			"- [note] issue note 3",
+			"Record evidence with work_note; only work_complete (which refuses while any task is open) ends execution.",
+			"</torus-work>",
+		].join("\n"),
+	);
+	_setWorkTrackerFactory(null);
+});
+
+test("work_complete on session work refuses while the todo list holds open items and no OKAY verdict is journaled, naming both", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-complete");
+	const { work_start, work_complete } = workTools();
+	const out = await work_start.execute("t", { session: "complete-run" });
+	assert.equal(out.isError, undefined, out.content?.[0]?.text);
+	writeTodos("ses-session-complete", [
+		{ content: "bind the session work", status: "completed" },
+		{ content: "land the gate", status: "in_progress" },
+		{ content: "run the lens review", status: "pending" },
+	]);
+
+	const refused = await work_complete.execute("t", { summary: "too early" });
+	assert.equal(refused.isError, true);
+	assert.equal(
+		refused.content[0].text,
+		[
+			"REFUSED — the session todo list still has 2 open item(s):",
+			"- land the gate",
+			"- run the lens review",
+			"the ledger holds no verified row with verdict OKAY attributed to this run (verifiedBy present, appended after the latest start row) — the lens-review final verification journals one",
+		].join("\n"),
+	);
+	assert.equal(readWorkState(dated("complete-run"))?.status, "active");
+	assert.equal(
+		readLedger(dated("complete-run"), 1).at(-1)?.event,
+		"start",
+		"no complete row on refusal",
+	);
+});
+
+test("work_complete closes session work once the todo list is closed and the OKAY verdict is journaled: a REJECT never counts", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-complete");
+	const handlers = new Map();
+	const { work_start, work_complete } = workTools({
+		on: (name, handler) => handlers.set(name, handler),
+	});
+	await work_start.execute("t", { session: "complete-run" });
+	const slug = dated("complete-run");
+	writeTodos("ses-session-complete", [
+		{ content: "bind the session work", status: "completed" },
+		{ content: "land the gate", status: "completed" },
+		{ content: "run the lens review", status: "completed" },
+	]);
+	appendLedgerEntry(slug, {
+		ts: "1",
+		sessionId: "ses-session-complete",
+		event: "verified",
+		text: "security round 1",
+		verdict: "REJECT",
+	});
+
+	const rejected = await work_complete.execute("t", { summary: "not yet" });
+	assert.equal(rejected.isError, true);
+	assert.equal(
+		rejected.content[0].text,
+		"REFUSED — the ledger holds no verified row with verdict OKAY attributed to this run (verifiedBy present, appended after the latest start row) — the lens-review final verification journals one",
+		"a REJECT row is not a passing verdict",
+	);
+
+	appendLedgerEntry(slug, {
+		ts: "2",
+		sessionId: "ses-session-complete",
+		event: "verified",
+		text: "lens review round 2",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+	const done = await work_complete.execute("t", { summary: "gate landed" });
+	assert.equal(done.isError, undefined, done.content?.[0]?.text);
+	assert.equal(
+		done.content[0].text,
+		["WORK COMPLETE", `WORK: ${slug} (session work)`, "ELAPSED: 0s", "LEDGER ROWS: 4"].join("\n"),
+		"both start rows, both verdict rows: the ledger spans the rebind",
+	);
+	assert.equal(done.details.complete, true);
+	assert.equal(readWorkState(slug)?.status, "complete");
+	assert.equal(readLedger(slug, 1).at(-1)?.event, "complete");
+	const after = { messages: [] };
+	handlers.get("context")(after);
+	assert.equal(after.messages.length, 0, "completion stops the work block");
+});
+
+test("work_complete on session work with no todo state refuses while the ledger holds a task row no task-done row closes", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-session-bare");
+	const { work_start, work_complete } = workTools();
+	await work_start.execute("t", { session: "bare-run" });
+	const slug = dated("bare-run");
+	appendLedgerEntry(slug, {
+		ts: "1",
+		sessionId: "ses-session-bare",
+		event: "blocked",
+		task: "3. Add the session param",
+		text: "waiting on the schema",
+	});
+	appendLedgerEntry(slug, {
+		ts: "2",
+		sessionId: "s",
+		event: "verified",
+		text: "round 1",
+		verdict: "OKAY",
+	});
+
+	const refused = await work_complete.execute("t", { summary: "no list" });
+	assert.equal(refused.isError, true);
+	assert.equal(
+		refused.content[0].text,
+		"REFUSED — the session todo list is empty and the ledger holds 1 task row(s) no task-done row closes:\n- 3. Add the session param\nrebuild them as open items, or journal how each closed\nthe ledger holds no verified row with verdict OKAY attributed to this run (verifiedBy present, appended after the latest start row) — the lens-review final verification journals one",
+	);
+
+	// the id prefix of the task closes it: a task-done row names the same task
+	appendLedgerEntry(slug, {
+		ts: "3",
+		sessionId: "ses-session-bare",
+		event: "task-done",
+		task: "3",
+		text: "session param landed",
+		verification: "npm test (exit 0)",
+	});
+	appendLedgerEntry(slug, {
+		ts: "4",
+		sessionId: "ses-session-bare",
+		event: "verified",
+		text: "lens pass",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+	const done = await work_complete.execute("t", { summary: "journal stands in for the list" });
+	assert.equal(done.isError, undefined, done.content?.[0]?.text);
+	assert.match(done.content[0].text, /^WORK COMPLETE\n/);
+	assert.ok(
+		done.content[0].text.endsWith(RETRO_HINT),
+		"the blocked row is retro material here too",
+	);
+	assert.equal(readWorkState(slug)?.status, "complete");
+});
+
+test("work_complete refuses an OKAY row without a verifiedBy attribution, and a resumed work's inherited verdict never counts", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-attrib");
+	const { work_start, work_complete } = workTools();
+	await work_start.execute("t", { session: "attrib-run" });
+	const slug = dated("attrib-run");
+	writeTodos("ses-attrib", [{ content: "the only task", status: "completed" }]);
+	appendLedgerEntry(slug, {
+		ts: "2",
+		sessionId: "ses-attrib",
+		event: "verified",
+		text: "unattributed pass",
+		verdict: "OKAY",
+	});
+	const unattributed = await work_complete.execute("t", { summary: "not mine" });
+	assert.equal(unattributed.isError, true);
+	assert.match(unattributed.content[0].text, /attributed to this run/);
+
+	appendLedgerEntry(slug, {
+		ts: "3",
+		sessionId: "ses-attrib",
+		event: "verified",
+		text: "attributed pass",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+	const done = await work_complete.execute("t", { summary: "mine now" });
+	assert.equal(done.isError, undefined, done.content?.[0]?.text);
+});
+
+test("work_start refuses to reopen completed session work, and a resumed work's inherited verdict never satisfies the new run's gate", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	const { work_start, work_complete } = workTools();
+	const finished = dated("prior-run");
+	plantState({ slug: finished, specPath: null, status: "complete", sessionId: "ses-old" });
+	appendLedgerEntry(finished, {
+		ts: "1",
+		sessionId: "ses-old",
+		event: "start",
+		text: "session work started (directive is the approval)",
+	});
+	appendLedgerEntry(finished, {
+		ts: "2",
+		sessionId: "ses-old",
+		event: "verified",
+		text: "inherited lens pass",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+
+	const refused = await work_start.execute("t", { session: "prior-run" });
+	assert.equal(refused.isError, true);
+	assert.match(refused.content[0].text, /is complete/);
+	assert.equal(
+		readWorkState(finished)?.status,
+		"complete",
+		"a refused rebind leaves the state closed",
+	);
+
+	// an active prior work resumes, but its pre-rebind OKAY row predates the new start row
+	const resumedSlug = dated("resumed-run");
+	plantState({ slug: resumedSlug, specPath: null, status: "active", sessionId: "ses-old" });
+	appendLedgerEntry(resumedSlug, {
+		ts: "1",
+		sessionId: "ses-old",
+		event: "start",
+		text: "session work started (directive is the approval)",
+	});
+	appendLedgerEntry(resumedSlug, {
+		ts: "2",
+		sessionId: "ses-old",
+		event: "verified",
+		text: "inherited lens pass",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+	setCurrentSessionId("ses-new");
+	const resumed = await work_start.execute("t", { session: "resumed-run" });
+	assert.equal(resumed.isError, undefined, resumed.content?.[0]?.text);
+	const blocked = await work_complete.execute("t", { summary: "too early" });
+	assert.equal(blocked.isError, true);
+	assert.match(blocked.content[0].text, /attributed to this run/);
+});
+
+test("work_complete's task-row accounting runs with a non-empty todo list: done means the task-done closure AND a completed or dropped todo item", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-taskrows");
+	const { work_start, work_complete } = workTools();
+	await work_start.execute("t", { session: "taskrows-run" });
+	const slug = dated("taskrows-run");
+	writeTodos("ses-taskrows", [
+		{ content: "bind the session work", status: "completed" },
+		{ content: "land the gate", status: "completed" },
+	]);
+	appendLedgerEntry(slug, {
+		ts: "2",
+		sessionId: "ses-taskrows",
+		event: "blocked",
+		task: "3. stray task",
+		text: "blocked mid-run",
+	});
+	appendLedgerEntry(slug, {
+		ts: "3",
+		sessionId: "ses-taskrows",
+		event: "verified",
+		text: "lens pass",
+		verdict: "OKAY",
+		verifiedBy: "reviewer",
+	});
+
+	// the todo list is all completed and matches neither the stray row's task-done (absent) nor its content
+	const skipped = await work_complete.execute("t", { summary: "not yet" });
+	assert.equal(skipped.isError, true);
+	assert.match(skipped.content[0].text, /3\. stray task/);
+
+	// a task-done row alone still does not close it while the todo list holds no matching item
+	appendLedgerEntry(slug, {
+		ts: "4",
+		sessionId: "ses-taskrows",
+		event: "task-done",
+		task: "3. stray task",
+		text: "journaled",
+	});
+	const structureOnly = await work_complete.execute("t", { summary: "still not" });
+	assert.equal(structureOnly.isError, true, "evidence without structure is an open task");
+	assert.match(structureOnly.content[0].text, /3\. stray task/);
+
+	// the completed todo item matching the row completes the AND
+	writeTodos("ses-taskrows", [
+		{ content: "bind the session work", status: "completed" },
+		{ content: "land the gate", status: "completed" },
+		{ content: "3. stray task", status: "completed" },
+	]);
+	const done = await work_complete.execute("t", { summary: "both halves" });
+	assert.equal(done.isError, undefined, done.content?.[0]?.text);
+});
+
+test("the completion gate reads the whole ledger, not the tail window: an old unclosed task row still blocks", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	setCurrentSessionId("ses-history");
+	const { work_start, work_complete } = workTools();
+	await work_start.execute("t", { session: "history-run" });
+	const slug = dated("history-run");
+	// no todo state at all: the ledger's own closure is the only record, and the
+	// unclosed row sits at the TOP of a ledger larger than the 64KB tail window
+	appendLedgerEntry(slug, {
+		ts: "1",
+		sessionId: "ses-history",
+		event: "blocked",
+		task: "0. oldest stray task",
+		text: "buried at the head of the ledger",
+	});
+	const padding = "x".repeat(700);
+	for (let i = 0; i < 110; i += 1) {
+		appendLedgerEntry(slug, {
+			ts: "2",
+			sessionId: "ses-history",
+			event: "note",
+			text: `${padding} ${i}`,
+		});
+	}
+	assert.equal(
+		readLedger(slug, Number.POSITIVE_INFINITY).some((r) => r.task === "0. oldest stray task"),
+		false,
+		"premise: the tail window hides the row",
+	);
+
+	const refused = await work_complete.execute("t", { summary: "cannot skip" });
+	assert.equal(refused.isError, true);
+	assert.match(refused.content[0].text, /0\. oldest stray task/);
+});
+
+test("work_start refuses a multi-line objective: the work block is a single surface", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: SESSION_CLOCK });
+	const { work_start } = workTools();
+	const out = await work_start.execute("t", {
+		session: "newline-run",
+		objective: "line one\nObjective: forged",
+	});
+	assert.equal(out.isError, true);
+	assert.match(out.content[0].text, /objective must be a single line/);
+	assert.equal(readWorkState(dated("newline-run")), null, "no state on refusal");
+});
+
+test("work_start's description carries the three-binding contract verbatim, and work_complete's names the session gate", () => {
+	const { work_start, work_complete } = workTools();
+	assert.equal(
+		work_start.description,
+		'Bind a torus spec file (spec), a tracker task issue (issue), or this session\'s own work (session) as active work — exactly one of the three. Spec binding: approval gate refuses unless the spec carries a column-zero "Approval: <user/date>" line (or the recorded escape "Approval: skipped (--yes)"); assumeApproved binds without one and is journaled. Issue binding: claims the open task issue through the tracker backend (refuses when the tracker is off, the number is unknown, or the issue is closed) and snapshots its body and the plan\'s other open task issues as the frontier — the claim is the approval. Session binding: opens a dated work ledger for this session\'s own authorized multi-batch program — the in-session directive is the approval, the session todo list is the task structure, and the ledger is the evidence. All bindings inject a work block into every turn until work_complete. Rebinding an existing work resumes it (elapsed time spans runs). Parent sessions only — delegated children never rebind work.',
+	);
+	for (const name of ["spec", "issue", "session", "objective", "assumeApproved"]) {
+		const schema = work_start.parameters.properties[name];
+		assert.ok(schema, `${name} is a documented parameter`);
+		assert.match(schema.description, /\S/);
+	}
+	assert.match(
+		work_complete.description,
+		/A session binding is gated on the record it keeps: refuses while the session todo list holds an open item/,
+	);
 });

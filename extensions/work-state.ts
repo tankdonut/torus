@@ -95,8 +95,11 @@ export interface WorkIssue {
 
 export interface WorkState {
 	slug: string;
-	/** File binding: the bound spec file. Absent on an issue binding, which carries `issue` instead. */
-	specPath?: string;
+	/**
+	 * File binding: the bound spec file. Absent on an issue binding, which carries
+	 * `issue` instead; an explicit null on a session binding.
+	 */
+	specPath?: string | null;
 	/** Issue binding: the bound tracker task issue. Absent on a file binding. */
 	issue?: WorkIssue;
 	sessionId: string;
@@ -284,21 +287,15 @@ function readTail(file: string, size: number): string {
  * Ledgers over 64KB are read as a tail window, so results are bounded by the
  * rows that fit in the last 64KB.
  */
-export function readLedger(slug: string, n: number): LedgerEntry[] {
+function ledgerCandidates(slug: string): string[] {
 	const candidates = [ledgerFile(slug)];
 	const sibling = siblingFile(slug, "ledger");
 	if (sibling !== null) candidates.push(sibling);
-	const file = candidates.find((candidate) => existsSync(candidate));
-	if (file === undefined) return [];
-	let raw: string;
-	try {
-		const size = statSync(file).size;
-		// Only the tail matters (every caller slices the newest rows), so a large
-		// ledger is read as a bounded window instead of parsing the whole history.
-		raw = size > LEDGER_TAIL_BYTES ? readTail(file, size) : readFileSync(file, "utf-8");
-	} catch {
-		return [];
-	}
+	return candidates;
+}
+
+/** Ledger rows parsed from raw text; corrupt and malformed lines are skipped, not fatal. */
+function parseLedgerRows(raw: string): LedgerEntry[] {
 	const rows: LedgerEntry[] = [];
 	for (const line of raw.split("\n")) {
 		const trimmed = line.trim();
@@ -322,7 +319,37 @@ export function readLedger(slug: string, n: number): LedgerEntry[] {
 			// skip corrupt line
 		}
 	}
-	return rows.slice(-n);
+	return rows;
+}
+
+export function readLedger(slug: string, n: number): LedgerEntry[] {
+	const file = ledgerCandidates(slug).find((candidate) => existsSync(candidate));
+	if (file === undefined) return [];
+	let raw: string;
+	try {
+		const size = statSync(file).size;
+		// Only the tail matters (every caller slices the newest rows), so a large
+		// ledger is read as a bounded window instead of parsing the whole history.
+		raw = size > LEDGER_TAIL_BYTES ? readTail(file, size) : readFileSync(file, "utf-8");
+	} catch {
+		return [];
+	}
+	return parseLedgerRows(raw).slice(-n);
+}
+
+/**
+ * Every ledger row, newest last — no tail window. The completion gate reads
+ * whole history: a task row older than the readLedger window must still
+ * block a program that never closed it.
+ */
+export function readLedgerFull(slug: string): LedgerEntry[] {
+	const file = ledgerCandidates(slug).find((candidate) => existsSync(candidate));
+	if (file === undefined) return [];
+	try {
+		return parseLedgerRows(readFileSync(file, "utf-8"));
+	} catch {
+		return [];
+	}
 }
 
 /**
@@ -376,6 +403,29 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
+ * A session binding's state as the renderers read it: `specPath` is an
+ * explicit null — a spec binding carries a path, an issue binding omits the
+ * field — and the optional objective rides along for the block. The objective
+ * is not part of WorkState, so the shape is asserted where the null is read.
+ */
+export type SessionWorkState = Omit<WorkState, "specPath"> & { specPath: null; objective?: string };
+
+/**
+ * The pointer at session work's task-structure surface: the block carries no
+ * task list of its own. The single source for both rendering surfaces (the
+ * fold block here and the work entry's per-turn block, which imports it);
+ * tests/work.test.mjs holds them byte-equal.
+ */
+export const SESSION_TASK_STRUCTURE =
+	"task structure: the session todo list — rebuild open items from this ledger's task rows on rebind";
+
+/**
+ * Ledger rows a session binding's block carries. Wider than the other
+ * bindings' two: the ledger is session work's only evidence surface.
+ */
+export const SESSION_LEDGER_TAIL = 5;
+
+/**
  * The per-turn active-work block. The plan and ledger tail are re-read from
  * disk every turn — that is what makes execution survive compaction and
  * session restarts; only the session→work binding is cached (see
@@ -383,16 +433,28 @@ export function formatElapsed(ms: number): string {
  * the plan's frontier (frontierTasks); when open tasks all wait on open
  * blockers, a `Blocked:` line stands in for them. An issue binding renders
  * the snapshot instead: the issue body is the contract, and the frontier is
- * the bind-time snapshot of the plan's other open task issues.
+ * the bind-time snapshot of the plan's other open task issues. A session
+ * binding renders the text the work entry injects per turn: the slug, the
+ * objective, the ledger tail, and the pointer at the session todo list.
  */
 export function workContextBlock(sessionId: string | null): string {
 	const state = activeWorkFor(sessionId);
 	if (!state) return "";
-	const tail = readLedger(state.slug, 2);
+	const session = state.specPath === null ? (state as SessionWorkState) : null;
+	const tail = readLedger(state.slug, session ? SESSION_LEDGER_TAIL : 2);
 	const tailLines =
 		tail.length > 0
 			? `\nLedger tail:\n${tail.map((e) => `- [${e.event}] ${e.text.slice(0, 120)}`).join("\n")}`
 			: "";
+	if (session) {
+		return torusContextBlock(
+			"work",
+			`Active session work; the in-session directive is the contract and the ledger is the evidence, resume from them, never from memory
+Work: ${session.slug} (session binding, ${session.status})
+${session.objective === undefined ? "" : `Objective: ${session.objective}\n`}${SESSION_TASK_STRUCTURE}${tailLines}
+Record evidence with work_note; only work_complete (which refuses while the todo list holds an open item or the ledger lacks a verified OKAY row) ends execution.`,
+		);
+	}
 	if (state.issue) {
 		const issue = state.issue;
 		const shown = issue.frontier
@@ -449,12 +511,15 @@ Record evidence with work_note; only work_complete (which refuses while any task
 /**
  * One-line spec-execution status for session titling: spec subject and task
  * progress, data only. A missing plan file yields an empty line — titling
- * must never inherit the context block's plan-missing alarm.
+ * must never inherit the context block's plan-missing alarm. A session
+ * binding is named by its slug alone: it parses no checkboxes.
  */
 export function workTitleLine(sessionId: string | null): string {
 	if (!sessionId) return "";
 	const state = activeWorkFor(sessionId);
 	if (!state) return "";
+	// Session binding: the slug is the whole line — there is no progress to count.
+	if (state.specPath === null) return `session work ${state.slug}`;
 	// Issue binding: data-only title from the bind-time snapshot — the frontier
 	// carries no done count, so the bound task reads as open.
 	if (state.issue) {
