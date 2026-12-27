@@ -52,6 +52,7 @@ movement within run-to-run noise.
 - **Interleaved rotation.** Measured passes alternate config order
   (stock, torus / torus, stock / …), so provider-side prompt-cache drift and
   slow-warming trends cancel across configs instead of confounding the delta.
+- **Quiet machine.** Runs execute serially on a machine with no competing load: a baseline measured while other lanes saturate the machine measures the load, not the change.
 - **Medians with spread.** Report cells are medians; `±` is half the
   interquartile range over measured runs. A delta row is labeled `signal` only
   when the median delta exceeds the larger config's IQR (run-to-run noise);

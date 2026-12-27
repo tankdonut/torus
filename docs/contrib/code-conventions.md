@@ -1,0 +1,31 @@
+# Code conventions
+
+This page holds torus's mechanical coding and testing rules, each stated with the failure mode that motivates it. Recurring failures wrote it: every rule traces to a bug or hang that shipped at least once. The docs writing rubric lives in [style.md](style.md); project-level conventions live in [AGENTS.md](../../AGENTS.md). Where a rule here overlaps an AGENTS.md convention, this page names the convention instead of restating it.
+
+## Lock and retry loops need a hard failure bound
+
+Every loop that waits on a lock or retries an operation carries a deadline and a bounded retry count. When the count runs out, the loop throws; it does not keep spinning.
+
+Stale-takeover is a recovery path, not a bound. A takeover cannot fire while the loop has acquired nothing to take over. A lock `mkdir` spinning on ENOENT once hung a CLI forever: the parent directory was missing, so the loop never acquired the lock and never reached the takeover branch. The deadline and the bound are what turn that spin into an error a test can catch.
+
+Test fixtures must plant the absence case: missing directories and files, not only wrong contents. Wrong contents exercise the parse and validate paths; only a missing-directory fixture reached the ENOENT path above and exposed the hang. When a rule in this page names an error path, confirm a fixture reaches it.
+
+## Capture child stdout by teeing, not muting
+
+A test harness that captures a child's stdout tees the stream instead of muting it: record the bytes and keep them flowing to the real reporter in the same pass.
+
+A muted stream can swallow a queued `node:test` reporter event into the next test's capture window. The swallowed test then drops silently: the suite declares more tests than it counts, and nothing fails. Diagnose a suspected drop with the TAP reporter (`--test-reporter=tap`); its per-test lines show which event went missing.
+
+## Tear down spawned engine processes in tests
+
+`AgentSession.dispose()` does not close stdio MCP transports. The engine closes them on `session_shutdown` or on process exit. A test fixture that spawns the engine therefore SIGTERMs the spawned process group during teardown. Without that signal the transports keep the `node:test` event loop alive after the last test, and the suite hangs at exit.
+
+## Read-modify-write shared JSON state files
+
+Any writer over a JSON state file that other features also write reads the file, changes only its own keys, and writes the result. A writer that rebuilds the file from scratch silently erases every key it does not know about. The erasure surfaces later, when another feature reads its section and finds it gone.
+
+The precedent is the replace-one-section pattern in [extensions/config/loader.ts](../../extensions/config/loader.ts): the write replaces one section wholesale and every other section survives verbatim. Copy that shape for config sections and persisted stores.
+
+## Run benchmark comparisons on a quiet machine
+
+`npm run bench:overhead` and `npm run bench:startup` run serially on a machine with no competing load. A baseline measured while other lanes saturate the machine measures the load, not the change. This is the instrument AGENTS.md's delegation-overhead rule requires for before/after comparisons, so a noisy run poisons the comparison the PR needs.

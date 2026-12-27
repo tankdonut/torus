@@ -49,6 +49,7 @@
 |------|------|
 | Install, env config, extension composition, personas | `README.md` |
 | Releases, versioning, bump rules, changelog semantics | `docs/contrib/release-workflow.md` |
+| Mechanical coding and testing rules, with the failure modes behind them | `docs/contrib/code-conventions.md` |
 | Project vocabulary, and the reasons behind its hard-to-reverse decisions | `GLOSSARY.md`, `docs/adr/` |
 | Issue tracker: backend, label vocabulary lookup, task issue conventions | `docs/agents/tracker.md` |
 

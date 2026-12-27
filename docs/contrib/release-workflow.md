@@ -67,7 +67,7 @@ The full subject-to-effect mapping:
 
 Configuration essentials:
 
-- `bump-minor-pre-major: true`: breaking changes on 0.x bump the minor, not to 1.0.0. The 1.0.0 transition is a human act (a `Release-As: 1.0.0` note when the API is ready to commit).
+- `bump-minor-pre-major: true`: breaking changes on 0.x bump the minor, not to 1.0.0 (upstream default is `false`; `release-please-config.json` opts in). The 1.0.0 transition is a human act (a `Release-As: 1.0.0` note when the API is ready to commit).
 - **Bootstrap for a zero-tag repo:** seed `.release-please-manifest.json` with `"." : "0.3.0"` and `bootstrap-sha: e2e4cb46` (the squashed init commit), so the first changelog starts from real post-init history and ignores nothing important. The first Release PR carries a `Release-As: v0.1.0` note, resetting the untagged `0.3.0` drift to the maintainer's chosen starting point: `package.json` (and lockfile) land at `0.1.0` in the release commit itself.
 - **Helm chart `appVersion`:** list `Chart.yaml` in `extra-files` as a `{ "type": "generic", "path": ... }` object, not as a bare path. A bare path ending in `.yaml` runs release-please's YAML updater first. That updater sets the chart's own `version` to the release and dumps the file again without comments. The marker goes with them, so `appVersion` stays behind. `tests/helm-chart.test.mjs` pins the object form.
 - Squash-merge + release-please is the explicitly recommended pairing.
