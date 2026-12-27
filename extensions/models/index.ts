@@ -100,14 +100,29 @@ function tierChain(
 }
 
 /**
- * Effective chain for a tier: a valid chains-section entry wins, else the
- * built-in default. One read plus at most one warning per call (malformed
- * config or malformed tier) — the same per-call cost model as before.
+ * Fast-tier-only mode (`torus --flash`, or TORUS_FLASH=1): the primary tier
+ * resolves as the fast tier, so no chain consumer (delegation walks, the
+ * in-session walker, team members, roster, the primary/fast shorthands)
+ * reaches a primary-only model. Env wins (the launcher sets it from the CLI
+ * flag); a flag in argv covers a direct engine run the launcher never saw.
+ * Fixed for the process lifetime, like incognito mode.
+ */
+export function flashActive(): boolean {
+	if ((process.env["TORUS_FLASH"] ?? "") === "1") return true;
+	return process.argv.includes("--flash");
+}
+
+/**
+ * Effective chain for a tier: under fast-tier-only mode the primary tier is
+ * the fast tier; then a valid chains-section entry wins, else the built-in
+ * default. One read plus at most one warning per call (malformed config or
+ * malformed tier), the same per-call cost model as before.
  */
 export function modelChain(tier: ChainTier): readonly string[] {
+	const effective: ChainTier = tier === "primary" && flashActive() ? "fast" : tier;
 	const { value, source, warning } = chainsSection();
 	if (warning !== undefined) console.error(`torus: ${warning}`);
-	return tierChain(value, tier, chainsOrigin(source)) ?? MODEL_CHAINS[tier];
+	return tierChain(value, effective, chainsOrigin(source)) ?? MODEL_CHAINS[effective];
 }
 
 /** API ids the pinned engine's `KnownApi` union admits (pi-ai types.d.ts). */

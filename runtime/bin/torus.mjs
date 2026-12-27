@@ -28,6 +28,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { extractFlash } from "./flash.mjs";
 import { extractIncognito } from "./incognito.mjs";
 import { extractPayload, readMarker, readMarkerDeps, verifyExtracted } from "./payload-extract.mjs";
 import { extractPermissionMode } from "./permission-mode.mjs";
@@ -314,6 +315,7 @@ function torusHelp(versionLine) {
 		"  torus [options] [--] [@files...] [messages]    engine session (default)",
 		"  torus --permission-mode <auto|default|bypass>         start in a permission mode (sets TORUS_PERMISSION_MODE for the session; bypass disables all permission guards and is startup-only)",
 		"  torus --incognito                                     memoryless session: no reflection or dreaming, logs swept on exit (sets TORUS_INCOGNITO for the session)",
+		"  torus --flash                                         fast-tier-only session: every chain resolves as the fast tier and the session starts on its head (sets TORUS_FLASH for the session)",
 		"  torus serve                                    authenticated HTTP server",
 		"  torus acp-agent                                ACP v1 agent over stdio",
 		"  torus auto <objective> --cwd <dir>            unattended plan → gate → execute → lens chain",
@@ -486,6 +488,11 @@ if (mode !== undefined) process.env["TORUS_PERMISSION_MODE"] = mode;
 const incognito = extractIncognito(engineArgv);
 engineArgv = incognito.argv;
 if (incognito.sawFlag) process.env["TORUS_INCOGNITO"] = "1";
+// Flash mode rides the same passthrough: extract the flag wherever it sits and
+// export TORUS_FLASH for the session (the flag overrides a pre-set value).
+const flash = extractFlash(engineArgv);
+engineArgv = flash.argv;
+if (flash.sawFlag) process.env["TORUS_FLASH"] = "1";
 
 /**
  * `npm ci` installs the engine only from a lock generated for this payload

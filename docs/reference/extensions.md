@@ -98,7 +98,9 @@ The `chains` section of the [unified config](configuration.md#the-unified-config
 | A `chains` section that is not a JSON object | Warns on stderr naming the section; both chains stay at the built-in defaults |
 | Unknown tier keys | Ignored |
 
-Overridden entries ride the same provider-availability filter as the defaults: a model whose provider is not credentialed is skipped. Agent frontmatter `model:` pins still win over any chain head.
+Overridden entries ride the same provider-availability filter as the defaults: a model whose provider is not credentialed is skipped. Agent frontmatter `model:` pins still win over any chain head, with fast-tier-only mode as the one exception (below).
+
+Fast-tier-only mode (`torus --flash`, or `TORUS_FLASH=1`) resolves the primary tier as the fast tier: a `chains`-section `fast` override applies when present, else the built-in flash chain. Every consumer resolves through the same function, so the change reaches all of them at once: delegation walks and the in-session walker never reach a primary-only model, while team member bootstrap, [`roster`](#roster) chain heads, and the `primary` and `fast` shorthands all resolve flash. An exact id outside the fast chain is handled like a credential-less model: a per-run `model` override naming one rejects with `Invalid model`, a frontmatter `model:` pin to one defers to the chain head, and `availableModels` leaves it out. [`model-fallback`](#model-fallback) adds the session half at `session_start`: a model off the fast chain moves to the fast head (credentialed and outside the no-work cooldown) with an accent `flash` statusline chip marking the mode, and a model already on the chain stays, so a resumed session keeps its recorded model. That pin also runs in delegated children and team members, so a team member whose spec names an exact id off the chain starts on flash as well. With no credentialed fast model the session keeps its engine-picked model, the chip still marks the mode, and the first delegation reports the empty chain. `roster`'s text carries a flash-mode line so the lead sees the mode when it plans delegations.
 
 #### Radius
 
@@ -155,7 +157,7 @@ The walk never fires when the session's current model sits outside both chains (
 
 In a delegated child the walker's note (`↻ <model> produced no work — falling back to <next>`) reaches the parent as an `extension_ui_request` event and lands in the run's action log beside the engine's own `auto_retry_start` and `auto_retry_end` lines and its stream errors, so the tmux pane and the fleet detail show every retry and every fallback of one run in one transcript. [`roster`](#roster) reads the model behind the child's last assistant turn: a child that fell back in-session and still settled with dead work resumes roster's walk after the model it reached instead of respawning the legs it already tried, and one that succeeded carries a single in-session note.
 
-- **Hooks:** `turn_end` records an errored assistant turn; `agent_before_settle` switches the model, drops the failed entry from context, and continues the run
+- **Hooks:** `session_start` clears the pending turn and, under fast-tier-only mode, moves a model off the fast chain to its head and sets the `torus:flash` chip; `turn_end` records an errored assistant turn; `agent_before_settle` switches the model, drops the failed entry from context, and continues the run
 - **Interactions:** `providers` (chain resolution and the no-work memo), `extensions/engine-child.ts` (the child set)
 
 ### `roster`

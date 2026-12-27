@@ -15,9 +15,10 @@
  */
 
 import { isContextOverflow } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, TurnEndEvent } from "@earendil-works/pi-coding-agent";
-import { markModelFailed, resolveModels } from "../models/index.ts";
+import type { ExtensionAPI, ExtensionContext, TurnEndEvent } from "@earendil-works/pi-coding-agent";
+import { flashActive, markModelFailed, resolveModels } from "../models/index.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
+import { setTorusChip } from "../statusline-chip.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin", "win32"],
@@ -38,6 +39,35 @@ export function resetChainWalkerForTesting(): void {
 	pendingFailedTurn = null;
 }
 
+/** Statusline chip key for fast-tier-only mode; `torus:`-prefixed like the other extension-owned chips. */
+export const FLASH_STATUS_KEY = "torus:flash";
+const FLASH_CHIP_TEXT = "flash";
+
+/**
+ * Fast-tier-only mode's session half. The chains alone would leave the lead
+ * on whatever model the engine picked, and a team member on an exact id its
+ * spec named past the chain. A model already on the fast chain stays (a
+ * resumed session keeps its recorded model); anything else moves to the
+ * fast head, credentialed and outside the no-work cooldown. With no
+ * credentialed fast model the session is left alone: the chip still marks
+ * the mode, and the first delegation reports the empty chain.
+ */
+async function pinFlashSession(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+	if (!flashActive()) return;
+	setTorusChip(FLASH_STATUS_KEY, ctx.ui.theme.fg("accent", FLASH_CHIP_TEXT));
+	const current = ctx.model;
+	const fast = resolveModels("fast");
+	if (current && fast.includes(`${current.provider}/${current.id}`)) return;
+	const head = fast[0];
+	if (head === undefined) return;
+	const slash = head.indexOf("/");
+	const model = ctx.modelRegistry.find(head.slice(0, slash), head.slice(slash + 1));
+	if (!model) return;
+	if (await pi.setModel(model)) {
+		ctx.ui.notify(`flash: session model set to ${head}`, "info");
+	}
+}
+
 /**
  * Locate the current model on a chain: the primary tier when it lists the
  * model, else the fast tier. Undefined when the model is outside both — the
@@ -55,8 +85,9 @@ function walkChainFor(modelId: string): { chain: string[]; index: number } | und
 }
 
 export function registerChainWalker(pi: ExtensionAPI): void {
-	pi.on("session_start", () => {
+	pi.on("session_start", async (_event, ctx) => {
 		pendingFailedTurn = null;
+		await pinFlashSession(pi, ctx);
 	});
 
 	pi.on("turn_end", (event) => {

@@ -17,6 +17,7 @@ import {
 	availableModels,
 	BUILTIN_PROVIDER_ENV_KEYS,
 	type ChainTier,
+	flashActive,
 	modelConcurrencyMap,
 	providerAvailabilities,
 	resolveModels,
@@ -174,6 +175,11 @@ export function rosterText(): string {
 		.map((model) => `${model}=${modelConcurrencyMap()[model] ?? "uncapped"}`)
 		.join(", ");
 	lines.push(`concurrency caps (max parallel runs per model, provider account-level): ${caps}`);
+	if (flashActive()) {
+		lines.push(
+			"flash mode: the primary tier resolves as the fast tier (torus --flash or TORUS_FLASH=1); an exact id outside the fast chain is rejected, and every session starts on the fast chain head",
+		);
+	}
 	const acp = Object.keys(acpAgents()).sort();
 	if (acp.length > 0) lines.push(`acp agents (external, own models): ${acp.join(", ")}`);
 	return lines.join("\n");
