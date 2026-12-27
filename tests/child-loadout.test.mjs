@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -28,8 +28,34 @@ after(() => {
 
 function runtimeImports(file) {
 	const source = readFileSync(file, "utf8").replace(/import\s+type\s[^;]*?from\s+"[^"]+";?/g, "");
-	return [...source.matchAll(/(?:from|import)\s*\(?\s*"(\.\.?\/[^"]+)"/g)].map((m) => m[1]);
+	return [...source.matchAll(/(?:from|import)\s*\(?\s*(["'`])(\.\.?\/[^"'`]+)\1/g)].map(
+		(m) => m[2],
+	);
 }
+
+test("runtimeImports follows quoted statics, quoted dynamics, and template-literal dynamics, and strips import type", () => {
+	const dir = mkdtempSync(path.join(tmpdir(), "torus-loadout-imports-"));
+	writeFileSync(
+		path.join(dir, "a.ts"),
+		[
+			'import type { Shape } from "./type-only.ts";',
+			'import "./static.ts";',
+			'import { helper } from "./named.ts";',
+			"const mod = await import(`./dynamic.ts`);",
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	try {
+		assert.deepEqual(runtimeImports(path.join(dir, "a.ts")), [
+			"./static.ts",
+			"./named.ts",
+			"./dynamic.ts",
+		]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 function childLoadout() {
 	const args = childExtensionArgs(root);

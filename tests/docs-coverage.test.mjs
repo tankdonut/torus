@@ -49,11 +49,15 @@ test("every registered tool/check name in extensions/ appears in docs/reference/
 /**
  * TORUS_* names the concatenated sources read: bracket literals plus reads
  * through a same-name const binding (`const X_ENV = "TORUS_X";
- * process.env[X_ENV]`), which a literal-only match never sees.
+ * process.env[X_ENV]`), which a literal-only match never sees. Const values
+ * count in both quote styles, with an optional `: string` annotation, and as
+ * backtick literals without interpolation.
  */
 function extractEnvReads(text) {
 	const consts = new Map(
-		[...text.matchAll(/const ([A-Z][A-Z0-9_]*) = "(TORUS_[A-Z_]+)"/g)].map((m) => [m[1], m[2]]),
+		[...text.matchAll(/const ([A-Z][A-Z0-9_]*)(?::\s*string)? = (["'`])(TORUS_[A-Z_]+)\2/g)].map(
+			(m) => [m[1], m[3]],
+		),
 	);
 	const literals = [...text.matchAll(/process\.env\["(TORUS_[A-Z_]+)"\]/g)].map((m) => m[1]);
 	const viaConst = [...text.matchAll(/process\.env\[([A-Z][A-Z0-9_]*)\]/g)]
@@ -76,13 +80,20 @@ test("every TORUS_* env read in extensions/ appears in the docs", () => {
 test("env-read extraction resolves const-indirected reads so they cannot skip the docs check", () => {
 	const fixture = [
 		'export const FOO_ENV = "TORUS_FOO";',
+		'const TYPED_ENV: string = "TORUS_BAZ";',
+		"const SINGLE_ENV = 'TORUS_Q';",
 		'const UNRELATED = "NOT_TORUS";',
 		"process.env[FOO_ENV];",
 		'process.env["TORUS_BAR"];',
 		"process.env[UNBOUND_NAME];",
 		"process.env[UNRELATED];",
+		"process.env[TYPED_ENV];",
+		"process.env[SINGLE_ENV];",
 	].join("\n");
-	assert.deepEqual(new Set(extractEnvReads(fixture)), new Set(["TORUS_FOO", "TORUS_BAR"]));
+	assert.deepEqual(
+		new Set(extractEnvReads(fixture)),
+		new Set(["TORUS_FOO", "TORUS_BAR", "TORUS_BAZ", "TORUS_Q"]),
+	);
 });
 
 test("every child extension in engine-child.ts appears in the child-set sentence", () => {
