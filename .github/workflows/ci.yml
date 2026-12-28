@@ -206,11 +206,23 @@ jobs:
           cache-to: type=gha,mode=max,scope=torus-amd64
       - name: Container test suite
         run: ./make.sh image-test torus:ci
+      # The gate stays hermetic — same image and privilege set every run — and
+      # its sandbox runtime probe wraps commands in nested bwrap. Nested bwrap
+      # needs the namespace walls docker raises opened: default seccomp denies
+      # clone/mount without CAP_SYS_ADMIN, the default AppArmor profile denies
+      # mount, and the masked /proc blocks a fresh proc mount. The sysctl is
+      # the Ubuntu 24.04+ host rule that strips capabilities from user
+      # namespaces created by unconfined processes.
+      - name: Allow nested sandboxing for the dev gate
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Dev gate inside the image
         run: |
           docker run --rm \
             --entrypoint bash \
             --user 0 \
+            --security-opt seccomp=unconfined \
+            --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined \
             -e CI_UID="$(id -u)" \
             -e CI_GID="$(id -g)" \
             -e HOME=/tmp/torus-home \
@@ -306,11 +318,23 @@ jobs:
           docker tag "ghcr.io/tankdonut/torus@${{ steps.build.outputs.digest }}" torus:ci
       - name: Container test suite
         run: ./make.sh image-test torus:ci
+      # The gate stays hermetic — same image and privilege set every run — and
+      # its sandbox runtime probe wraps commands in nested bwrap. Nested bwrap
+      # needs the namespace walls docker raises opened: default seccomp denies
+      # clone/mount without CAP_SYS_ADMIN, the default AppArmor profile denies
+      # mount, and the masked /proc blocks a fresh proc mount. The sysctl is
+      # the Ubuntu 24.04+ host rule that strips capabilities from user
+      # namespaces created by unconfined processes.
+      - name: Allow nested sandboxing for the dev gate
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Dev gate inside the image
         run: |
           docker run --rm \
             --entrypoint bash \
             --user 0 \
+            --security-opt seccomp=unconfined \
+            --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined \
             -e CI_UID="$(id -u)" \
             -e CI_GID="$(id -g)" \
             -e HOME=/tmp/torus-home \
