@@ -2221,7 +2221,11 @@ test("ro runtime probe: writes outside tmp+scratch fail, network is denied, tmp 
 		assert.ok(!existsSync("./outside-probe"), "no probe file escaped into the worktree");
 
 		const inside = await run(`echo ok > "$TMPDIR/in-probe" && cat "$TMPDIR/in-probe"`);
-		assert.equal(inside.code, 0, "the per-session tmp dir stays writable");
+		assert.equal(
+			inside.code,
+			0,
+			`the per-session tmp dir stays writable (code ${inside.code}): ${inside.out.trim() || "no output"}`,
+		);
 		assert.match(inside.out, /ok/);
 	} finally {
 		await SandboxManager.reset().catch(() => {});
