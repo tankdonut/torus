@@ -381,7 +381,7 @@ function resolveDenyRead(
 	const protectedDirs = [cwd, tmpdir(), scratchDir()];
 	const covers = (entry: string, dir: string) =>
 		dir === entry || dir.startsWith(`${entry}${path.sep}`);
-	const expanded = [...new Set(list)]
+	const expanded = list
 		.map((entry) =>
 			entry === "~"
 				? homedir()
@@ -390,7 +390,7 @@ function resolveDenyRead(
 					: entry,
 		)
 		.filter((entry) => entry.length > 0);
-	return expanded
+	return [...new Set(expanded)]
 		.filter((entry) => !protectedDirs.some((dir) => covers(entry, dir)))
 		.map((entry) => ({ path: entry, literal: true }));
 }

@@ -1255,9 +1255,12 @@ test("read-deny: env additions append and expand ~; off|0 clears curated, policy
 			.includes(path.join(homedir(), "Secret")),
 		"~ expands at build time",
 	);
-	for (const offValue of ["off", "0"]) {
-		const cleared = parseSandboxEnv({ TORUS_SANDBOX: "ro", TORUS_SANDBOX_READ_DENY: offValue });
-		assert.deepEqual(cleared.readDeny, [], `${offValue} clears curated, policy, and env`);
+	for (const offValue of ["off", "0", "OFF", " Off "]) {
+		const cleared = parseSandboxEnv(
+			{ TORUS_SANDBOX: "ro", TORUS_SANDBOX_READ_DENY: offValue },
+			emptyPolicy({ readDeny: ["/pol-x"] }),
+		);
+		assert.deepEqual(cleared.readDeny, [], `${offValue.trim()} clears curated and policy`);
 		assert.deepEqual(buildSandboxConfig("/ws", cleared).filesystem.denyRead, []);
 	}
 });
