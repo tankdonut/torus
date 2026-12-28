@@ -9,7 +9,7 @@
  *
  * The policy lives under "torus" → "sandbox" inside those files; everything
  * else in them is ignored. The project layer is additive-only: it may
- * contribute writable roots, hosts.add, hosts.deny, env, and sign.relay, but
+ * contribute writable roots, readDeny, hosts.add, hosts.deny, env, and sign.relay, but
  * never mode, exempt, hosts.only, or credentials — a committed file must not
  * be able to weaken the sandbox, so those keys are dropped with a notice
  * naming the key and the file (repo-poisoning defense). Env precedence
@@ -26,6 +26,7 @@ import { parseNetEntries, type SandboxMode } from "./index.ts";
 export type SandboxPolicy = {
 	mode?: "off" | "ro" | "full";
 	writable?: string[];
+	readDeny?: string[];
 	hosts?: { add?: string[]; only?: string[]; deny?: string[] };
 	credentials?: { files?: string[]; envVars?: string[] };
 	exempt?: string[];
@@ -50,6 +51,8 @@ export type ResolvedSandboxPolicy = {
 	mode: SandboxMode | undefined;
 	/** Literal allowWrite entries: user roots first, then trusted project roots, deduped. */
 	writable: SandboxWritableRoot[];
+	/** Read-denied paths: curated personal dirs + user and trusted-project readDeny, deduped. */
+	readDeny: string[];
 	/** Host additions on top of the curated allowlist. */
 	hostsAdd: string[];
 	/** Replacement allowlist (user layer only; projects cannot set it). */
@@ -196,6 +199,8 @@ function sanitizeUserPolicy(
 	}
 	const writable = stringList(raw["writable"], "writable", file, notices);
 	if (writable) policy.writable = writable;
+	const readDeny = stringList(raw["readDeny"], "readDeny", file, notices);
+	if (readDeny) policy.readDeny = readDeny;
 	if (isRecord(raw["hosts"])) {
 		const add = stringList(raw["hosts"]["add"], "hosts.add", file, notices);
 		const only = stringList(raw["hosts"]["only"], "hosts.only", file, notices);
@@ -244,6 +249,8 @@ function sanitizeProjectPolicy(
 	}
 	const writable = stringList(raw["writable"], "writable", file, notices);
 	if (writable) additions.writable = writable;
+	const readDeny = stringList(raw["readDeny"], "readDeny", file, notices);
+	if (readDeny) additions.readDeny = readDeny;
 	if (isRecord(raw["hosts"])) {
 		if (raw["hosts"]["only"] !== undefined && raw["hosts"]["only"] !== null) {
 			notices.push(
@@ -300,6 +307,11 @@ export function loadSandboxPolicy(
 			.map((entry) => entry.trim())
 			.filter((entry) => entry.length > 0),
 	);
+	const readDenyPaths = dedup(
+		[...(user.readDeny ?? []), ...(project.readDeny ?? [])]
+			.map((entry) => entry.trim())
+			.filter((entry) => entry.length > 0),
+	);
 
 	const env: Record<string, string> = { ...(project.env ?? {}), ...(user.env ?? {}) };
 	for (const key of Object.keys(project.env ?? {})) {
@@ -313,6 +325,7 @@ export function loadSandboxPolicy(
 	const policy: ResolvedSandboxPolicy = {
 		mode: user.mode,
 		writable: writablePaths.map((entry) => ({ path: entry, literal: true })),
+		readDeny: readDenyPaths,
 		hostsAdd: dedup([
 			...hostList(user.hosts?.add, userFile, notices),
 			...hostList(project.hosts?.add, projectFile, notices),

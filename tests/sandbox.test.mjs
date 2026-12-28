@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -16,6 +16,7 @@ const {
 	resolvePersonaTier,
 	chipText,
 	CURATED_NET_ALLOWLIST,
+	CURATED_READ_DENYLIST,
 	INSTALL_CACHE_ROOTS,
 	classifyDenial,
 } = await import("../extensions/sandbox/index.ts");
@@ -61,6 +62,7 @@ test("parseSandboxEnv: unset defaults to off; on-family opts in; explicit 0/off 
 		policyHostsDeny: [],
 		credentialsFiles: [],
 		credentialsEnvVars: [],
+		readDeny: [...CURATED_READ_DENYLIST],
 	});
 	for (const value of ["0", "off"]) {
 		assert.equal(parseSandboxEnv({ TORUS_SANDBOX: value }).mode, "off");
@@ -102,7 +104,11 @@ test("buildSandboxConfig: writes allowed only in cwd, tmp, and extras; curated a
 	});
 	assert.deepEqual(config.filesystem.allowWrite.sort(), ["/extra", "/ws", tmpdir()].sort());
 	assert.deepEqual(config.filesystem.denyWrite, []);
-	assert.deepEqual(config.filesystem.denyRead, []);
+	assert.deepEqual(
+		config.filesystem.denyRead,
+		[],
+		"a hand-built env without readDeny denies no reads",
+	);
 	assert.deepEqual(config.network.allowedDomains, [...CURATED_NET_ALLOWLIST]);
 	assert.deepEqual(config.network.deniedDomains, []);
 });
@@ -129,7 +135,11 @@ test("buildSandboxConfig: ro allowWrite is exactly tmp+scratch and the network i
 		"no workspace, no extras, no policy roots, no git/worktree plumbing under ro",
 	);
 	assert.deepEqual(config.filesystem.denyWrite, []);
-	assert.deepEqual(config.filesystem.denyRead, []);
+	assert.deepEqual(
+		config.filesystem.denyRead,
+		[],
+		"a hand-built env without readDeny denies no reads",
+	);
 	assert.deepEqual(config.network.allowedDomains, []);
 	assert.deepEqual(config.network.deniedDomains, ["*"], "bare * deny-all catch-all");
 });
@@ -1134,6 +1144,7 @@ function emptyPolicy(overrides = {}) {
 	return {
 		mode: undefined,
 		writable: [],
+		readDeny: [],
 		hostsAdd: [],
 		hostsOnly: [],
 		hostsDeny: [],
@@ -1195,6 +1206,98 @@ test("policy layers: user mode ro accepted; project mode ro still refused with t
 		assert.match(
 			invalid.notices[0],
 			/torus\.sandbox\.mode must be "off", "ro", or "full" — ignored/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("read-deny: personal directories are read-denied in ro and full; entries are literal paths", () => {
+	const cwd = mkdtempSync(path.join(tmpdir(), "torus-denyread-"));
+	const roConfig = buildSandboxConfig(cwd, parseSandboxEnv({ TORUS_SANDBOX: "ro" }));
+	const fullConfig = buildSandboxConfig(cwd, parseSandboxEnv({ TORUS_SANDBOX: "full" }));
+	for (const config of [roConfig, fullConfig]) {
+		const paths = config.filesystem.denyRead.map((entry) => entry.path);
+		for (const dir of ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"]) {
+			assert.ok(paths.includes(path.join(homedir(), dir)), `${dir} is read-denied`);
+		}
+	}
+	assert.deepEqual(
+		roConfig.filesystem.denyRead.find((entry) => entry.path === path.join(homedir(), "Documents")),
+		{ path: path.join(homedir(), "Documents"), literal: true },
+		"entries are literal paths",
+	);
+	rmSync(cwd, { recursive: true, force: true });
+});
+
+test("read-deny: a deny entry covering cwd drops; siblings stay", () => {
+	const nested = path.join(homedir(), "Documents", "torus-denyread-proj");
+	const paths = buildSandboxConfig(
+		nested,
+		parseSandboxEnv({ TORUS_SANDBOX: "ro" }),
+	).filesystem.denyRead.map((entry) => entry.path);
+	assert.ok(!paths.includes(path.join(homedir(), "Documents")), "the covering entry drops");
+	assert.ok(paths.includes(path.join(homedir(), "Downloads")), "siblings stay");
+	assert.ok(paths.includes(path.join(homedir(), "Desktop")), "siblings stay");
+});
+
+test("read-deny: env additions append and expand ~; off|0 clears curated, policy, and env", () => {
+	const env = parseSandboxEnv({
+		TORUS_SANDBOX: "ro",
+		TORUS_SANDBOX_READ_DENY: " /opt/private : ~/Secret :: ",
+	});
+	assert.ok(env.readDeny.includes("/opt/private"), "env additions append");
+	assert.ok(env.readDeny.includes("~/Secret"), "raw until build-time expansion");
+	assert.ok(env.readDeny.includes(path.join(homedir(), "Documents")), "curated stays");
+	assert.ok(
+		buildSandboxConfig("/ws", env)
+			.filesystem.denyRead.map((entry) => entry.path)
+			.includes(path.join(homedir(), "Secret")),
+		"~ expands at build time",
+	);
+	for (const offValue of ["off", "0"]) {
+		const cleared = parseSandboxEnv({ TORUS_SANDBOX: "ro", TORUS_SANDBOX_READ_DENY: offValue });
+		assert.deepEqual(cleared.readDeny, [], `${offValue} clears curated, policy, and env`);
+		assert.deepEqual(buildSandboxConfig("/ws", cleared).filesystem.denyRead, []);
+	}
+});
+
+test("read-deny: user policy readDeny appends to the curated list", () => {
+	const withPolicy = parseSandboxEnv({}, emptyPolicy({ readDeny: ["/srv/archive"] }));
+	assert.ok(withPolicy.readDeny.includes("/srv/archive"));
+	assert.ok(withPolicy.readDeny.includes(path.join(homedir(), "Documents")), "curated stays");
+});
+
+test("read-deny policy layers: user readDeny applies; trusted project readDeny is additive", async () => {
+	const { loadSandboxPolicy } = await import("../extensions/sandbox/policy.ts");
+	const root = mkdtempSync(path.join(tmpdir(), "sbx-denyread-policy-"));
+	const userFile = path.join(root, "user-settings.json");
+	try {
+		writeFileSync(
+			userFile,
+			JSON.stringify({ torus: { sandbox: { readDeny: ["/srv/user-only"] } } }),
+		);
+		const user = loadSandboxPolicy(root, { userSettingsPath: userFile });
+		assert.deepEqual(user.policy.readDeny, ["/srv/user-only"]);
+		assert.deepEqual(user.notices, []);
+		mkdirSync(path.join(root, ".pi"), { recursive: true });
+		writeFileSync(
+			path.join(root, ".pi", "settings.json"),
+			JSON.stringify({ torus: { sandbox: { readDeny: ["/srv/project-add"] } } }),
+		);
+		const project = loadSandboxPolicy(root, {
+			userSettingsPath: userFile,
+			isProjectTrusted: () => true,
+		});
+		assert.deepEqual(
+			project.policy.readDeny,
+			["/srv/user-only", "/srv/project-add"],
+			"project readDeny is additive",
+		);
+		assert.deepEqual(
+			project.notices,
+			[],
+			"a project readDeny weakens nothing, so no poison notice",
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });

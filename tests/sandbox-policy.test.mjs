@@ -48,6 +48,7 @@ test("loadSandboxPolicy: absent files resolve to an empty policy with zero notic
 		assert.deepEqual(policy, {
 			mode: undefined,
 			writable: [],
+			readDeny: [],
 			hostsAdd: [],
 			hostsOnly: [],
 			hostsDeny: [],

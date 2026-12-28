@@ -114,6 +114,8 @@ export interface SandboxEnv {
 	policyHostsOnly: string[];
 	/** Policy-denied hosts. */
 	policyHostsDeny: string[];
+	/** Resolved read-deny list: curated personal dirs + policy readDeny + env additions; env off clears all. */
+	readDeny: string[];
 	/** Credential files to deny inside the sandbox (user layer only). */
 	credentialsFiles: string[];
 	/** Credential env vars to deny inside the sandbox (user layer only). */
@@ -162,6 +164,16 @@ export const CURATED_NET_ALLOWLIST: readonly string[] = [
 	// cloud APIs — strict subdomains only (srt rejects bare *.tld patterns)
 	"*.amazonaws.com",
 ];
+
+/** Personal directories sandboxed bash may not read in either isolating tier. */
+export const CURATED_READ_DENYLIST: readonly string[] = [
+	"Desktop",
+	"Documents",
+	"Downloads",
+	"Movies",
+	"Music",
+	"Pictures",
+].map((dir) => path.join(homedir(), dir));
 
 const BROAD_NET_PATTERN = /^(?:\*|\*\.[^.]+)$/;
 
@@ -276,6 +288,21 @@ export function parseSandboxEnv(
 		netAdd.entries.push(...only.entries);
 		netAdd.dropped.push(...only.dropped);
 	}
+	const readDenyRaw = (env["TORUS_SANDBOX_READ_DENY"] ?? "").trim();
+	// TORUS_SANDBOX_READ_DENY=off|0 is the only removal path: the curated
+	// personal-dir list, the policy layers, and the env additions all clear.
+	const readDeny = OFF_VALUES.has(readDenyRaw.toLowerCase())
+		? []
+		: [
+				...new Set([
+					...CURATED_READ_DENYLIST,
+					...(policy?.readDeny ?? []),
+					...readDenyRaw
+						.split(":")
+						.map((entry) => entry.trim())
+						.filter((entry) => entry.length > 0),
+				]),
+			];
 	return {
 		mode,
 		requested,
@@ -292,6 +319,7 @@ export function parseSandboxEnv(
 		policyHostsDeny: policy?.hostsDeny ?? [],
 		credentialsFiles: policy?.credentialsFiles ?? [],
 		credentialsEnvVars: policy?.credentialsEnvVars ?? [],
+		readDeny,
 	};
 }
 
@@ -343,6 +371,30 @@ function ensurePrivateScratchDir(sink: (message: string) => void): void {
 	}
 }
 
+/** Expand ~ entries, then drop any entry covering cwd, tmp, or the scratch root:
+ * a repo living inside a denied directory keeps working. */
+function resolveDenyRead(
+	cwd: string,
+	entries: readonly string[] | undefined,
+): { path: string; literal: true }[] {
+	const list = entries ?? [];
+	const protectedDirs = [cwd, tmpdir(), scratchDir()];
+	const covers = (entry: string, dir: string) =>
+		dir === entry || dir.startsWith(`${entry}${path.sep}`);
+	const expanded = [...new Set(list)]
+		.map((entry) =>
+			entry === "~"
+				? homedir()
+				: entry.startsWith("~/")
+					? path.join(homedir(), entry.slice(2))
+					: entry,
+		)
+		.filter((entry) => entry.length > 0);
+	return expanded
+		.filter((entry) => !protectedDirs.some((dir) => covers(entry, dir)))
+		.map((entry) => ({ path: entry, literal: true }));
+}
+
 export function buildSandboxConfig(
 	cwd: string,
 	sandboxEnv: SandboxEnv,
@@ -377,7 +429,7 @@ export function buildSandboxConfig(
 		// config-level lock.
 		return {
 			filesystem: {
-				denyRead: [],
+				denyRead: resolveDenyRead(cwd, sandboxEnv.readDeny),
 				allowWrite: [tmpdir(), scratchDir()],
 				denyWrite: [],
 			},
@@ -387,7 +439,7 @@ export function buildSandboxConfig(
 	}
 	return {
 		filesystem: {
-			denyRead: [],
+			denyRead: resolveDenyRead(cwd, sandboxEnv.readDeny),
 			allowWrite: [
 				cwd,
 				tmpdir(),
