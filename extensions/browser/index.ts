@@ -151,12 +151,138 @@ const TORUS_TOOL_DEFINITIONS: Record<string, ToolDefinitionLike> = {
 		"team_task_update",
 		(args) => `task ${String(args["task"] ?? "?")} → ${String(args["status"] ?? "?")}`,
 	),
+	codemode: torusToolDefinition("codemode", (args) => {
+		const code = typeof args["code"] === "string" ? args["code"] : "";
+		const first =
+			code
+				.split("\n")
+				.map((line) => line.trim())
+				.find((line) => line.length > 0 && !line.startsWith("//")) ?? "";
+		return `codemode ${code.split("\n").length} lines · ${sanitizeRender(flattenPreview(first, 60))}`;
+	}),
+	web_search: torusToolDefinition("web_search", (args) => {
+		const query = Array.isArray(args["queries"])
+			? String((args["queries"] as unknown[])[0] ?? "")
+			: String(args["query"] ?? "");
+		return `search ${sanitizeRender(flattenPreview(query, 60)) || "?"}`;
+	}),
+	source_check: torusToolDefinition(
+		"source_check",
+		(args) => `source check · ${sanitizeRender(flattenPreview(args["claim"], 60))}`,
+	),
+	fetch_content: torusToolDefinition("fetch_content", (args) => {
+		const urls = Array.isArray(args["urls"]) ? (args["urls"] as unknown[]).join(" ") : "";
+		const url = String(args["url"] ?? urls);
+		return `fetch ${sanitizeRender(flattenPreview(url, 60)) || "?"}`;
+	}),
+	get_search_content: torusToolDefinition(
+		"get_search_content",
+		(args) => `search content · ${String(args["responseId"] ?? "?")}`,
+	),
+	look_at: torusToolDefinition("look_at", (args) => {
+		const paths = Array.isArray(args["paths"]) ? (args["paths"] as unknown[]).length : 0;
+		return `look ${paths} file${paths === 1 ? "" : "s"}`;
+	}),
+	work_start: torusToolDefinition("work_start", (args) => {
+		const target =
+			String(args["session"] ?? args["spec"] ?? "") ||
+			(args["issue"] !== undefined ? `issue #${String(args["issue"])}` : "");
+		return `work start · ${sanitizeRender(flattenPreview(target, 40)) || "?"}`;
+	}),
+	work_note: torusToolDefinition(
+		"work_note",
+		(args) =>
+			`work ${String(args["event"] ?? "?")} · ${sanitizeRender(flattenPreview(args["text"], 48))}`,
+	),
+	work_complete: torusToolDefinition("work_complete", () => "work complete"),
+	goal_complete: torusToolDefinition("goal_complete", () => "goal complete"),
+	handoff_session: torusToolDefinition(
+		"handoff_session",
+		(args) => `handoff · ${sanitizeRender(flattenPreview(args["brief"], 48))}`,
+	),
+	torus_todowrite: torusToolDefinition(
+		"torus_todowrite",
+		(args) => `todos ${Array.isArray(args["todos"]) ? args["todos"].length : "?"}`,
+	),
+	torus_sessions: torusToolDefinition(
+		"torus_sessions",
+		(args) => `sessions · ${sanitizeRender(flattenPreview(args["query"], 48)) || "?"}`,
+	),
+	torus_monitor: torusToolDefinition(
+		"torus_monitor",
+		(args) => `monitor ${String(args["name"] ?? "?")}`,
+	),
+	torus_monitor_stop: torusToolDefinition(
+		"torus_monitor_stop",
+		(args) => `monitor stop ${String(args["name"] ?? "?")}`,
+	),
+	torus_bg: torusToolDefinition(
+		"torus_bg",
+		(args) =>
+			`bg ${String(args["name"] ?? "?")} · ${sanitizeRender(flattenPreview(args["command"], 48))}`,
+	),
+	torus_bg_stop: torusToolDefinition(
+		"torus_bg_stop",
+		(args) => `bg stop ${String(args["name"] ?? "?")}`,
+	),
+	torus_remember: torusToolDefinition(
+		"torus_remember",
+		(args) => `remember · ${sanitizeRender(flattenPreview(args["topic"], 48)) || "?"}`,
+	),
+	torus_recall: torusToolDefinition(
+		"torus_recall",
+		(args) => `recall · ${sanitizeRender(flattenPreview(args["query"], 48)) || "?"}`,
+	),
+	torus_memories: torusToolDefinition("torus_memories", () => "memories"),
+	torus_forget: torusToolDefinition(
+		"torus_forget",
+		(args) => `forget ${String(args["file"] ?? "?")}`,
+	),
+	torus_astgrep: torusToolDefinition(
+		"torus_astgrep",
+		(args) => `astgrep · ${sanitizeRender(flattenPreview(args["pattern"], 48)) || "?"}`,
+	),
+	torus_ask: torusToolDefinition("torus_ask", (args) => {
+		const question = Array.isArray(args["questions"])
+			? (args["questions"] as Record<string, unknown>[])[0]
+			: undefined;
+		return `ask · ${sanitizeRender(flattenPreview(question?.["header"] ?? question?.["question"], 48)) || "?"}`;
+	}),
+	worktree_create: torusToolDefinition(
+		"worktree_create",
+		(args) => `worktree + ${String(args["branch"] ?? "?")}`,
+	),
+	worktree_merge: torusToolDefinition(
+		"worktree_merge",
+		(args) => `worktree merge ${String(args["branch"] ?? "?")}`,
+	),
+	worktree_remove: torusToolDefinition(
+		"worktree_remove",
+		(args) => `worktree - ${String(args["branch"] ?? "?")}`,
+	),
 };
 
-function builtinToolDefinition(name: string): ToolDefinitionLike | undefined {
+/** Replay definition for tools with no dedicated entry (MCP, LSP, and any
+ * future engine tool): one flattened preview of the largest string argument.
+ * Without it the engine's no-definition path renders pretty-printed JSON — a
+ * wall of `{"code": …}` for every call. */
+function genericToolDefinition(name: string): ToolDefinitionLike {
+	return torusToolDefinition(name, (args) => {
+		const strings = Object.values(args)
+			.filter((value): value is string => typeof value === "string")
+			.sort((a, b) => b.length - a.length);
+		const preview =
+			strings.length > 0
+				? flattenPreview(strings[0], 60)
+				: flattenPreview(JSON.stringify(args) ?? "", 60);
+		return preview.length > 0 ? `${name} · ${sanitizeRender(preview)}` : name;
+	});
+}
+
+function builtinToolDefinition(name: string): ToolDefinitionLike {
 	const torus = TORUS_TOOL_DEFINITIONS[name];
 	if (torus) return torus;
-	if (!(name in TOOL_DEFINITION_FACTORIES)) return undefined;
+	if (!(name in TOOL_DEFINITION_FACTORIES)) return genericToolDefinition(name);
 	let definition = toolDefinitionCache.get(name);
 	if (!definition) {
 		const factory = TOOL_DEFINITION_FACTORIES[name];

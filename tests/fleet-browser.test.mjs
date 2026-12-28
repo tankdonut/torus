@@ -1247,6 +1247,139 @@ test("detail transcript: edit success renders its diff from persisted result det
 	}
 });
 
+test("detail transcript: codemode renders a code header, not a JSON blob", () => {
+	registry.resetRegistryForTesting();
+	const sid = "0f0e0d0c-dddd-4eee-8fff-444455557777";
+	mkdirSync(path.join(SESSIONS, "proj-cm"), { recursive: true });
+	const code = [
+		"const [roster, results] = await Promise.allSettled([",
+		"\ttools.torus_roster({}),",
+		'\ttools.torus_results({ status: "running" }),',
+		"]);",
+		"return { roster: roster.status, running: results.status };",
+	].join("\n");
+	const lines = [
+		JSON.stringify({ type: "session", id: sid, timestamp: Date.now(), cwd: "/tmp" }),
+		JSON.stringify({
+			type: "message",
+			id: "m1",
+			message: { role: "user", content: [{ type: "text", text: "batch the calls" }] },
+		}),
+		JSON.stringify({
+			type: "message",
+			id: "m2",
+			message: {
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "tc-cm",
+						name: "codemode",
+						arguments: { code },
+					},
+				],
+			},
+		}),
+		JSON.stringify({
+			type: "message",
+			id: "m3",
+			message: {
+				role: "toolResult",
+				toolCallId: "tc-cm",
+				content: [{ type: "text", text: '{"roster":"fulfilled"}' }],
+			},
+		}),
+	];
+	writeFileSync(
+		path.join(SESSIONS, "proj-cm", `2026-09-30T00-00-00-000Z_${sid}.jsonl`),
+		`${lines.join("\n")}\n`,
+		"utf8",
+	);
+	registry.startDelegation("fb-codemode", "builder", "zai/glm-5.3", null, "batch");
+	registry.finishDelegation("fb-codemode", true, "done", sid, { toast: false });
+	const { hooks } = registerExtension();
+	const driver = makeCtx("fullscreen", { fg: (_color, text) => text, bold: (text) => text });
+	hooks.get("session_start")(undefined, driver.ctx);
+	globalThis[registry.FLEET_OPENER]("fb-codemode");
+	const component = driver.component();
+	try {
+		const rendered = component
+			.render(100)
+			.map((line) => stripTerminalSequences(line))
+			.join("\n");
+		assert.ok(
+			rendered.includes("codemode 5 lines · const [roster, results] = await Promise.allSettled(["),
+			"codemode call renders its first code line as the header",
+		);
+		assert.ok(!rendered.includes('"code"'), "no raw JSON blob for the call args");
+	} finally {
+		component.dispose();
+	}
+});
+
+test("detail transcript: tools with no dedicated renderer get a generic header", () => {
+	registry.resetRegistryForTesting();
+	const sid = "0f0e0d0c-eeee-4fff-8aaa-444455558888";
+	mkdirSync(path.join(SESSIONS, "proj-mcp"), { recursive: true });
+	const lines = [
+		JSON.stringify({ type: "session", id: sid, timestamp: Date.now(), cwd: "/tmp" }),
+		JSON.stringify({
+			type: "message",
+			id: "m1",
+			message: { role: "user", content: [{ type: "text", text: "look it up" }] },
+		}),
+		JSON.stringify({
+			type: "message",
+			id: "m2",
+			message: {
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "tc-mcp",
+						name: "mcp__demo__search",
+						arguments: { query: "tool render preview", limit: 3 },
+					},
+				],
+			},
+		}),
+		JSON.stringify({
+			type: "message",
+			id: "m3",
+			message: {
+				role: "toolResult",
+				toolCallId: "tc-mcp",
+				content: [{ type: "text", text: "[]" }],
+			},
+		}),
+	];
+	writeFileSync(
+		path.join(SESSIONS, "proj-mcp", `2026-09-30T00-00-00-000Z_${sid}.jsonl`),
+		`${lines.join("\n")}\n`,
+		"utf8",
+	);
+	registry.startDelegation("fb-mcp-generic", "builder", "zai/glm-5.3", null, "look it up");
+	registry.finishDelegation("fb-mcp-generic", true, "done", sid, { toast: false });
+	const { hooks } = registerExtension();
+	const driver = makeCtx("fullscreen", { fg: (_color, text) => text, bold: (text) => text });
+	hooks.get("session_start")(undefined, driver.ctx);
+	globalThis[registry.FLEET_OPENER]("fb-mcp-generic");
+	const component = driver.component();
+	try {
+		const rendered = component
+			.render(100)
+			.map((line) => stripTerminalSequences(line))
+			.join("\n");
+		assert.ok(
+			rendered.includes("mcp__demo__search · tool render preview"),
+			"unknown tool renders a flattened arg preview, not JSON",
+		);
+		assert.ok(!rendered.includes('"query"'), "no raw JSON blob for the call args");
+	} finally {
+		component.dispose();
+	}
+});
+
 test("detail transcript: appended lines reuse cached components for unchanged items", () => {
 	registry.resetRegistryForTesting();
 	const sid = "0f0e0d0c-bbbb-4ccc-8ddd-444455550000";
