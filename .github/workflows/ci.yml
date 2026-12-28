@@ -212,19 +212,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=torus-amd64
       - name: Container test suite
         run: ./make.sh image-test torus:ci
-      # Diagnostic while the nested-bwrap layers are being pinned down: prints
-      # the exact failure stage (namespace creation vs proc mount vs exec) to
-      # the log without gating.
-      - name: Probe nested bwrap
-        run: |
-          docker run --rm \
-            --entrypoint bash \
-            --user 1001:1001 \
-            --security-opt seccomp=unconfined \
-            --security-opt apparmor=unconfined \
-            --security-opt systempaths=unconfined \
-            torus:ci \
-            -lc 'bwrap --new-session --die-with-parent --unshare-user --unshare-pid --unshare-net --cap-drop ALL --proc /proc --dev /dev --ro-bind / / --bind /tmp /tmp /bin/echo BWRAP_NESTED_PROBE_OK 2>&1 | head -5; echo "probe-exit=${PIPESTATUS[0]}"'
       # The gate stays hermetic — same image and privilege set every run — and
       # its sandbox runtime probe wraps commands in nested bwrap. Nested bwrap
       # needs the namespace walls docker raises opened: default seccomp denies
@@ -343,19 +330,6 @@ jobs:
           docker tag "ghcr.io/tankdonut/torus@${{ steps.build.outputs.digest }}" torus:ci
       - name: Container test suite
         run: ./make.sh image-test torus:ci
-      # Diagnostic while the nested-bwrap layers are being pinned down: prints
-      # the exact failure stage (namespace creation vs proc mount vs exec) to
-      # the log without gating.
-      - name: Probe nested bwrap
-        run: |
-          docker run --rm \
-            --entrypoint bash \
-            --user 1001:1001 \
-            --security-opt seccomp=unconfined \
-            --security-opt apparmor=unconfined \
-            --security-opt systempaths=unconfined \
-            torus:ci \
-            -lc 'bwrap --new-session --die-with-parent --unshare-user --unshare-pid --unshare-net --cap-drop ALL --proc /proc --dev /dev --ro-bind / / --bind /tmp /tmp /bin/echo BWRAP_NESTED_PROBE_OK 2>&1 | head -5; echo "probe-exit=${PIPESTATUS[0]}"'
       # The gate stays hermetic — same image and privilege set every run — and
       # its sandbox runtime probe wraps commands in nested bwrap. Nested bwrap
       # needs the namespace walls docker raises opened: default seccomp denies
