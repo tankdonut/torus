@@ -202,8 +202,12 @@ _Avoid_: journal, log, bare ledger
 The text the work **tools** inject into every turn of a **session** with active work: a bound **spec**'s path, progress, and **frontier**'s **tasks**; a bound **task issue**'s **frontier** snapshot; or **session work**'s slug, objective, and todo-list pointer; and in every case the **work ledger**'s last rows.
 _Avoid_: context block, status line
 
+**integration branch**:
+The branch a **spec**'s waves merge into: main by default, or the branch the **spec**'s `Integration:` line (or the user's execute directive) names. Every **land** targets it, and the **wave gate** runs on the checkout that holds it.
+_Avoid_: landing branch, target branch
+
 **land**:
-To merge a verified **task**'s branch into main as one commit.
+To merge a verified **task**'s branch into the **integration branch** as one commit.
 _Avoid_: deploy, release, push
 
 ### Review
@@ -241,7 +245,7 @@ The record of a **review gate**: each **lens**'s **verdict** per **round**, the 
 _Avoid_: report alone, review notes
 
 **wave gate**:
-The verification command run on main after a **wave**'s **tasks** **land**, recorded with its exit code.
+The verification command run on the **integration branch** after a **wave**'s **tasks** **land**, recorded with its exit code.
 _Avoid_: gate alone, CI
 
 **findings triage**:

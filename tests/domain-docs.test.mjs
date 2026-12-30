@@ -110,8 +110,9 @@ const EXEMPT_MENTIONS = [
 	'146 spec stem mentions extension as "extension"',
 	'150 session work mentions session as "session"',
 	'150 session work mentions task as "task"',
-	'260 retro mentions land as "land"',
-	'260 retro mentions land as "lands"',
+	'206 integration branch mentions wave as "waves"',
+	'264 retro mentions land as "land"',
+	'264 retro mentions land as "lands"',
 ];
 
 test("GLOSSARY.md keeps the entry shape, and the checker catches a broken entry", () => {
