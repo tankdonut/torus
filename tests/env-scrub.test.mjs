@@ -14,8 +14,10 @@ function resolveHookSource() {
 	return readFileSync(path.join(root, "tests", "resolve-ts-hook.mjs"), "utf8");
 }
 
-// Both scrub sites must keep covering the full ambient surface, so each name
-// is pinned in its delete/unset context, never as a bare substring.
+// Both scrub sites must keep covering the full ambient surface. The pre-commit
+// hook and the resolve hook loop over the live environment for TORUS_* and
+// PI_* names (an enumerated list missed TORUS_HOME once and TORUS_RUN_LOG
+// after it); the named pins below cover what survives outside those loops.
 
 const HOOK_UNSET_VARS = [
 	"GIT_DIR",
@@ -31,14 +33,7 @@ const HOOK_UNSET_VARS = [
 	"NODE_COMPILE_CACHE",
 ];
 
-const RESOLVE_HOOK_DELETE_VARS = [
-	"TORUS_ENGINE_CHILD",
-	"TORUS_STATE_DIR",
-	"TORUS_SCRATCH_DIR",
-	"TORUS_ENGINE_BIN",
-	"TORUS_ROOT",
-	"NODE_COMPILE_CACHE",
-];
+const RESOLVE_HOOK_DELETE_VARS = ["NODE_COMPILE_CACHE"];
 
 test("pre-commit hook unsets every harness variable a torus session exports", () => {
 	const source = hookSource();
@@ -79,7 +74,14 @@ test("resolve-ts-hook deletes every harness variable a child session exports", (
 	for (const name of RESOLVE_HOOK_DELETE_VARS) {
 		assert.ok(deleted.has(name), `resolve-ts-hook must delete process.env.${name}`);
 	}
-	assert.ok(deleted.has("TORUS_SCRATCH_DIR"));
+});
+
+test("resolve-ts-hook loops over the live environment for TORUS_* variables", () => {
+	assert.match(
+		resolveHookSource(),
+		/startsWith\("TORUS_"\)/,
+		"TORUS_* coverage must loop over the live environment, not one fixed name: an enumerated list missed TORUS_HOME once and TORUS_RUN_LOG after it",
+	);
 });
 
 test("resolve-ts-hook scrubs ambient PI_* variables", () => {

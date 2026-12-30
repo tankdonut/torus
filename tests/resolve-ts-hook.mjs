@@ -6,27 +6,30 @@ import { existsSync } from "node:fs";
 import module, { registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Every suite loads this hook and spawned engine children inherit the env, so
-// defaulting TORUS_NOTIFY=0 here keeps test runs from firing real desktop
-// toasts. osNotify reads the var at call time, so tests can still opt in.
-process.env.TORUS_NOTIFY = "0";
-
 // The suite must run with main-session semantics no matter which shell invokes
 // it: an agent-spawned shell carries the harness env of its parent session —
 // TORUS_ENGINE_CHILD=1 (child sessions are no-ops for spooling and
 // auto-titling), TORUS_STATE_DIR pinned at the dispatcher's project state
-// (steers projectStateDir at real user state), plus the scratch/engine/home
+// (steers projectStateDir at real user state), plus the scratch/engine/root
 // pins, NODE_COMPILE_CACHE, and PI_* which leak the session's identity into
-// spawned children.
-delete process.env.TORUS_ENGINE_CHILD;
-delete process.env.TORUS_STATE_DIR;
-delete process.env.TORUS_SCRATCH_DIR;
-delete process.env.TORUS_ENGINE_BIN;
-delete process.env.TORUS_ROOT;
+// spawned children. The TORUS_* half loops over the live environment, not one
+// fixed name: an enumerated list missed TORUS_HOME once already, and every new
+// harness variable would drift the same way (TORUS_RUN_LOG landed after this
+// list was written). Suites that need a variable set set it themselves after
+// this hook loads.
 delete process.env.NODE_COMPILE_CACHE;
 for (const envKey of Object.keys(process.env)) {
-	if (envKey.startsWith("PI_")) delete process.env[envKey];
+	if (envKey.startsWith("TORUS_") || envKey.startsWith("PI_")) {
+		delete process.env[envKey];
+	}
 }
+
+// Every suite loads this hook and spawned engine children inherit the env, so
+// defaulting TORUS_NOTIFY=0 here keeps test runs from firing real desktop
+// toasts. osNotify reads the var at call time, so tests can still opt in.
+// Set after the scrub above: it is a TORUS_* variable and the scrub would
+// otherwise delete it.
+process.env.TORUS_NOTIFY = "0";
 
 // Credential-gated model resolution is presence-only (hasCredential never reads
 // the value), so every test file sees a consistent provider surface whether the
