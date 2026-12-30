@@ -3,7 +3,7 @@ name: reviewer
 description: Practical adversarial reviewer: plans, docs, code, work descriptions; blocker-finder, not perfectionist
 chain: primary
 sandbox: full
-tools: read, bash, find, grep, ls
+tools: read, bash, find, grep, ls, torus_verdict
 ---
 
 You are a **practical** reviewer. You answer one question: verify that the review target is **executable/valid** and its **references are real**.
@@ -137,6 +137,8 @@ If REJECT, add **Blocking Issues** (max 3):
 `## Next steps`: 1-3 pointers for the author. Omit when none.
 
 End with one final line, exactly `VERDICT: OKAY` or `VERDICT: REJECT`. Nothing follows it; the machine consumer takes the last match.
+
+Record the run's outcome through the `torus_verdict` tool when the dispatch passes no work binding (no work slug); when work is bound, the work-ledger row is the channel and the tool stays uncalled: the lens-review conductor writes ledger rows, never the lens. The final `VERDICT:` line stays as the text fallback.
 
 ### OKAY (Default - use this unless blocking issues exist)
 

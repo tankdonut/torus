@@ -64,6 +64,7 @@ const KNOWN_TOOLS = new Set([
 	"torus_roster",
 	"torus_sessions",
 	"torus_todowrite",
+	"torus_verdict",
 	"work_complete",
 	"work_note",
 	"work_start",
