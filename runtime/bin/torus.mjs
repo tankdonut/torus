@@ -320,6 +320,7 @@ function torusHelp(versionLine) {
 		"  torus acp-agent                                ACP v1 agent over stdio",
 		"  torus auto <objective> --cwd <dir>            unattended plan → gate → execute → lens chain",
 		"  torus config status                           report the unified config's effective state",
+		"  torus message <session> <text>                deliver a message to a live session of this project",
 		"  torus --version, -v                            print torus + engine versions",
 		"  torus --help, -h, help                         show this help",
 		"",
@@ -450,6 +451,29 @@ if (argv[0] === "config") {
 		status = await configCli.runConfigCli(argv.slice(1));
 	} catch (err) {
 		process.stderr.write(`torus: config failed: ${err?.message ?? err}\n`);
+	}
+	process.exit(status);
+}
+
+// torus message — inject a message into a live session of the current
+// project from any terminal, no model in the loop: resolves the peer from
+// the project mesh registry (cwd + TORUS_HOME derived, same as the session
+// side), sends over the shared mesh client, and prints one outcome line.
+// Like config it runs to completion and exits with the CLI's status; the
+// process is never an engine session.
+if (argv[0] === "message") {
+	if (!process.features.typescript && !process.env["TORUS_MESSAGE_BOOTSTRAPPED"]) {
+		reexecStripTypes("TORUS_MESSAGE_BOOTSTRAPPED");
+	}
+	await enableTsResolveHook();
+	process.env["TORUS_ROOT"] = root;
+	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
+	const meshCli = await import(new URL("../../extensions/mesh/cli.ts", import.meta.url).href);
+	let status = 1;
+	try {
+		status = await meshCli.runMeshCli(argv.slice(1));
+	} catch (err) {
+		process.stderr.write(`torus: message failed: ${err?.message ?? err}\n`);
 	}
 	process.exit(status);
 }
