@@ -40,14 +40,20 @@ export function childSessionsMode(): ChildSessionsMode {
  * parent-only extensions (worktree lifecycle tools) skip registration in
  * delegation and team-member sessions. When a roster persona name is passed
  * it also carries TORUS_AGENT, so the child knows which persona it serves.
+ * When a run-record path is passed it sets TORUS_RUN_LOG, designating the
+ * file the child's torus_verdict calls append to (a delegation's own log);
+ * when absent the knob is stripped so an inherited value cannot misroute a
+ * child's verdicts onto a parent's record.
  * In `separate` mode it additionally redirects the child's session storage to
  * the state-dir child-sessions root — unless the parent process already
  * carries an explicit PI_CODING_AGENT_SESSION_DIR, which is an operator
  * choice and passes through untouched.
  */
-export function engineChildEnv(agentName?: string): NodeJS.ProcessEnv {
+export function engineChildEnv(agentName?: string, runLog?: string): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...process.env, TORUS_ENGINE_CHILD: "1" };
 	if (agentName) env["TORUS_AGENT"] = agentName;
+	if (runLog) env["TORUS_RUN_LOG"] = runLog;
+	else delete env["TORUS_RUN_LOG"];
 	if (
 		childSessionsMode() === "separate" &&
 		process.env["PI_CODING_AGENT_SESSION_DIR"] === undefined
@@ -287,6 +293,8 @@ export function childExtensionArgs(root: string, options: ChildExtensionOptions 
 		path.join(root, "extensions", "sessions", "index.ts"),
 		"--extension",
 		path.join(root, "extensions", "work", "index.ts"),
+		"--extension",
+		path.join(root, "extensions", "verdict", "index.ts"),
 		"--extension",
 		path.join(root, "extensions", "model-fallback", "index.ts"),
 		"--extension",

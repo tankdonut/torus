@@ -198,6 +198,7 @@ async function runEngineRpc(
 	}) => void,
 	onSession?: (sessionId: string) => void,
 	agentName?: string,
+	runLog?: string,
 ): Promise<SpawnResult> {
 	const engineBin = resolveEngineBin();
 	const result: SpawnResult = {
@@ -241,6 +242,7 @@ async function runEngineRpc(
 			onSettled: () => settleResolve?.(),
 		},
 		agentName,
+		runLog,
 	);
 	onControl?.({
 		stop: () => child.kill(),
@@ -304,6 +306,7 @@ async function runEngineJson(
 	onSpawned?: (stop: () => void, pid: number | undefined) => void,
 	onSession?: (sessionId: string) => void,
 	agentName?: string,
+	runLog?: string,
 ): Promise<SpawnResult> {
 	const engineBin = resolveEngineBin();
 	// A stop that aborted the signal before this fallback spawned (an operator
@@ -357,7 +360,7 @@ async function runEngineJson(
 			cwd,
 			shell: false,
 			stdio: ["ignore", "pipe", "pipe"],
-			env: engineChildEnv(agentName),
+			env: engineChildEnv(agentName, runLog),
 		});
 		onSpawned?.(() => child.kill("SIGTERM"), child.pid);
 		let buffer = "";
@@ -575,6 +578,12 @@ export interface DelegationOutcome {
 	details: Record<string, unknown>;
 	/** Registry id of this run; null on pre-flight rejections (no run started). */
 	delegationId: string | null;
+	/**
+	 * Verdict the run recorded through torus_verdict on its own record; the
+	 * last marker on the log wins. Undefined when the run recorded none (the
+	 * child never called the tool, or its session had no run record).
+	 */
+	outcomeVerdict?: string;
 }
 
 /** One background run: enough context to label and time its completion wake. */
@@ -803,6 +812,9 @@ export function fireDelegationsBackground(
 							: {}),
 						...(outcome.details["noProgress"] !== undefined
 							? { noProgress: outcome.details["noProgress"] }
+							: {}),
+						...(record?.outcomeVerdict !== undefined
+							? { outcomeVerdict: record.outcomeVerdict }
 							: {}),
 					},
 				});
@@ -1110,7 +1122,17 @@ export async function runDelegation(
 	const promptBody = systemPromptFor(agent);
 	const dir = await mkdtemp(path.join(tmpdir(), `torus-${agent.name}-`));
 	const delegationId = randomUUID();
-	await startDelegation(delegationId, agent.name, firstModel, parentSession, handle, workingDir);
+	// The child's run record: the delegation's own log, designated at spawn so
+	// the child's torus_verdict calls append to it (the verdict channel).
+	const delegationRecord = await startDelegation(
+		delegationId,
+		agent.name,
+		firstModel,
+		parentSession,
+		handle,
+		workingDir,
+	);
+	const runLog = delegationRecord.logFile;
 	drivenDelegations.add(delegationId);
 	// Batch callers (fan-out, teams) pass announce=false and emit one combined
 	// marker instead of N per-run events staggering across turn boundaries.
@@ -1192,6 +1214,7 @@ export async function runDelegation(
 						(control) => attachControl(delegationId, control),
 						(sessionId) => attachSessionId(delegationId, sessionId),
 						agent.name,
+						runLog,
 					);
 				} catch (rpcError) {
 					appendAction(
@@ -1212,6 +1235,7 @@ export async function runDelegation(
 							}),
 						(sessionId) => attachSessionId(delegationId, sessionId),
 						agent.name,
+						runLog,
 					);
 				}
 			})();
@@ -1341,13 +1365,14 @@ export async function runDelegation(
 			fallbackEvents.length > 0
 				? `${walked}\n\n${fallbackEvents.map(formatFallbackNote).join("\n")}`
 				: walked;
-		await finishDelegation(delegationId, ok, text, finalResult.sessionId, {
+		const settledRecord = await finishDelegation(delegationId, ok, text, finalResult.sessionId, {
 			verdict: {
 				exitCode: finalResult.exitCode,
 				...(lastError ? { error: lastError } : {}),
 				...(noProgressTail > 0 ? { noProgress: true } : {}),
 			},
 		});
+		const outcomeVerdict = settledRecord?.outcomeVerdict;
 		if (emitResult) {
 			emitTorusCustom(
 				{
@@ -1381,6 +1406,7 @@ export async function runDelegation(
 			ok,
 			text,
 			delegationId,
+			...(outcomeVerdict !== undefined ? { outcomeVerdict } : {}),
 			details: {
 				agent: agent.name,
 				model: usedModel,

@@ -51,13 +51,20 @@ export class RpcChild {
 	private readonly stdoutDecoder = new StringDecoder("utf8");
 	private readonly stderrDecoder = new StringDecoder("utf8");
 
-	constructor(bin: string, args: string[], cwd: string, events: RpcEvents, agentName?: string) {
+	constructor(
+		bin: string,
+		args: string[],
+		cwd: string,
+		events: RpcEvents,
+		agentName?: string,
+		runLog?: string,
+	) {
 		this.events = events;
 		this.proc = spawn(bin, args, {
 			cwd,
 			shell: false,
 			stdio: ["pipe", "pipe", "pipe"],
-			env: engineChildEnv(agentName),
+			env: engineChildEnv(agentName, runLog),
 		});
 		this.exited = new Promise((resolve) => {
 			this.proc.on("error", () => resolve(1));

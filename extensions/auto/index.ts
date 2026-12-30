@@ -91,7 +91,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, open, readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { resolveSkillPaths, runDelegation } from "../delegation.ts";
@@ -370,13 +370,18 @@ interface OneShot {
  * driver's state scratch. Env is inherited explicitly — a node child
  * spawning the launcher must propagate TORUS_ROOT and TORUS_ENGINE_BIN
  * itself, the launcher cannot re-derive them. The gate, execute and lens
- * stages all spawn through here.
+ * stages all spawn through here. The gate stage additionally passes a
+ * gate-scoped run-record path, designating the file the one-shot's
+ * torus_verdict calls append the gate's verdict marker to; lens and execute
+ * pass none (lens is work-bound by construction, execute has no verdict
+ * consumer).
  */
 async function spawnOneShot(
 	torusMjs: string,
 	prompt: string,
 	ctx: StageContext,
 	skillPaths: string[],
+	runLog?: string,
 ): Promise<OneShot> {
 	const scratchRoot = path.join(ctx.stateDir, "scratch");
 	await mkdir(scratchRoot, { recursive: true });
@@ -390,7 +395,7 @@ async function spawnOneShot(
 	args.push(prompt);
 	const child = spawn(process.execPath, [torusMjs, ...args], {
 		cwd: ctx.invocationDir,
-		env: { ...process.env },
+		env: { ...process.env, ...(runLog ? { TORUS_RUN_LOG: runLog } : {}) },
 		stdio: ["ignore", out.fd, err.fd],
 	});
 	out.close();
@@ -544,6 +549,12 @@ export function defaultStageRunner(stateDir: string) {
 			const skills = resolveOneShotSkills(ctx);
 			if ("error" in skills) return { ok: false, error: skills.error };
 			const gateFile = path.join(plansDir, "gates", `${planStem(ctx.planPath)}.gate.md`);
+			// The gate's verdict record, beside the gate report: removed before
+			// the spawn so a previous attempt's verdict can never survive as this
+			// run's last word (the report enforces the same freshness via its
+			// mtime baseline).
+			const verdictRecord = path.join(plansDir, "gates", `${planStem(ctx.planPath)}.verdict.log`);
+			await rm(verdictRecord, { force: true });
 			// Snapshot the report's freshness BEFORE spawning: an existing file
 			// is a previous run's verdict and must never be accepted.
 			const baselineMtime = await gateMtime(gateFile);
@@ -552,6 +563,7 @@ export function defaultStageRunner(stateDir: string) {
 				composeGateTask(ctx.planPath, stateDir, ctx.cwd),
 				ctx,
 				skills.paths,
+				verdictRecord,
 			);
 			ctx.abort = shot.kill;
 			return pollGateReport(gateFile, baselineMtime, shot, deadline);

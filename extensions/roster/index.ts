@@ -443,6 +443,7 @@ const resultsTool = defineTool({
 		cost: Type.Optional(Type.Number()),
 		logFile: Type.Optional(Type.String()),
 		durationMs: Type.Optional(Type.Number()),
+		outcomeVerdict: Type.Optional(Type.String()),
 	}),
 	async execute(_toolCallId, params) {
 		if (params.id !== undefined && params.status !== undefined) {
@@ -526,6 +527,7 @@ const resultsTool = defineTool({
 				cost: record.cost,
 				logFile: record.logFile,
 				durationMs,
+				...(record.outcomeVerdict !== undefined ? { outcomeVerdict: record.outcomeVerdict } : {}),
 			},
 		};
 	},

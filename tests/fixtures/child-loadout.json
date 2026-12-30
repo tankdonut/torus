@@ -41,6 +41,7 @@
  "extensions/tracker/github.ts",
  "extensions/tracker/labels.ts",
  "extensions/tracker/local.ts",
+ "extensions/verdict/index.ts",
  "extensions/vision/index.ts",
  "extensions/work-state.ts",
  "extensions/work/index.ts"

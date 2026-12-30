@@ -82,6 +82,21 @@ function childLoadout() {
 	return [...seen].map((file) => path.relative(root, file).split(path.sep).join("/")).sort();
 }
 
+test("childExtensionArgs passes the verdict extension to spawned engine children", () => {
+	const args = childExtensionArgs(root);
+	const index = args.indexOf(path.join(root, "extensions", "verdict", "index.ts"));
+	assert.ok(index > 0, "verdict extension missing from childExtensionArgs");
+	assert.equal(args[index - 1], "--extension", "the verdict extension must ride a --extension arg");
+});
+
+test("the verdict extension rides the spawned-engine module graph", () => {
+	const loadout = childLoadout();
+	assert.ok(
+		loadout.includes("extensions/verdict/index.ts"),
+		"the verdict extension does not load in a spawned child",
+	);
+});
+
 function snapshot(actual) {
 	let expected;
 	try {

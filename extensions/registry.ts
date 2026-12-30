@@ -87,6 +87,13 @@ export interface DelegationRecord {
 	error?: string;
 	/** True when the run settled on a no-progress tail (dead connection or model). */
 	noProgress?: boolean;
+	/**
+	 * Verdict the run recorded through torus_verdict on its own record (the
+	 * last <torus:verdict> marker in the log wins); undefined when the run
+	 * recorded none. Named distinctly from the per-run verdict fold below,
+	 * which claims the `verdict` name at the finishDelegation call site.
+	 */
+	outcomeVerdict?: string;
 	/** Origin tag (`torus-team:<id>` for team members); plain delegations carry none. */
 	source?: string;
 	/** Display label (a member's name); plain delegations render the agent name. */
@@ -1097,6 +1104,15 @@ export async function finishDelegation(
 	if (opts?.verdict?.exitCode !== undefined) record.exitCode = opts.verdict.exitCode;
 	if (opts?.verdict?.error !== undefined) record.error = opts.verdict.error;
 	if (opts?.verdict?.noProgress !== undefined) record.noProgress = opts.verdict.noProgress;
+	// The child's torus_verdict calls landed on the log while the run was
+	// live; the last one is the run's recorded verdict. Best-effort: an
+	// unreadable log leaves the field unset and never blocks settle.
+	try {
+		const outcomeVerdict = parseVerdictMarker(readFileSync(record.logFile, "utf8"));
+		if (outcomeVerdict !== undefined) record.outcomeVerdict = outcomeVerdict;
+	} catch {
+		// log unreadable: no recorded verdict to fold
+	}
 	controls.delete(id);
 	writeRunBeaconThrottled(recordBeacon(record));
 	appendFileSync(
@@ -1145,8 +1161,9 @@ const REHYDRATE_HEAD_BYTES = 4096;
 const TURN_RE =
 	/--- turn (\d+) \((\d+)\/(\d+) tok(?: · (\$[0-9.]+))?\) ---\n([\s\S]*?)(?=\n--- turn |\n\[|$)/g;
 
-/** A structural marker that finishDelegation or a stop request appends after the final turn block. */
-const TRAILING_MARKER_RE = /\n*<torus:(?:done|failed|stop-requested)\b[^>]*\/>[ \t]*\n?$/;
+/** A structural marker that finishDelegation, a stop request, or the child's torus_verdict appends after the final turn block. */
+const TRAILING_MARKER_RE =
+	/(?:\n|^)<torus:(?:done|failed|stop-requested|verdict)\b[^>]*\/>[ \t]*\n?$/;
 
 /**
  * The complete final-turn text from a raw log: the last `--- turn N ---`
@@ -1251,6 +1268,7 @@ export function rehydrateFromLogs(currentSessionId?: string): void {
 		const sessionTags = [...raw.matchAll(/^<torus:session id="([^"]*)"[^>]*\/>/gm)];
 		const sessionTag =
 			sessionTags.length > 0 ? { 1: sessionTags[sessionTags.length - 1]?.[1] } : null;
+		const outcomeVerdict = parseVerdictMarker(raw);
 		let startedAt = Date.parse(start.groups.ts);
 		if (!Number.isFinite(startedAt)) {
 			try {
@@ -1289,6 +1307,7 @@ export function rehydrateFromLogs(currentSessionId?: string): void {
 			project: projectKeyFor(process.cwd()),
 			paneId: null,
 			...(childPid !== null ? { childPid } : {}),
+			...(outcomeVerdict !== undefined ? { outcomeVerdict } : {}),
 			...(raw.includes("<torus:stop-requested ")
 				? {
 						stopRequested: true,
@@ -1535,6 +1554,21 @@ function parseTagEnd(raw: string): EndFields | null {
 	if (!match) return null;
 	const attrs = tagAttrs(match[2] ?? "");
 	return { groups: { status: match[1] ?? "failed", session: attrs.get("session") ?? null } };
+}
+
+/**
+ * The run's recorded verdict from its log: the last column-0
+ * `<torus:verdict value="..." ts="..."/>` marker wins (the tool appends one
+ * line per call and the last call is the verdict). The column-0 convention
+ * keeps indented child text from impersonating the marker, as with the other
+ * structural tags. Undefined when the log carries no marker.
+ */
+export function parseVerdictMarker(raw: string): string | undefined {
+	let last: RegExpMatchArray | null = null;
+	for (const match of raw.matchAll(/^<torus:verdict ([^>]*?)\/>/gm)) last = match;
+	if (!last) return undefined;
+	const attrs = tagAttrs(last[1] ?? "");
+	return attrs.get("value") ?? undefined;
 }
 
 /** SessionShutdownEvent.reason: the values pi passes to session_shutdown. */

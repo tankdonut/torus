@@ -42,6 +42,7 @@
 			"./extensions/goal",
 			"./extensions/todo",
 			"./extensions/work",
+			"./extensions/verdict",
 			"./extensions/worktrees",
 			"./extensions/exit",
 			"./extensions/incognito",

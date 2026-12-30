@@ -26,6 +26,36 @@ writeFileSync(
 );
 chmodSync(SILENT_ENGINE, 0o755);
 chmodSync(EVENT_ENGINE, 0o755);
+// The verdict channel: the fake engine stands in for the child's
+// torus_verdict calls, appending the same marker line the tool writes to the
+// record file TORUS_RUN_LOG names (the delegation's own log), then completes.
+// The twice variant calls twice, exercising last-call-wins on the record.
+const VERDICT_ENGINE = path.join(ENGINE_DIR, "verdict-engine.sh");
+writeFileSync(
+	VERDICT_ENGINE,
+	[
+		"#!/bin/sh",
+		'echo \'{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"usage":{"input":10,"output":20}}}\'',
+		'if [ -n "$TORUS_RUN_LOG" ]; then printf \'%s\\n\' \'<torus:verdict value="OKAY" ts="2026-09-30T00:00:00.000Z"/>\' >> "$TORUS_RUN_LOG"; fi',
+		"exit 0",
+		"",
+	].join("\n"),
+	"utf8",
+);
+chmodSync(VERDICT_ENGINE, 0o755);
+const VERDICT_TWICE_ENGINE = path.join(ENGINE_DIR, "verdict-twice-engine.sh");
+writeFileSync(
+	VERDICT_TWICE_ENGINE,
+	[
+		"#!/bin/sh",
+		'echo \'{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"usage":{"input":10,"output":20}}}\'',
+		'if [ -n "$TORUS_RUN_LOG" ]; then printf \'%s\\n\' \'<torus:verdict value="OKAY" ts="2026-09-30T00:00:00.000Z"/>\' >> "$TORUS_RUN_LOG"; printf \'%s\\n\' \'<torus:verdict value="REJECT" ts="2026-09-30T00:00:01.000Z"/>\' >> "$TORUS_RUN_LOG"; fi',
+		"exit 0",
+		"",
+	].join("\n"),
+	"utf8",
+);
+chmodSync(VERDICT_TWICE_ENGINE, 0o755);
 // Sleeps 1s when the prompt argv carries "slow stagger" so a two-run fan-out
 // settles its runs far past any test-shrunk coalesce window.
 const STAGGER_ENGINE = path.join(ENGINE_DIR, "stagger-engine.sh");
@@ -352,6 +382,142 @@ test("successful delegation surfaces its delegationId and finished marker", asyn
 		/retrying down-chain/,
 		"a healthy settled run accepts at the chain head without a retry",
 	);
+	registry.setCustomSender(() => {});
+});
+
+test("a delegated run's record carries its verdict and the result surfaces outcomeVerdict", async () => {
+	registry.resetRegistryForTesting();
+	await withEngine(VERDICT_ENGINE, async () => {
+		const outcome = await roster.runDelegation(
+			"builder",
+			"verdict probe",
+			undefined,
+			undefined,
+			"sess-verdict",
+			"verdicted",
+		);
+		assert.equal(outcome.ok, true);
+		assert.equal(outcome.outcomeVerdict, "OKAY", "the recorded verdict surfaces on the result");
+		const record = registry.listDelegations().find((r) => r.id === outcome.delegationId);
+		assert.ok(record, "record missing");
+		assert.equal(record.outcomeVerdict, "OKAY", "the record carries the last marker's value");
+		const log = readFileSync(record.logFile, "utf8");
+		assert.match(
+			log,
+			/^<torus:verdict value="OKAY" ts="[^"]*"\/>$/m,
+			"the marker landed at column 0 on the run record",
+		);
+		assert.ok(!outcome.text.includes("<torus:verdict"), "verdict marker leaked into result text");
+	});
+	registry.setCustomSender(() => {});
+});
+
+test("no verdict marker leaves outcomeVerdict undefined", async () => {
+	registry.resetRegistryForTesting();
+	await withEngine(EVENT_ENGINE, async () => {
+		const outcome = await roster.runDelegation(
+			"builder",
+			"clean probe",
+			undefined,
+			undefined,
+			"sess-clean",
+			"clean",
+		);
+		assert.equal(outcome.ok, true);
+		assert.equal(outcome.outcomeVerdict, undefined);
+		assert.ok(
+			!("outcomeVerdict" in outcome),
+			"an undefined verdict must not ride the result as a key",
+		);
+		const record = registry.listDelegations().find((r) => r.id === outcome.delegationId);
+		assert.ok(record, "record missing");
+		assert.equal(record.outcomeVerdict, undefined);
+	});
+	registry.setCustomSender(() => {});
+});
+
+test("last torus_verdict call wins: the record keeps both markers, the result reads the last", async () => {
+	registry.resetRegistryForTesting();
+	await withEngine(VERDICT_TWICE_ENGINE, async () => {
+		const outcome = await roster.runDelegation(
+			"builder",
+			"verdict twice probe",
+			undefined,
+			undefined,
+			"sess-twice",
+			"twice",
+		);
+		assert.equal(outcome.outcomeVerdict, "REJECT", "the last call is the run's verdict");
+		const record = registry.listDelegations().find((r) => r.id === outcome.delegationId);
+		assert.ok(record, "record missing");
+		const log = readFileSync(record.logFile, "utf8");
+		const verdictLines = log.split("\n").filter((line) => line.startsWith("<torus:verdict "));
+		assert.ok(
+			verdictLines.some((line) => line.includes('value="OKAY"')) &&
+				verdictLines.some((line) => line.includes('value="REJECT"')) &&
+				verdictLines[verdictLines.length - 1].includes('value="REJECT"'),
+			"both calls stay on the record and the last one wins",
+		);
+	});
+	registry.setCustomSender(() => {});
+});
+
+test("torus_results surfaces outcomeVerdict in its structured content and output schema", async () => {
+	registry.resetRegistryForTesting();
+	const registered = [];
+	roster.registerRoster({
+		registerTool: (t) => registered.push(t),
+		registerCommand: () => {},
+		on: () => {},
+		sendMessage: () => {},
+	});
+	const results = registered.find((t) => t.name === "torus_results");
+	assert.ok(results, "torus_results not registered");
+	assert.ok(
+		"outcomeVerdict" in results.outputSchema.properties,
+		"outputSchema lacks the outcomeVerdict field",
+	);
+	const ctx = {
+		ui: { setStatus: () => {} },
+		sessionManager: { getSessionId: () => "sess-results" },
+	};
+	await withEngine(VERDICT_ENGINE, async () => {
+		const verdicted = await roster.runDelegation(
+			"builder",
+			"surface probe",
+			undefined,
+			undefined,
+			"sess-results",
+			"surfaced",
+		);
+		const res = await results.execute(
+			"r1",
+			{ id: verdicted.delegationId },
+			undefined,
+			undefined,
+			ctx,
+		);
+		assert.equal(
+			res.structuredContent.outcomeVerdict,
+			"OKAY",
+			"verdict surfaced in structured content",
+		);
+	});
+	await withEngine(EVENT_ENGINE, async () => {
+		const clean = await roster.runDelegation(
+			"builder",
+			"unsurfaced probe",
+			undefined,
+			undefined,
+			"sess-results",
+			"unsurfaced",
+		);
+		const bare = await results.execute("r2", { id: clean.delegationId }, undefined, undefined, ctx);
+		assert.ok(
+			!("outcomeVerdict" in bare.structuredContent),
+			"a run without a verdict must omit the field",
+		);
+	});
 	registry.setCustomSender(() => {});
 });
 
