@@ -331,6 +331,96 @@ writeFileSync(path.join(gateDir, stem + ".gate.md"), ${JSON.stringify(verdict)} 
 	}
 });
 
+test("gate resolution reads the recorded verdict from the record file", async () => {
+	// The conductor's torus_verdict marker on the gate-stage record is the
+	// primary signal: the stub records BLOCKED and writes a report with no
+	// GATE line, so only the record can produce the verdict.
+	const fixture = fixtureDir("gate-record");
+	const stateDir = projectStateDir();
+	const plansDir = path.join(stateDir, "plans");
+	const planPath = path.join(plansDir, "2026-01-01-record-plan.md");
+	mkdirSync(plansDir, { recursive: true });
+	writeFileSync(planPath, "# Plan\n");
+	const body = `
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const prompt = process.argv[process.argv.length - 1];
+const planPath = prompt.split(/\\s+/)[1];
+const stem = path.basename(planPath, ".md");
+const gateDir = path.join(process.env.TORUS_STATE_DIR, "plans", "gates");
+mkdirSync(gateDir, { recursive: true });
+appendFileSync(process.env.TORUS_RUN_LOG, '<torus:verdict value="BLOCKED" ts="2026-01-01T00:00:00.000Z"/>\\n');
+writeFileSync(path.join(gateDir, stem + ".gate.md"), "lenses converged; triage recorded; no GATE line\\n");
+`;
+	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
+	await withStubRoot(stubRoot, async () => {
+		process.env.TORUS_STATE_DIR = stateDir;
+		const runner = defaultStageRunner(stateDir);
+		const result = await runner("gate", {
+			objective: "x",
+			cwd: fixture,
+			invocationDir: process.cwd(),
+			stateDir,
+			stageTimeoutMs: 15_000,
+			skills: [],
+			planPath,
+			planStem: "2026-01-01-record-plan",
+			abort: () => {},
+		});
+		assert.equal(result.ok, false, JSON.stringify(result));
+		assert.equal(result.error, "gate-blocked");
+		assert.equal(result.verdict, "BLOCKED");
+		assert.equal(result.artifact, path.join(plansDir, "gates", "2026-01-01-record-plan.gate.md"));
+	});
+	rmSync(stubRoot, { recursive: true, force: true });
+	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+});
+
+test("gate resolution falls back to the report ending line", async () => {
+	// A record file with no marker (prose only, what a conductor without
+	// the verdict tool leaves behind) must not block the report line: the
+	// report's ending GATE BLOCKED resolves the stage.
+	const fixture = fixtureDir("gate-report-fallback");
+	const stateDir = projectStateDir();
+	const plansDir = path.join(stateDir, "plans");
+	const planPath = path.join(plansDir, "2026-01-01-fallback-plan.md");
+	mkdirSync(plansDir, { recursive: true });
+	writeFileSync(planPath, "# Plan\n");
+	const body = `
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const prompt = process.argv[process.argv.length - 1];
+const planPath = prompt.split(/\\s+/)[1];
+const stem = path.basename(planPath, ".md");
+const gateDir = path.join(process.env.TORUS_STATE_DIR, "plans", "gates");
+mkdirSync(gateDir, { recursive: true });
+appendFileSync(process.env.TORUS_RUN_LOG, "  conductor prose without a marker\\n");
+writeFileSync(path.join(gateDir, stem + ".gate.md"), "...review prose...\\nGATE BLOCKED\\n");
+`;
+	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
+	await withStubRoot(stubRoot, async () => {
+		process.env.TORUS_STATE_DIR = stateDir;
+		const runner = defaultStageRunner(stateDir);
+		const result = await runner("gate", {
+			objective: "x",
+			cwd: fixture,
+			invocationDir: process.cwd(),
+			stateDir,
+			stageTimeoutMs: 15_000,
+			skills: [],
+			planPath,
+			planStem: "2026-01-01-fallback-plan",
+			abort: () => {},
+		});
+		assert.equal(result.ok, false, JSON.stringify(result));
+		assert.equal(result.error, "gate-blocked");
+		assert.equal(result.verdict, "BLOCKED");
+		assert.equal(result.artifact, path.join(plansDir, "gates", "2026-01-01-fallback-plan.gate.md"));
+	});
+	rmSync(stubRoot, { recursive: true, force: true });
+	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+});
+
 test("lens accepts four typed OKAY rows, waits past three, and rejects a typed REJECT row", async () => {
 	// A fresh fixture per case: ledger rows from the previous case must not
 	// count toward the next acceptance.
@@ -426,6 +516,64 @@ console.log("VERDICT: OKAY");
 	rmSync(stubRoot, { recursive: true, force: true });
 });
 
+test("lens resolution is unchanged: ledger-first with the stdout grep as the fallback", async () => {
+	// Regression pin for the resolution order: a typed ledger REJECT wins
+	// over a stdout VERDICT: OKAY line, and the stdout grep fires only when
+	// the ledger carries no rows. A future reorder fails here.
+	const rejectRowThenOkay = `
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+console.log("VERDICT: OKAY");
+const prompt = process.argv[process.argv.length - 1];
+const planPath = prompt.split(/\\s+/)[1];
+const stem = path.basename(planPath, ".md");
+const workDir = path.join(process.env.TORUS_STATE_DIR, "work");
+mkdirSync(workDir, { recursive: true });
+const ledger = path.join(workDir, stem + ".ledger.jsonl");
+appendFileSync(ledger, JSON.stringify({ event: "verified", verdict: "REJECT", lens: "conformance", round: 1 }) + "\\n");
+`;
+	const okayOnly = `
+console.log("...review prose...");
+console.log("VERDICT: OKAY");
+`;
+	for (const [body, expectedOk, expectedError, expectedVerdict, artifactSuffix] of [
+		[rejectRowThenOkay, false, "lens-reject", "REJECT", ".ledger.jsonl"],
+		[okayOnly, true, undefined, "OKAY", "stdout.jsonl"],
+	]) {
+		const fixture = fixtureDir("lens-order");
+		const stateDir = projectStateDir();
+		const plansDir = path.join(stateDir, "plans");
+		const planPath = path.join(plansDir, "2026-01-01-lens-order.md");
+		mkdirSync(plansDir, { recursive: true });
+		writeFileSync(planPath, "# Plan\n");
+		const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
+		await withStubRoot(stubRoot, async () => {
+			process.env.TORUS_STATE_DIR = stateDir;
+			const runner = defaultStageRunner(stateDir);
+			const result = await runner("lens", {
+				objective: "x",
+				cwd: fixture,
+				invocationDir: process.cwd(),
+				stateDir,
+				stageTimeoutMs: 15_000,
+				skills: [],
+				planPath,
+				planStem: "2026-01-01-lens-order",
+				abort: () => {},
+			});
+			assert.equal(result.ok, expectedOk, JSON.stringify(result));
+			assert.equal(result.error, expectedError);
+			assert.equal(result.verdict, expectedVerdict);
+			assert.ok(
+				String(result.artifact).endsWith(artifactSuffix),
+				`the artifact must name the ${artifactSuffix} signal: ${result.artifact}`,
+			);
+		});
+		rmSync(stubRoot, { recursive: true, force: true });
+		rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+	}
+});
+
 test("unknown skills fail a one-shot stage named before any spawn", async () => {
 	// resolveSkillPaths refuses an unknown name driver-side, before the
 	// launcher child is ever spawned: the argv dump must stay empty.
@@ -482,6 +630,22 @@ test("the gate prompt carries the no-questions directive and the absolute gate-r
 		`prompt must carry the absolute gate-report path: ${prompt}`,
 	);
 	assert.doesNotMatch(prompt, /\$TORUS_STATE_DIR/);
+});
+
+test("composeGateTask instructs the conductor to record the verdict", () => {
+	const stateDir = projectStateDir();
+	const planPath = path.join(stateDir, "plans", "2026-01-01-gate-plan.md");
+	const prompt = composeGateTask(planPath, stateDir);
+	assert.match(
+		prompt,
+		/BEFORE writing the report, record the final gate verdict through the torus_verdict tool with PASS or BLOCKED/,
+		"the conductor must be ordered to record the verdict before landing the report",
+	);
+	assert.match(
+		prompt,
+		/The report must still end with GATE PASS or GATE BLOCKED\./,
+		"the report ending line must stay required",
+	);
 });
 
 // Contract: the execute one-shot prompt loads the torus-execute skill (the

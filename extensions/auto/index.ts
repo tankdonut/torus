@@ -27,11 +27,17 @@
  *   full package, so the gate's four-lens fanout (which needs
  *   `torus_delegate`, absent from delegation children) works; the gate
  *   skill's own convergence loop writes the report and the driver only
- *   reads: `<stateDir>/plans/gates/<planStem>.gate.md` must carry
- *   `GATE PASS` (ok) or `GATE BLOCKED` (named failure). The report's mtime
- *   is snapshotted BEFORE the one-shot spawns and only a report written
- *   after that snapshot counts — the same freshness mechanism as the plan
- *   stage's set-difference listing, so re-running the chain with
+ *   reads: the conductor records the verdict through `torus_verdict` on its
+ *   run record `<stateDir>/plans/gates/<planStem>.verdict.log` (removed
+ *   before each spawn, so a previous attempt can never be the last word)
+ *   and that record's last marker is the primary signal, accepted once the
+ *   report written after the recording is on disk; the report
+ *   `<stateDir>/plans/gates/<planStem>.gate.md` stays the evidence artifact
+ *   and the fallback, its ending `GATE PASS` (ok) or `GATE BLOCKED` (named
+ *   failure) line resolving when the record carries no marker. The report's
+ *   mtime is snapshotted BEFORE the one-shot spawns and only a report
+ *   written after that snapshot counts — the same freshness mechanism as
+ *   the plan stage's set-difference listing, so re-running the chain with
  *   `--plan <path>` cannot accept the previous run's verdict.
  * - EXECUTE: a ROOT one-shot (same anchor as the gate) running the
  *   torus-execute skill. The driver first checks that the driven checkout's
@@ -96,7 +102,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { resolveSkillPaths, runDelegation } from "../delegation.ts";
 import { projectStateDir, sleep, TORUS_SCRATCH_DIR_ENV, TORUS_STATE_DIR_ENV } from "../fsutil.ts";
-import { listDelegations, repoRoot, stopDelegation } from "../registry.ts";
+import { listDelegations, parseVerdictMarker, repoRoot, stopDelegation } from "../registry.ts";
 
 export type StageKind = "plan" | "gate" | "execute" | "lens";
 
@@ -299,7 +305,9 @@ export function composeGateTask(planPath: string, stateDir: string, drivenCwd: s
 		`Do not ask; make the call yourself and record it in the report.\n\n` +
 		`Run the four-lens review protocol per skills/torus-spec-review/SKILL.md on the ` +
 		`plan file ${planPath} and write the gate report to ${gateFile} (absolute path). ` +
-		`The report must end with GATE PASS or GATE BLOCKED.\n\n` +
+		`BEFORE writing the report, record the final gate verdict through the ` +
+		`torus_verdict tool with PASS or BLOCKED: the driver reads the verdict from ` +
+		`that run record first. The report must still end with GATE PASS or GATE BLOCKED.\n\n` +
 		`Context to review honestly: the plan was authored by an unattended driver for a ` +
 		`small objective; it has NO work ledger (execution has not started — ledger ` +
 		`references in the plan are inapplicable at gate time) and carries no initiative ` +
@@ -566,7 +574,7 @@ export function defaultStageRunner(stateDir: string) {
 				verdictRecord,
 			);
 			ctx.abort = shot.kill;
-			return pollGateReport(gateFile, baselineMtime, shot, deadline);
+			return pollGateReport(verdictRecord, gateFile, baselineMtime, shot, deadline);
 		}
 		if (stage === "execute") {
 			if (ctx.planPath === undefined) return { ok: false, error: "execute-needs-plan" };
@@ -742,14 +750,67 @@ function gateVerdict(text: string, gateFile: string): StageResult | null {
 	return null;
 }
 
+/**
+ * The conductor's recorded gate verdict: the last `<torus:verdict>` marker
+ * its torus_verdict call appended to the gate-stage run record (registry's
+ * parseVerdictMarker grammar, last call wins), resolved against the gate
+ * vocabulary. The record is removed before each spawn, so any marker in it
+ * was written by this run's child. Null when the record is absent, carries
+ * no marker, or carries a value outside the gate vocabulary.
+ */
+async function readRecordVerdict(
+	recordFile: string,
+	gateFile: string,
+): Promise<StageResult | null> {
+	const text = await readFileIfExists(recordFile);
+	if (text === null) return null;
+	const recorded = parseVerdictMarker(text);
+	if (recorded === "PASS") return { ok: true, verdict: "PASS", artifact: gateFile };
+	if (recorded === "BLOCKED") {
+		return { ok: false, verdict: "BLOCKED", artifact: gateFile, error: "gate-blocked" };
+	}
+	return null;
+}
+
+/**
+ * The gate stage's polled outcome, in resolution order:
+ *
+ * 1. The recorded verdict, accepted once the report written AFTER the
+ *    recording is on disk. composeGateTask orders the conductor to record
+ *    through torus_verdict before it writes the report, so a report older
+ *    than the record is a pre-recording artifact (an intermediate write, or
+ *    a previous run's report below the baseline) and the stage keeps
+ *    polling for the fresh landing instead of resolving mid-sequence with
+ *    evidence that contradicts the record.
+ * 2. The report's ending `GATE PASS`/`GATE BLOCKED` line, the fallback for
+ *    a conductor with no verdict tool (readFreshGateReport's baseline keeps
+ *    a previous run's verdict stale).
+ */
+async function readGateOutcome(
+	recordFile: string,
+	gateFile: string,
+	baselineMtime: number,
+): Promise<StageResult | null> {
+	const recorded = await readRecordVerdict(recordFile, gateFile);
+	if (recorded !== null) {
+		const reportedAt = await gateMtime(gateFile);
+		if (reportedAt > baselineMtime && reportedAt >= (await gateMtime(recordFile))) {
+			return recorded;
+		}
+		return null;
+	}
+	return readFreshGateReport(gateFile, baselineMtime);
+}
+
 async function pollGateReport(
+	recordFile: string,
 	gateFile: string,
 	baselineMtime: number,
 	shot: OneShot,
 	deadline: Deadline,
 ): Promise<StageResult> {
 	// The gate conductor writes the report just before exiting, so a read
-	// racing the child's exit is normal; only a child gone with no report
+	// racing the child's exit is normal; only a child gone with no signal
 	// after a grace window fails named instead of burning the stage timeout
 	// on a dead child.
 	let exited = false;
@@ -757,7 +818,7 @@ async function pollGateReport(
 		exited = true;
 	});
 	for (;;) {
-		const verdict = await readFreshGateReport(gateFile, baselineMtime);
+		const verdict = await readGateOutcome(recordFile, gateFile, baselineMtime);
 		if (verdict !== null) {
 			// First fresh verdict resolves the stage: stop the child BEFORE
 			// returning so its convergence loop cannot outlive the stage and
@@ -776,6 +837,15 @@ async function pollGateReport(
 		if (exited) {
 			const graceEnd = Date.now() + EXIT_GRACE_MS;
 			while (Date.now() < graceEnd) {
+				// Child gone: the record is the last word even when no report
+				// followed the recording (a conductor that stopped between the
+				// two writes), so this read skips the report-freshness
+				// cross-check; the report line stays the second signal.
+				const late = await readRecordVerdict(recordFile, gateFile);
+				if (late !== null) {
+					shot.kill();
+					return late;
+				}
 				const final = await readFreshGateReport(gateFile, baselineMtime);
 				if (final !== null) {
 					// Uniform resolution-path kill: a no-op here, since the

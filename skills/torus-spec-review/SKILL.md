@@ -72,4 +72,6 @@ Land the report at `$TORUS_STATE_DIR/plans/gates/<spec-stem>.gate.md` (the spec 
 - Accepted trade-offs: residue after the cap and declined Nits, each named.
 - The final gate verdict: `GATE PASS` only on convergence (two consecutive clean rounds); `GATE BLOCKED` at the cap with anything unsettled, the residue enumerated so the user decides whether to accept it.
 
+When your session carries the `torus_verdict` tool, record the final gate verdict through it (one call: `PASS` or `BLOCKED`) before landing the report; the report's ending `GATE PASS` or `GATE BLOCKED` line remains required for drivers that read the file.
+
 Never write column-zero checkbox rows or lines starting with `Approval:` into any file in the plans dir outside the reviewed spec's own grammar; the gate report carries neither, so nothing that globs the plans dir mistakes it for a spec.
