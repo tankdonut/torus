@@ -44,16 +44,26 @@ export function childSessionsMode(): ChildSessionsMode {
  * file the child's torus_verdict calls append to (a delegation's own log);
  * when absent the knob is stripped so an inherited value cannot misroute a
  * child's verdicts onto a parent's record.
+ * When a mesh kind is passed it sets TORUS_MESH_KIND, the label the child's
+ * mesh peer record carries (delegation children default to delegation; team
+ * members and serve-fired runs pass their own); when absent the knob is
+ * stripped so an inherited value cannot mislabel the child.
  * In `separate` mode it additionally redirects the child's session storage to
  * the state-dir child-sessions root — unless the parent process already
  * carries an explicit PI_CODING_AGENT_SESSION_DIR, which is an operator
  * choice and passes through untouched.
  */
-export function engineChildEnv(agentName?: string, runLog?: string): NodeJS.ProcessEnv {
+export function engineChildEnv(
+	agentName?: string,
+	runLog?: string,
+	meshKind?: string,
+): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...process.env, TORUS_ENGINE_CHILD: "1" };
 	if (agentName) env["TORUS_AGENT"] = agentName;
 	if (runLog) env["TORUS_RUN_LOG"] = runLog;
 	else delete env["TORUS_RUN_LOG"];
+	if (meshKind) env["TORUS_MESH_KIND"] = meshKind;
+	else delete env["TORUS_MESH_KIND"];
 	if (
 		childSessionsMode() === "separate" &&
 		process.env["PI_CODING_AGENT_SESSION_DIR"] === undefined
@@ -241,6 +251,8 @@ export function tallyHasDeadTail(tally: EngineTally): boolean {
 
 /**
  * The canonical `--extension` argument list every torus child engine gets.
+ * The mesh extension rides along so every child registers in the project
+ * registry and is addressable as a peer (its kind comes from TORUS_MESH_KIND).
  * The two external packs are opt-in: a child loads pi-web-access only when
  * `webAccess` is set and pi-lsp-client only when `lspClient` is, and the
  * spawners derive both from the persona's `tools:` whitelist, since the packs
@@ -297,6 +309,8 @@ export function childExtensionArgs(root: string, options: ChildExtensionOptions 
 		path.join(root, "extensions", "verdict", "index.ts"),
 		"--extension",
 		path.join(root, "extensions", "model-fallback", "index.ts"),
+		"--extension",
+		path.join(root, "extensions", "mesh", "index.ts"),
 		"--extension",
 		path.join(root, "node_modules", "cc-safety-net", "dist", "pi", "index.js"),
 	];

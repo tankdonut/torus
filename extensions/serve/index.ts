@@ -1143,7 +1143,7 @@ function fireRun(
 		skills,
 		false,
 		false,
-		{ model },
+		{ model, meshKind: "serve" },
 	);
 	return { handleTag, guarded: guardOutcome(outcome) };
 }

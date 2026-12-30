@@ -17,7 +17,13 @@ import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.
 import { pidAlive } from "../registry.ts";
 import { registerSendCommand } from "./command.ts";
 import { type MeshListenerHandle, startMeshListener } from "./server.ts";
-import { meshSocketPath, removePeer, sweepRegistry, upsertPeer } from "./state.ts";
+import {
+	type MeshPeerKind,
+	meshSocketPath,
+	removePeer,
+	sweepRegistry,
+	upsertPeer,
+} from "./state.ts";
 import { messageTool, peersTool } from "./tools.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
@@ -46,11 +52,12 @@ export function registerMesh(pi: ExtensionAPI): void {
 		const sock = meshSocketPath(id);
 		live = startMeshListener({ pi, ctx });
 		registeredId = id;
+		const childMeshKind = process.env["TORUS_MESH_KIND"];
 		upsertPeer({
 			id,
 			title: pi.getSessionName() ?? "",
 			pid: process.pid,
-			kind: isEngineChild() ? "delegation" : "interactive",
+			kind: isEngineChild() ? ((childMeshKind || "delegation") as MeshPeerKind) : "interactive",
 			project: projectKeyFor(process.cwd()),
 			cwd: process.cwd(),
 			sock,

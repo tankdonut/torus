@@ -8,6 +8,8 @@ const LINE_CAP = 1024 * 1024;
 interface RpcEvents {
 	onEvent?: (event: Record<string, unknown>) => void;
 	onSettled?: () => void;
+	/** Mesh flavor exported to the child as TORUS_MESH_KIND (see engineChildEnv). */
+	meshKind?: string;
 }
 
 interface Pending {
@@ -64,7 +66,7 @@ export class RpcChild {
 			cwd,
 			shell: false,
 			stdio: ["pipe", "pipe", "pipe"],
-			env: engineChildEnv(agentName, runLog),
+			env: engineChildEnv(agentName, runLog, events.meshKind),
 		});
 		this.exited = new Promise((resolve) => {
 			this.proc.on("error", () => resolve(1));

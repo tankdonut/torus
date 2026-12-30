@@ -199,6 +199,7 @@ async function runEngineRpc(
 	onSession?: (sessionId: string) => void,
 	agentName?: string,
 	runLog?: string,
+	meshKind?: string,
 ): Promise<SpawnResult> {
 	const engineBin = resolveEngineBin();
 	const result: SpawnResult = {
@@ -240,6 +241,7 @@ async function runEngineRpc(
 				}
 			},
 			onSettled: () => settleResolve?.(),
+			meshKind,
 		},
 		agentName,
 		runLog,
@@ -1022,12 +1024,15 @@ export async function runDelegation(
 	 * before any spawn, invalid values reject pre-flight. `onFallback` fires for
 	 * every rejected candidate just before the walk moves on (also after the
 	 * last one), so tool surfaces can show the fallback live and durably.
-	 * Older call sites (memory background runs) pass announce positionally, so
-	 * the bag trails.
+	 * `meshKind` labels the engine child's mesh peer record (team members pass
+	 * "member", serve-fired runs "serve"); when absent the child defaults to
+	 * "delegation". Older call sites (memory background runs) pass announce
+	 * positionally, so the bag trails.
 	 */
 	options?: {
 		model?: string | null;
 		onFallback?: (event: FallbackEvent) => void;
+		meshKind?: string;
 	},
 ): Promise<DelegationOutcome> {
 	// ACP agents from acp.json run their own models and win over same-named
@@ -1067,6 +1072,7 @@ export async function runDelegation(
 		};
 	}
 	const requestedModel = options?.model?.trim() || null;
+	const meshKind = options?.meshKind || "delegation";
 	let firstModel = chainHead;
 	if (requestedModel) {
 		const resolved = resolveRequestedModel(requestedModel);
@@ -1215,6 +1221,7 @@ export async function runDelegation(
 						(sessionId) => attachSessionId(delegationId, sessionId),
 						agent.name,
 						runLog,
+						meshKind,
 					);
 				} catch (rpcError) {
 					appendAction(

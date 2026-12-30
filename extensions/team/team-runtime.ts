@@ -731,6 +731,7 @@ export function spawnMember(
 					}
 				},
 				onSettled: () => settleResolve?.(),
+				meshKind: "member",
 			},
 			spec.agent,
 		);
