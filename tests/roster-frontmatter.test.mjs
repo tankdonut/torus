@@ -106,8 +106,15 @@ test("dispatchToolWarning: task naming a tool outside the persona's allowlist wa
 		"Verify the claim, then append a work_note row: event verified, verifiedBy reviewer.",
 	);
 	assert.ok(reviewer, "reviewer has no work_note — a dispatch naming it must warn");
-	assert.match(reviewer, /"work_note"/);
+	assert.match(reviewer, /"work_note" \(matched: "[^"]*append a work_note row/);
 	assert.match(reviewer, /reviewer persona/);
+	const negated = dispatchToolWarning("reviewer", "Findings only; do not edit files.");
+	assert.ok(negated, "reviewer has no edit — naming it must warn");
+	assert.match(
+		negated,
+		/matched: "[^"]*do not edit files/,
+		"the warning quotes the matched region so the lead can judge prose negation",
+	);
 	assert.equal(
 		dispatchToolWarning("builder", "Implement X, then journal a work_note row."),
 		undefined,

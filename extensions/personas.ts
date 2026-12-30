@@ -166,11 +166,26 @@ export function dispatchToolWarning(agentName: string, task: string): string | u
 			if (!tool.includes("*")) known.add(tool);
 		}
 	}
-	const mentioned = [...known].filter(
-		(name) => !granted(name) && new RegExp(`(^|[^\\w])${name}([^\\w]|$)`).test(task),
-	);
+	const mentioned: { name: string; context: string }[] = [];
+	for (const name of known) {
+		if (granted(name)) continue;
+		const match = new RegExp(`(^|[^\\w])${name}([^\\w]|$)`).exec(task);
+		if (!match) continue;
+		const context = task
+			.slice(
+				Math.max(0, match.index - 24),
+				Math.min(task.length, match.index + match[0].length + 24),
+			)
+			.replace(/\s+/g, " ")
+			.trim();
+		mentioned.push({ name, context });
+	}
 	if (mentioned.length === 0) return undefined;
-	return `warning: the task text names ${mentioned.map((n) => `"${n}"`).join(", ")} but the ${agent.name} persona's tool allowlist does not include them — this child cannot call them and will improvise instead. Dispatch a persona that has them, land the artifact from the child's returned text yourself, or reword the task.`;
+	return `warning: the task text names ${mentioned
+		.map((m) => `"${m.name}" (matched: "${m.context}")`)
+		.join(
+			", ",
+		)} but the ${agent.name} persona's tool allowlist does not include them — this child cannot call them and will improvise instead. Dispatch a persona that has them, land the artifact from the child's returned text yourself, or reword the task.`;
 }
 export function rosterText(): string {
 	const available = providerAvailabilities();
