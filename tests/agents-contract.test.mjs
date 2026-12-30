@@ -267,6 +267,32 @@ test("only live substitution markers appear in bodies", () => {
 	}
 });
 
+test("dreamer Output template stays in sync with its ENTRY: parser", async () => {
+	// parseDreamOutput silently skips unrecognized blocks, so template drift
+	// drops every proposed entry without an error anywhere in the run.
+	const { parseDreamOutput } = await import("../extensions/memory/index.ts");
+	const body = readFileSync(path.join(agentsDir, "dreamer.md"), "utf8");
+	const header = body.split("\n").find((line) => /^ENTRY/.test(line));
+	assert.ok(header, "dreamer.md Output must contain an ENTRY header line");
+	assert.match(
+		header,
+		/^ENTRY:/,
+		"parseDreamOutput only captures /^ENTRY:/ — the persona template must carry the colon",
+	);
+	const sample = [
+		header,
+		"---",
+		"topic: Contract test",
+		"tags: tests",
+		"project: global",
+		"---",
+		"Persona template must parse through the real consumer.",
+	].join("\n");
+	const proposal = parseDreamOutput(sample);
+	assert.equal(proposal.entries.length, 1);
+	assert.equal(proposal.entries[0]?.topic, "Contract test");
+});
+
 test("every agent body carries real prompt content", () => {
 	for (const { file, raw } of files) {
 		const body = (parseFrontmatter(raw)?.body ?? "").trim();

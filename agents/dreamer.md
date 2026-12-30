@@ -35,7 +35,7 @@ Enforced allowlist at spawn: `read`, `find`, `grep`, `ls`. Nothing else is grant
 
 Your final message contains ONLY these blocks: no preamble, no explanation, no markdown fences. Nothing else.
 
-ENTRY
+ENTRY:
 ---
 
 topic: <short line>
