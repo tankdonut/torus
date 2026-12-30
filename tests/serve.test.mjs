@@ -47,7 +47,12 @@ const untrusted = await import("../extensions/untrusted.ts");
 const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
 
 function freshArgsDir() {
-	rmSync(ARGS_DIR, { recursive: true, force: true });
+	// A previous test's engine child can still be writing its argv file when
+	// this runs: the RPC attempt dying on close triggers the JSON fallback
+	// spawn, whose printf lands after rmSync has walked the tree, and rmSync
+	// fails with ENOTEMPTY. The write is millisecond-scale; the retry absorbs
+	// the race instead of failing an unrelated test.
+	rmSync(ARGS_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
 	mkdirSync(ARGS_DIR, { recursive: true });
 }
 
