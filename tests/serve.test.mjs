@@ -196,8 +196,14 @@ test("POST /run with wait:true awaits the outcome and returns ok/text/usage/mode
 	assert.equal(body.text, "done");
 	assert.equal(body.usage?.input, 10);
 	assert.equal(body.usage?.output, 20);
-	assert.equal(body.model, "zai/glm-5.4");
 	assert.equal(typeof body.delegationId, "string");
+	const record = registry.listDelegations().find((r) => r.id === body.delegationId);
+	assert.ok(record, "the wait probe's delegation is registered");
+	assert.equal(
+		body.model,
+		record.model,
+		"the outcome carries the run's resolved model, not a pinned chain head",
+	);
 	assert.ok(
 		body.verdict && typeof body.verdict === "object",
 		"wait:true carries the verdict block",
