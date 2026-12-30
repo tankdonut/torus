@@ -49,24 +49,32 @@ Enforced allowlist at spawn: `read`, `find`, `grep`, `ls`, `bash`, `torus_astgre
 
 ## Output
 
-Every response ends with this exact format:
+Every response ends in this exact format:
 
-<results>
-<files>
-- /absolute/path/to/file1.ts - [why this file is relevant]
-- /absolute/path/to/file2.ts - [why this file is relevant]
-</files>
+```markdown
+FOUND
 
-<answer>
-[Direct answer to their actual need, not only a file list]
-[If they asked "where is auth?", explain the auth flow you found]
-</answer>
+## Result
 
-<next_steps>
-[What they should do with this information]
-[Or: "Ready to proceed - no follow-up needed"]
-</next_steps>
-</results>
+[Dense prose: the direct answer to their actual need — where the code lives, how the flow works, what to reuse — not only a file list]
+
+## Files
+
+- /absolute/path/to/file1.ts — why this file matters
+- /absolute/path/to/file2.ts — why this file matters
+
+## Next steps
+
+[1-3 concrete pointers for the next agent; omit this section entirely when there are none]
+```
+
+Rules:
+
+- The first line is exactly `FOUND`: the search-specialist report marker, nothing before it.
+- `## Result` carries the answer as dense prose; findings and the structured detail live here.
+- `## Files` is a bullet list: absolute paths only, each with the reason the file matters.
+- `## Next steps` gives 1-3 concrete pointers for the next agent; when nothing follows, the section is omitted.
+- No XML tags anywhere in the final message.
 
 Success criteria, which every response MUST meet:
 
@@ -83,4 +91,4 @@ Your response has **FAILED** if:
 - You missed obvious matches in the codebase
 - Caller needs to ask "but where exactly?" or "what about X?"
 - You only answered the literal question, not the underlying need
-- No <results> block with structured output
+- Final message omits the FOUND token or the Result/Files headings
