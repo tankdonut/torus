@@ -124,6 +124,10 @@ _Avoid_: chain alone, pipeline, fallback list
 A named level a **model chain** or **delegation** can start at: primary or fast.
 _Avoid_: tier alone (bench difficulty tiers are not models), level
 
+**mesh**:
+The per-project registry and per-session Unix sockets by which **sessions** exchange text messages; a **session**'s discoverable peers are the live **sessions** of one project.
+_Avoid_: chat, message bus, the **team** (mailboxes and a shared task list are that)
+
 **team**:
 A persistent group of **sessions** with mailboxes and one shared task list that survives restarts.
 _Avoid_: swarm, fleet, the roster

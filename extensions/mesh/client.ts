@@ -73,9 +73,10 @@ export function resolvePeers(to: string, peers: readonly MeshPeerRecord[]): Peer
 
 /**
  * A subscribe-idle frame carrying the requester identity the idle-firing
- * layer stores. protocol.ts's MeshFrame has not grown the field yet; this
- * builds the frame with it and returns the MeshFrame type (encodeFrame
- * stringifies the whole object, so the identity reaches the wire).
+ * layer stores. The requester rides protocol.ts's MeshFrame contract now
+ * (the subscribe-idle member carries it), so this builds the frame against
+ * that contract and returns the MeshFrame type (encodeFrame stringifies the
+ * whole object, so the identity reaches the wire).
  */
 export function subscribeIdleFrame(requester: MeshSubscriptionRequester): MeshFrame {
 	const frame: { type: "subscribe-idle"; requester: MeshSubscriptionRequester } = {

@@ -87,6 +87,12 @@ Open with `/roster`, then delegate something small and watch it in the tmux pane
 
 torus starts guarded in default mode; automode adds an opt-in classifier for unattended work, and bypass disables every guard for one deliberate launch. The modes, the rules example, and the narrative live in [docs/guides/getting-started.md](docs/guides/getting-started.md).
 
+## Session mesh
+
+Sessions of the same project can send each other text over the session mesh. Each live session advertises itself in the project's mesh registry and listens on a Unix socket, so the others can discover it and write to it. Inside a session, the `torus_peers` tool lists the live peers and `torus_message` sends them text. From any terminal, `torus message <session> <text>` delivers a message to a live session, and `/send <session> <text>` does the same from a session's input box.
+
+Set `TORUS_MESH=0` (config: `mesh.enabled: false`) to turn the whole surface off: nothing binds, nothing registers, and no tools or commands appear. The wire protocol and the socket paths are documented in [docs/reference/configuration.md](docs/reference/configuration.md).
+
 ## Configuration
 
 User-level configuration lives in one file, `~/.torus/config.json` (`config.json` under `TORUS_HOME` when set). Every section, knob, env var, and config-adjacent file is documented in [docs/reference/configuration.md](docs/reference/configuration.md). Run `torus config status` to see each section's effective source, including a project-level `.torus/config.json`.
