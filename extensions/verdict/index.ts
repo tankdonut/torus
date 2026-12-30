@@ -16,7 +16,7 @@
  * never land at column 0, so only this tool's writes parse as verdicts.
  */
 
-import { appendFileSync } from "node:fs";
+import { appendFileSync, closeSync, openSync, readSync, statSync } from "node:fs";
 
 /** Node-only: file appends and in-process tool registration work on every platform. */
 export const PLATFORM_SUPPORT = { platforms: ["linux", "darwin", "win32"] };
@@ -60,8 +60,31 @@ export function recordVerdict(
 		};
 	}
 	const line = verdictMarkerLine(verdict, ts);
-	appendFileSync(runLog, `${line}\n`);
+	appendFileSync(runLog, `${newlinePrefix(runLog)}${line}\n`);
 	return { ok: true, line };
+}
+
+/**
+ * Structural append (mirrors the registry's tag appends): a record whose tail
+ * lacks a newline gets one prefixed, so the marker still lands at column 0;
+ * a fresh or empty record takes the bare line.
+ */
+function newlinePrefix(runLog: string): string {
+	try {
+		const { size } = statSync(runLog);
+		if (size === 0) return "";
+		const fd = openSync(runLog, "r");
+		try {
+			const tail = Buffer.alloc(1);
+			return readSync(fd, tail, 0, 1, size - 1) === 1 && tail[0] !== 0x0a ? "\n" : "";
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		// Tail unreadable (a missing record takes the fresh-file branch): write
+		// the bare line and let the append surface any real file problem.
+		return "";
+	}
 }
 
 export default function verdictExtension(pi: ExtensionAPI): void {

@@ -382,7 +382,9 @@ interface OneShot {
  * gate-scoped run-record path, designating the file the one-shot's
  * torus_verdict calls append the gate's verdict marker to; lens and execute
  * pass none (lens is work-bound by construction, execute has no verdict
- * consumer).
+ * consumer). An absent path also strips any inherited TORUS_RUN_LOG, mirroring
+ * engineChildEnv: without a designated record, a nested auto run's one-shot
+ * calling torus_verdict must not land its verdict on a foreign record.
  */
 async function spawnOneShot(
 	torusMjs: string,
@@ -401,9 +403,12 @@ async function spawnOneShot(
 	const args: string[] = ["-a", "--mode", "json", "-p"];
 	for (const skillPath of skillPaths) args.push("--skill", skillPath);
 	args.push(prompt);
+	const env = { ...process.env };
+	if (runLog) env["TORUS_RUN_LOG"] = runLog;
+	else delete env["TORUS_RUN_LOG"];
 	const child = spawn(process.execPath, [torusMjs, ...args], {
 		cwd: ctx.invocationDir,
-		env: { ...process.env, ...(runLog ? { TORUS_RUN_LOG: runLog } : {}) },
+		env,
 		stdio: ["ignore", out.fd, err.fd],
 	});
 	out.close();
