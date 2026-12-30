@@ -840,6 +840,16 @@ The torus statusline is torus-rendered, not an engine status key: every torus ch
 
 On `session_start` (interactive only) the same extension swaps pi's built-in startup header for a torus banner: the torus mark (a brand-teal ring with an amber glint, six half-block cells over two lines in the geometry of pi's own logo; terminals that misalign half blocks, Apple Terminal among them, get the `torus` text wordmark instead) with the payload and engine versions in the same shape `torus --version` prints, the engine's compact keybinding hints rebuilt through `keyHint`/`keyText` from the live keybinding config, and an onboarding line pointing at both torus and pi. `ctrl+o` keeps working because the component implements `setExpanded`: the expanded view adds the fleet row (`/roster`, `/doctor`, `alt+t`) and the launcher row (`torus serve`, `torus acp-agent`, `torus --help`) above the engine's full keybinding sheet. `quietStartup: true` leaves the header silenced, `quietStartup: "header"` drops the loaded-resources suffix, and `TORUS_BANNER=0` restores pi's own header. The hint rows mirror the engine's built-in header lists and follow the pinned engine, so pin bumps should re-check them.
 
+### `mesh`
+
+The session mesh's receiving half: the session advertises itself in the project's mesh registry and accepts messages from same-project peers over a Unix socket. Windows is unsupported (no Unix-domain sockets).
+
+- **Hooks:** `session_start`: bind the per-session listener under `<torusHome>/mesh/sockets/`, upsert the own peer record into the project registry (`$TORUS_STATE_DIR/mesh/registry.json`), and sweep stale entries (dead-pid peers and orphan sockets); `session_shutdown`: remove the record, unlink the socket, close the server. A session replacement re-fires `session_start`, which re-binds idempotently (the previous listener closes first)
+- **Env:** `TORUS_MESH=0` disables the entire surface (config: `mesh.enabled`); nothing registers when off
+- **Interactions:** inbound text is injected through the engine's steered user-message queue; connection auth, size and burst caps, the socket layout, and the secret live in [the session mesh section](configuration.md#the-session-mesh) of the configuration reference
+
+A connection authenticates with the project's mesh secret on its first line; a refused connection ends with a reason ack and never reaches injection. The sending half (peer-facing tools and the message client) is separate work.
+
 ## Platform support
 
 Every torus extension declares its platforms and external binaries in an exported `PLATFORM_SUPPORT` descriptor. The default export gates on it before registering anything: on an unsupported platform the extension registers nothing, records the decision, and prints one stderr notice like `[torus: platform] interactive skipped on darwin`.

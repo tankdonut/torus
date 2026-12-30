@@ -53,7 +53,8 @@
 			"./extensions/handoff",
 			"./extensions/sandbox",
 			"./extensions/compact",
-			"./extensions/automode"
+			"./extensions/automode",
+			"./extensions/mesh"
 		],
 		"skills": [
 			"./skills"

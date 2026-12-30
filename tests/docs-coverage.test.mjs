@@ -267,6 +267,7 @@ test("configuration.md covers every registered config section and knob", () => {
 		"TORUS_HASHLINE/hashline.enabled",
 		"TORUS_INTERACTIVE/interactive.enabled",
 		"TORUS_MAX_TOOL_OUTPUT/guards.maxToolOutput",
+		"TORUS_MESH/mesh.enabled",
 		"TORUS_MONITOR/monitor.enabled",
 		"TORUS_NOTIFY/notify.enabled",
 		"TORUS_PATHMASK/pathmask.enabled",

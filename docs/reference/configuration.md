@@ -29,7 +29,7 @@ A section that is not a JSON object warns, names the section, and reads as unset
 
 ## Knob sections and environment variables
 
-Single-value knobs live in their own sections (`ui`, `sessionTitle`, `guards`, `hashline`, `interactive`, `monitor`, `notify`, `commentChecker`, `team`, `reflection`, `approval`, `roster`, `wake`, `tracker`, `initiatives`, `toolchain`), one key each (the `tracker` section carries two: the env-backed `kind` and the config-only `issuesPath`); the environment-variables table below maps each env var to its config key. Knob precedence is env over config over default, and a config value of the wrong type is ignored, so the default applies.
+Single-value knobs live in their own sections (`ui`, `sessionTitle`, `guards`, `hashline`, `interactive`, `monitor`, `notify`, `commentChecker`, `team`, `reflection`, `approval`, `roster`, `wake`, `tracker`, `initiatives`, `toolchain`, `mesh`), one key each (the `tracker` section carries two: the env-backed `kind` and the config-only `issuesPath`); the environment-variables table below maps each env var to its config key. Knob precedence is env over config over default, and a config value of the wrong type is ignored, so the default applies.
 
 `permissionMode` is a top-level scalar rather than a section: `"auto"` or `"default"` sets the default permission mode under `TORUS_PERMISSION_MODE` (the `--permission-mode` launcher flag sets the env var for one session). A defined env value decides its tier outright, even when unrecognized; the config key counts only when exactly `"auto"` or `"default"`, and `"bypass"` is refused with a warning (bypass is startup-only: sessions must be launched with the flag or env var, so it can never be a sticky default); anything else warns and is treated as unset.
 
@@ -58,6 +58,7 @@ Rows carrying a config key also read that key from the [unified config](#the-uni
 | `TORUS_GUARDS=0` / `TORUS_MAX_TOOL_OUTPUT` | guards | Disable guards / output truncation cap (default 16000) (config: `guards.enabled` / `guards.maxToolOutput`) |
 | `TORUS_HASHLINE=0` / `TORUS_FMT_CMD` | hashline | Disable anchoring / post-edit formatter command (config: `hashline.enabled` / `hashline.fmtCmd`) |
 | `TORUS_PATHMASK=0` | pathmask | Disable masked tool-header paths (config: `pathmask.enabled`) |
+| `TORUS_MESH=0` | mesh | Disable the session-mesh receive surface: no socket binds, no registry entry is written, no hooks attach (config: `mesh.enabled`) |
 | `TORUS_TOOLCHAIN=0` | toolchain | Disable the `.tool-versions` toolchain support (off by default: unset keeps everything off; `0` disables; any other set value, including `1`, enables; config: `toolchain.enabled`). When on, the resolved toolchain directories lead the `bash` tool's `PATH` for the session, the cache variables `ASDF_DATA_DIR` (`<torus home>/asdf` unless already set), `GOPATH`, `GOMODCACHE`, `GOCACHE`, and `npm_config_cache` are added to `process.env` only where unset (delegated children inherit them), and missing toolchains are reported once per session |
 | `TORUS_INTERACTIVE=0` | interactive | Disable `interactive_bash` overlay (config: `interactive.enabled`) |
 | `TORUS_INTERACTIVE_DEBUG=<path>` | interactive | Append raw PTY chunks, emulator query responses, and child exit to a file (`interactive_bash` diagnostics for stalled flows) |
@@ -125,6 +126,14 @@ The remaining files are behavior side-effects, state rather than config: torus w
 | `~/.torus/memory/` | The git-backed memory store |
 | `~/.torus/runs/` | One JSON run record per run (delegations and team members), keeping runs fleet-visible across processes and sessions; running records are count-capped (oldest first), finished records are pruned by age and kept 7 days |
 | `$TORUS_STATE_DIR/child-sessions/` | Session transcripts of delegated engine children (default `TORUS_CHILD_SESSIONS=separate`); transcripts sit directly under the root, resumable with `pi --session-dir <root> --session-id <id>`. `scripts/migrate-child-sessions.mjs` relocates pre-existing child sessions out of pi's default session dir: ids come from delegation/team logs across every state root, and its `--unnamed` pass also moves sessions torus never named (children carry no name; named sessions are interactive). Forks (`parentSession`), anything modified within the hour, and named sessions always stay; dry-run unless `--apply` |
+
+## The session mesh
+
+The mesh extension gives each session a receive surface for same-project peers: a Unix-socket listener plus a per-project registry of who is listening. `TORUS_MESH=0` (config: `mesh.enabled`) disables the entire surface: nothing binds, nothing registers, and no hooks attach. The knob reads env over the user config file over the default (on); it is not project-readable, so a checked-in repo cannot turn a listener on.
+
+The listener binds `<torusHome>/mesh/sockets/<sessionId>.sock` in an owner-only (0700) directory. Sockets live under the torus home rather than the project state dir because a socket path must fit the kernel's 108-byte `sun_path` limit, and the dashed project-state keys (`--var-home-…-torus--`) overflow it routinely; a flat per-home sockets directory keeps every path short. The registry (`mesh/registry.json`) and the mesh secret (`mesh/secret`, 0600) live in the project state dir (`$TORUS_STATE_DIR/mesh/`) because they describe that project's sessions; the secret mints on first use and is shared by every session of the project.
+
+Connections speak one JSON frame per line. The first line must be an `auth` frame carrying the project secret, compared in constant time, and it must arrive within a fixed per-line read timeout. A missing, malformed, over-size, or late first line is refused (the ack names the reason) and the connection ends without any injection. A valid token delivers: the next frame's text is injected into the session through the engine's steer delivery and the ack reports `delivered`. Frames are capped at a fixed byte size before decode, and a per-connection burst cap (a fixed count over a fixed rolling window) refuses messages past the limit, so a runaway sender backs off instead of flooding the session. Idle-notify subscriptions are accepted over the same protocol with a ready ack; recording and firing them needs requester identity the v1 frame does not carry, so both are separate work.
 
 ## Project-level configuration
 
