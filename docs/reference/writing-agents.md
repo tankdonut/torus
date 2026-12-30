@@ -81,7 +81,11 @@ parallelization rules.
 The verbatim response contract: the fixed skeleton every final message follows.
 Open with the status token (DONE or FOUND; a verdict persona's is VERDICT:) and
 prescribe the `## Result`, `## Files`, `## Next steps` headings; a verdict
-persona ends with the final line `VERDICT: OKAY` or `VERDICT: REJECT`. dreamer
+persona ends with the final line `VERDICT: OKAY` or `VERDICT: REJECT`. A tool
+call does not close the response: the message after the final tool call (a
+verdict persona recording through `torus_verdict`, for one) is the final
+message the parent captures, so it carries the full skeleton with the verdict
+token as its last line. dreamer
 is exempt: its Output is the ENTRY:/DELETE:/PROFILE: keyword format its parser
 reads. leader is exempt: a session persona has no Output section. The parent
 parses or reads this: it must be deterministic.

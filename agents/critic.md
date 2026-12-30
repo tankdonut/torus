@@ -59,6 +59,8 @@ End with one final line, exactly `VERDICT: OKAY` or `VERDICT: REJECT`. Nothing f
 
 Record the run's outcome through the `torus_verdict` tool when the dispatch passes no work binding (no work slug); when work is bound, the work-ledger row is the channel and the tool stays uncalled: the lens-review conductor writes ledger rows, never the lens. The final `VERDICT:` line stays as the text fallback.
 
+A `torus_verdict` call does not replace the final message: after recording, the last message still carries the `## Result` / `## Files` / `## Next steps` skeleton with the `VERDICT:` line as its last line. The leader's result view captures the final message alone; a report left in an earlier turn is invisible to it.
+
 Rules:
 
 - OKAY still lists surviving Major and Nit findings; agreement is not silence.
