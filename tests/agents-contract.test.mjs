@@ -493,3 +493,125 @@ test("child personas state a final-message format", () => {
 		);
 	}
 });
+
+// The converged Output convention, pinned: every child persona opens its final
+// message with a status token, then prescribes the fixed skeleton headings
+// (Result / Files / Next steps). leader is the session persona: no Output
+// section, exempt from all of these pins. dreamer's Output is the ENTRY:/
+// DELETE:/PROFILE: keyword format, pinned by its parser-sync test above.
+const STATUS_TOKENS = {
+	explorer: "FOUND",
+	librarian: "FOUND",
+	builder: "DONE",
+	looker: "DONE",
+	critic: "VERDICT:",
+	reviewer: "VERDICT:",
+};
+
+// The skeleton is prescribed in two text forms: backticked inline headings
+// ("`## Result`" in a prose line) or a fenced template block with line-leading
+// H2s (explorer). Accept either so the pin follows the convention, not one
+// file's phrasing. Section extraction therefore reads the body WITHOUT
+// fence-stripping; the section end skips past H2s that live inside fences.
+function outputSection(file, raw) {
+	const parsed = parseFrontmatter(raw);
+	assert.ok(parsed);
+	const body = parsed.body ?? "";
+	const start = body.indexOf("## Output");
+	assert.ok(start !== -1, `${file}: no Output section`);
+	const rest = body.slice(start);
+	const next = rest.search(/\n## (Role|Boundaries|Tools|Process|Output|Failure|Discipline)\b/);
+	return next === -1 ? rest : rest.slice(0, next);
+}
+
+function prescribesHeading(section, heading) {
+	return section.includes(`\`${heading}\``) || new RegExp(`^${heading}\\s*$`, "m").test(section);
+}
+
+test("child personas open with their status token", () => {
+	for (const { file, raw } of files) {
+		const parsed = parseFrontmatter(raw);
+		assert.ok(parsed);
+		if (parsed.fields.get("mode") === "session") continue; // leader: session persona, no Output section — exempt
+		const stem = path.basename(file, ".md");
+		if (stem === "dreamer") {
+			// dreamer's Output is the ENTRY:/DELETE:/PROFILE: keyword format (parser
+			// contract, pinned above): it carries no skeleton heading requirement.
+			assert.ok(
+				!outputSection(file, raw).includes("## Result"),
+				"dreamer.md: Output must not prescribe skeleton headings — its format is the ENTRY:/DELETE:/PROFILE: keyword block",
+			);
+			continue;
+		}
+		const token = STATUS_TOKENS[stem];
+		assert.ok(token, `${file}: child persona missing from STATUS_TOKENS — extend the map`);
+		const section = outputSection(file, raw);
+		assert.ok(section.includes(token), `${file}: Output must open with the status token ${token}`);
+		if (token === "VERDICT:") {
+			assert.ok(
+				section.includes("VERDICT: OKAY"),
+				`${file}: Output must prescribe the literal final-line form "VERDICT: OKAY"`,
+			);
+		}
+	}
+});
+
+test("child personas prescribe the fixed skeleton headings", () => {
+	for (const stem of Object.keys(STATUS_TOKENS)) {
+		const entry = files.find((f) => f.file === `${stem}.md`);
+		assert.ok(entry, `missing persona file for ${stem}`);
+		const section = outputSection(entry.file, entry.raw);
+		for (const heading of ["## Result", "## Files", "## Next steps"]) {
+			assert.ok(
+				prescribesHeading(section, heading),
+				`${entry.file}: Output must prescribe ${heading} (backticked inline or a fenced line-leading heading)`,
+			);
+		}
+	}
+});
+
+test("explorer's final-message format carries no XML envelope", () => {
+	const entry = files.find((f) => f.file === "explorer.md");
+	assert.ok(entry);
+	const section = outputSection("explorer.md", entry.raw);
+	for (const tag of ["<results>", "<analysis>"]) {
+		assert.ok(
+			!section.includes(tag),
+			`explorer.md: Output must not prescribe the ${tag} envelope — the final message is the fixed skeleton`,
+		);
+	}
+	// the <analysis> pre-search block survives as an internal reasoning step in Process
+	const body = parseFrontmatter(entry.raw)?.body ?? "";
+	assert.ok(
+		body.includes("<analysis>") && body.includes("</analysis>"),
+		"explorer.md: the <analysis> pre-search block in Process must survive",
+	);
+});
+
+test("reviewer carries no APPROVE vocabulary", () => {
+	const entry = files.find((f) => f.file === "reviewer.md");
+	assert.ok(entry);
+	const body = parseFrontmatter(entry.raw)?.body ?? "";
+	for (const phrase of ["APPROVE", "**[OKAY]**"]) {
+		assert.ok(
+			!body.includes(phrase),
+			`reviewer.md: the verdict vocabulary is VERDICT: OKAY / VERDICT: REJECT — no "${phrase}"`,
+		);
+	}
+});
+
+// leader is the session persona: exempt from the Output-section skeleton pins
+// (no Output section); its dispatch contract lives in the <delegation> section.
+test("leader's delegation section carries the dispatch anatomy", () => {
+	const entry = files.find((f) => f.file === "leader.md");
+	assert.ok(entry);
+	const body = parseFrontmatter(entry.raw)?.body ?? "";
+	assert.ok(
+		body.includes("dispatch anatomy"),
+		"leader.md: <delegation> must name the dispatch anatomy",
+	);
+	assert.ok(
+		body.includes("the goal, the files, the constraints, the acceptance, and the QA"),
+		"leader.md: <delegation> must carry the five dispatch elements in one sentence",
+	);
+});
