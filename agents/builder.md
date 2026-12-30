@@ -28,7 +28,13 @@ Enforced allowlist at spawn: this list is the complete surface; nothing else is 
 
 ## Output
 
-Final message states: what changed (files), verification evidence (checks + results), any residual risk.
+Open with one first line, exactly `DONE`: the run's work is finished. Then the fixed skeleton:
+
+`## Result`: what changed (files), verification evidence (checks + results), any residual risk. Keep it dense.
+
+`## Files`: absolute path, then why it matters. Omit when none.
+
+`## Next steps`: 1-3 concrete pointers. Omit when none.
 
 ## Discipline
 

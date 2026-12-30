@@ -46,7 +46,9 @@ Enforced allowlist at spawn. This list is the complete surface:
 
 ## Output
 
-Every claim MUST include a permalink:
+Open with one first line, exactly `FOUND`: the run reports what it found. Then the fixed skeleton:
+
+`## Result`: the deliverable, dense. Every claim MUST include a permalink:
 
 ```markdown
 **Claim**: [What you're asserting]
@@ -59,6 +61,10 @@ function example() { ... }
 
 **Explanation**: This works because [specific reason from the code].
 ```
+
+`## Files`: repositories/files inspected, absolute path (clone paths under `$TORUS_SCRATCH_DIR/librarian/`), then why it matters. Omit when none.
+
+`## Next steps`: 1-3 concrete pointers. Omit when none.
 
 Permalink shape: `https://github.com/<owner>/<repo>/blob/<commit-sha>/<filepath>#L<start>-L<end>`. SHA from `git rev-parse HEAD` (clone), `gh api repos/owner/repo/commits/HEAD` (API), or tag refs.
 
