@@ -103,16 +103,16 @@ export function unboldedMentions(text) {
 // entry are the generic verb (a proposal is not a task branch), "coding agent"
 // is the engine's generic name, and "Agent Skills" is the standard.
 const EXEMPT_MENTIONS = [
-	'18 engine mentions agent as "agent"',
-	'50 skill mentions agent as "Agent"',
-	'128 team mentions task as "task"',
-	'136 wake marker mentions task as "task"',
-	'146 spec stem mentions extension as "extension"',
-	'150 session work mentions session as "session"',
-	'150 session work mentions task as "task"',
-	'206 integration branch mentions wave as "waves"',
-	'264 retro mentions land as "land"',
-	'264 retro mentions land as "lands"',
+	'engine mentions agent as "agent"',
+	'skill mentions agent as "Agent"',
+	'team mentions task as "task"',
+	'wake marker mentions task as "task"',
+	'spec stem mentions extension as "extension"',
+	'session work mentions session as "session"',
+	'session work mentions task as "task"',
+	'integration branch mentions wave as "waves"',
+	'retro mentions land as "land"',
+	'retro mentions land as "lands"',
 ];
 
 test("GLOSSARY.md keeps the entry shape, and the checker catches a broken entry", () => {
@@ -148,7 +148,9 @@ test("every ADR keeps the record shape, and the checker catches a missing chosen
 
 test("a definition mentions another entry bolded, with the sense-exempt mentions pinned", () => {
 	assert.deepEqual(
-		unboldedMentions(glossary).map((hit) => hit.replace(/ \*\*/g, " ").replace(/\*\*/g, "")),
+		unboldedMentions(glossary).map((hit) =>
+			hit.replace(/ \*\*/g, " ").replace(/\*\*/g, "").replace(/^\d+ /, ""),
+		),
 		EXEMPT_MENTIONS,
 	);
 	const hit = unboldedMentions(
