@@ -86,7 +86,7 @@
  * with no spawn.
  */
 
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync } from "node:fs";
 import {
 	createServer,
@@ -102,6 +102,7 @@ import { projectStateDir, readJson, sleep, torusHome, writeJson } from "../fsuti
 import { AGENTS } from "../personas.ts";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
 import { AGENT_NAME_RE, type DelegationRecord, listDelegations, repoRoot } from "../registry.ts";
+import { loadOrMintToken, secretsMatch } from "../secret.ts";
 import { fenceField } from "../untrusted.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
@@ -465,27 +466,6 @@ export function validateTriggers(raw: unknown): { triggers: ServeTrigger[]; erro
 	return { triggers, error: null };
 }
 
-interface AuthFile {
-	token: string;
-	createdAt: string;
-}
-
-/**
- * Mint-or-read the bearer token. First start generates 32 random bytes (hex),
- * writes {token, createdAt} 0600, and the caller prints it once; later starts
- * read silently.
- */
-function loadOrMintToken(file: string): { token: string; created: boolean } {
-	const existing = readJson<AuthFile | null>(file, null);
-	if (existing && typeof existing.token === "string" && existing.token.length > 0) {
-		return { token: existing.token, created: false };
-	}
-	const token = randomBytes(32).toString("hex");
-	writeJson(file, { token, createdAt: new Date().toISOString() });
-	chmodSync(file, 0o600);
-	return { token, created: true };
-}
-
 interface WebhookSecretState {
 	lastFired?: unknown;
 	webhookSecret?: unknown;
@@ -546,24 +526,17 @@ function loadOrMintWebhookSecrets(triggers: ServeTrigger[]): {
 	return { secrets, created };
 }
 
-/** Constant-time bearer comparison (length-hiding via sha256 digests). */
-function tokenMatches(provided: string, expected: string): boolean {
-	const a = createHash("sha256").update(provided).digest();
-	const b = createHash("sha256").update(expected).digest();
-	return timingSafeEqual(a, b);
-}
-
 /**
  * Verify a GitHub webhook signature: HMAC-sha256 over the raw body with the
  * trigger's secret, compared timing-safely against the hex digest in
  * X-Hub-Signature-256 (the sha256= prefix is tolerated but not required).
- * Both sides hash to fixed-length digests like tokenMatches, so a
+ * Both sides hash to fixed-length digests like secretsMatch, so a
  * wrong-length signature leaks no length information.
  */
 function signatureMatches(header: string, rawBody: string, secret: string): boolean {
 	const provided = header.startsWith("sha256=") ? header.slice("sha256=".length) : header;
 	const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-	return tokenMatches(provided, expected);
+	return secretsMatch(provided, expected);
 }
 
 /**
@@ -693,7 +666,7 @@ function issueCommentGateRefusal(
 function authorized(req: IncomingMessage, token: string): boolean {
 	const header = req.headers.authorization ?? "";
 	if (!header.startsWith("Bearer ")) return false;
-	return tokenMatches(header.slice("Bearer ".length), token);
+	return secretsMatch(header.slice("Bearer ".length), token);
 }
 
 /** Match `{{payload.<field>}}` references — dotted paths traverse objects. */
@@ -1359,7 +1332,7 @@ async function handleRequest(
 		// only auth for classic webhook triggers (behavior unchanged).
 		if (route.trigger.github === undefined) {
 			const provided = req.headers["x-torus-secret"];
-			if (typeof provided !== "string" || !tokenMatches(provided, route.secret)) {
+			if (typeof provided !== "string" || !secretsMatch(provided, route.secret)) {
 				return sendJson(res, 401, { ok: false, error: "unauthorized" });
 			}
 		}
