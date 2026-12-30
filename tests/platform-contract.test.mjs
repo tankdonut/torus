@@ -14,7 +14,7 @@ const KNOWN_PLATFORMS = new Set(["linux", "darwin", "win32"]);
 const SKIPS_BY_PLATFORM = {
 	linux: [],
 	darwin: ["interactive", "sandbox"],
-	win32: ["interactive", "monitor", "notify", "sandbox", "toolchain"],
+	win32: ["interactive", "mesh", "monitor", "notify", "sandbox", "toolchain"],
 };
 
 /**

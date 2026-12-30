@@ -5,7 +5,7 @@
  * authenticated connections from same-project peers, plus the project
  * registry bookkeeping (own peer record, stale-entry sweep). Inbound message
  * text is injected through `pi.sendUserMessage` with steer delivery. The
- * sending half (peer tools, message client) registers nowhere here.
+ * sending half registers here too: the peer tools and the `/send` command.
  * `TORUS_MESH=0` disables the entire surface: when the knob is off nothing
  * registers, no hook attaches, no socket binds.
  */
@@ -15,8 +15,10 @@ import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { projectKeyFor } from "../fsutil.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { pidAlive } from "../registry.ts";
+import { registerSendCommand } from "./command.ts";
 import { type MeshListenerHandle, startMeshListener } from "./server.ts";
 import { meshSocketPath, removePeer, sweepRegistry, upsertPeer } from "./state.ts";
+import { messageTool, peersTool } from "./tools.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin"],
@@ -25,6 +27,10 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 
 export function registerMesh(pi: ExtensionAPI): void {
 	if (!knobBoolean("TORUS_MESH", "mesh", "enabled", true, parseZeroDisables)) return;
+
+	pi.registerTool(peersTool);
+	pi.registerTool(messageTool);
+	registerSendCommand(pi);
 
 	let live: MeshListenerHandle | null = null;
 	let registeredId: string | null = null;

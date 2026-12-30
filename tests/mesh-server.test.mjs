@@ -282,6 +282,8 @@ const fakePi = (handlers) => ({
 	on: (event, handler) => handlers.set(event, handler),
 	sendUserMessage() {},
 	getSessionName: () => "mesh test session",
+	registerTool() {},
+	registerCommand() {},
 });
 
 test("TORUS_MESH=0 registers nothing: no hooks, no socket, no registry entry", () => {

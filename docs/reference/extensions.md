@@ -842,13 +842,19 @@ On `session_start` (interactive only) the same extension swaps pi's built-in sta
 
 ### `mesh`
 
-The session mesh's receiving half: the session advertises itself in the project's mesh registry and accepts messages from same-project peers over a Unix socket. Windows is unsupported (no Unix-domain sockets).
+The session mesh: the session advertises itself in the project's mesh registry, accepts messages from same-project peers over a Unix socket, and can discover live peers and send them text (or subscribe to their idle transitions). Windows is unsupported (no Unix-domain sockets).
 
+| Tool | Purpose |
+| --- | --- |
+| `torus_peers` | List the live same-project sessions with id, title, kind, agent, model, and cwd; empty projects say so plainly |
+| `torus_message` | Send text to one or more live peers; `to` takes an exact id, a unique id prefix, an exact unique title, or `*` for every live peer (self excluded); optional `notifyWhenIdle` rides a `subscribe-idle` frame carrying the requester identity; reports one outcome line per peer (`delivered`, `refused (<reason>)`, `offline`) |
+
+- **Commands:** `/send <session> <text>`: resolve the target like `torus_message` and deliver one message; the outcome surfaces through `ctx.ui.notify` (info on delivery, error on refused/offline), and bare or text-less input answers the usage line at error level
 - **Hooks:** `session_start`: bind the per-session listener under `<torusHome>/mesh/sockets/`, upsert the own peer record into the project registry (`$TORUS_STATE_DIR/mesh/registry.json`), and sweep stale entries (dead-pid peers and orphan sockets); `session_shutdown`: remove the record, unlink the socket, close the server. A session replacement re-fires `session_start`, which re-binds idempotently (the previous listener closes first)
-- **Env:** `TORUS_MESH=0` disables the entire surface (config: `mesh.enabled`); nothing registers when off
+- **Env:** `TORUS_MESH=0` disables the entire surface (config: `mesh.enabled`); nothing registers when off (no tools, no command, no listener)
 - **Interactions:** inbound text is injected through the engine's steered user-message queue; connection auth, size and burst caps, the socket layout, and the secret live in [the session mesh section](configuration.md#the-session-mesh) of the configuration reference
 
-A connection authenticates with the project's mesh secret on its first line; a refused connection ends with a reason ack and never reaches injection. The sending half (peer-facing tools and the message client) is separate work.
+A connection authenticates with the project's mesh secret on its first line; a refused connection ends with a reason ack and never reaches injection. On the sending side, a send that does not resolve to a live peer reports `offline` without a connect, an ambiguous target refuses and lists the candidates, and an over-size message is refused locally before any connect (the receiver keeps burst enforcement; the sender keeps no burst state). A send connects once per target: first-line auth, then the payload frames (message, then subscribe-idle when asked); a refused ack ends the connection and the outcome carries the listener's reason.
 
 ## Platform support
 
