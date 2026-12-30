@@ -25,7 +25,7 @@ test("every frame type round-trips through the NDJSON codec", () => {
 		{ type: "ready" },
 		{ type: "message", text: "hello", summary: "a greeting", notice: true },
 		{ type: "message", text: "plain" },
-		{ type: "subscribe-idle" },
+		{ type: "subscribe-idle", requester: { id: "peer-a", sock: "/mesh/sockets/peer-a.sock" } },
 		{ type: "ack", status: "delivered" },
 		{ type: "ack", status: "refused", reason: "target offline" },
 	];
@@ -76,6 +76,13 @@ test("decode refuses frames that violate the schema", () => {
 	assert.throws(() => decodeFrame('{"type":"ack"}'), /status/);
 	assert.throws(() => decodeFrame('{"type":"ack","status":"maybe"}'), /status/);
 	assert.throws(() => decodeFrame('{"type":"ack","status":"refused","reason":9}'), /reason/);
+	assert.throws(() => decodeFrame('{"type":"subscribe-idle"}'), /requester/);
+	assert.throws(() => decodeFrame('{"type":"subscribe-idle","requester":{}}'), /requester/);
+	assert.throws(
+		() => decodeFrame('{"type":"subscribe-idle","requester":{"id":"","sock":""}}'),
+		/requester/,
+	);
+	assert.throws(() => decodeFrame('{"type":"subscribe-idle","requester":"peer-a"}'), /requester/);
 });
 
 test("BurstGuard admits the limit per target and refuses the next send", () => {

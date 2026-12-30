@@ -10,8 +10,10 @@
  * names the reason) and the connection ends; no injection call happens. After
  * a valid auth the listener drains frames until the client closes, acking
  * each one, so a burst hitting the receiver-side burst guard is capped
- * instead of severed mid-stream. Well-behaved v1 clients still send one
- * message per connection and close after the ack.
+ * instead of severed mid-stream. A `subscribe-idle` frame stores its
+ * requester in the watched peer's subscription sidecar, for the extension's
+ * idle hooks to fire exactly one notice at. Well-behaved v1 clients still
+ * send one message per connection and close after the ack.
  *
  * Every refusal ends the connection: a refused frame never reaches
  * `sendUserMessage`, and a stream that produced one bad frame should not be
@@ -33,7 +35,7 @@ import {
 	type MeshFrame,
 	SIZE_CAP,
 } from "./protocol.ts";
-import { meshSocketPath, meshStateDir } from "./state.ts";
+import { addSubscription, meshSocketPath, meshStateDir } from "./state.ts";
 
 /** Injected environment for `startMeshListener`; every optional field has a real default. */
 export interface MeshListenerDeps {
@@ -188,6 +190,9 @@ export function startMeshListener(deps: MeshListenerDeps): MeshListenerHandle {
 				return;
 			}
 			case "subscribe-idle": {
+				// decodeFrame validates the requester (malformed → refused on the
+				// decode-error path); the sidecar is keyed on this listener's own id.
+				addSubscription(sessionId, frame.requester);
 				try {
 					socket.write(encodeFrame({ type: "ready" }));
 				} catch {}

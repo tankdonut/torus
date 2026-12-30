@@ -264,14 +264,22 @@ test("the 11th rapid message on one connection is refused with the burst reason"
 	}
 });
 
-test("a subscribe-idle frame is accepted with a ready ack", async () => {
+test("a subscribe-idle frame with its requester is stored and acked ready", async () => {
 	const listener = await startListener({ sessionId: "mesh-idle" });
 	try {
 		const socket = await connect(listener.handle.sockPath);
 		send(socket, { type: "auth", token: TOKEN });
-		send(socket, { type: "subscribe-idle" });
+		send(socket, {
+			type: "subscribe-idle",
+			requester: { id: "mesh-idle-requester", sock: "/mesh/sockets/mesh-idle-requester.sock" },
+		});
 		const [ready] = await readFrames(socket, 1);
 		assert.equal(ready.type, "ready");
+		assert.deepEqual(
+			state.readSubscriptions("mesh-idle").map((entry) => entry.requester),
+			[{ id: "mesh-idle-requester", sock: "/mesh/sockets/mesh-idle-requester.sock" }],
+			"the requester is stored in the watched peer's sidecar",
+		);
 		socket.destroy();
 	} finally {
 		await closeListener(listener);

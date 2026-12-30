@@ -7,8 +7,9 @@
  * Frame flow between two peers: the connecting side sends `auth` with the
  * mesh secret, the receiving side answers `ready`; `message` carries a
  * user-visible text with optional summary/notice hints; `subscribe-idle`
- * registers the sender for the receiver's idle transitions; `ack` reports
- * delivery outcome for a received message.
+ * registers the sender for the receiver's idle transitions, carrying the
+ * requester identity (id + socket path) the notice will be delivered to;
+ * `ack` reports delivery outcome for a received message.
  */
 
 export const SIZE_CAP = 32768;
@@ -28,7 +29,7 @@ export type MeshFrame =
 	| { type: "auth"; token: string }
 	| { type: "ready" }
 	| { type: "message"; text: string; summary?: string; notice?: boolean }
-	| { type: "subscribe-idle" }
+	| { type: "subscribe-idle"; requester: { id: string; sock: string } }
 	| { type: "ack"; status: "delivered" | "refused"; reason?: string };
 
 /**
@@ -81,8 +82,23 @@ function validateFrame(parsed: unknown): MeshFrame {
 		}
 		case "ready":
 			return { type: "ready" };
-		case "subscribe-idle":
-			return { type: "subscribe-idle" };
+		case "subscribe-idle": {
+			const requester = parsed["requester"];
+			if (!isRecord(requester)) {
+				throw new Error("subscribe-idle frame requires a requester object");
+			}
+			const id = requester["id"];
+			const sock = requester["sock"];
+			if (
+				typeof id !== "string" ||
+				id.length === 0 ||
+				typeof sock !== "string" ||
+				sock.length === 0
+			) {
+				throw new Error("subscribe-idle frame requester requires non-empty id and sock");
+			}
+			return { type: "subscribe-idle", requester: { id, sock } };
+		}
 		case "message": {
 			const text = parsed["text"];
 			if (typeof text !== "string" || text.length === 0) {
