@@ -101,6 +101,24 @@ test("an empty-string TORUS_RUN_LOG takes the same refusal path", async () => {
 	});
 });
 
+test("recordVerdict creates the record's missing parent directory", async () => {
+	mkdirSync(HOME, { recursive: true });
+	const dir = mkdtempSync(path.join(HOME, "record-"));
+	const recordFile = path.join(dir, "nested", "deeper", "record.log");
+	const saved = process.env.TORUS_RUN_LOG;
+	process.env.TORUS_RUN_LOG = recordFile;
+	try {
+		recordVerdict("OKAY", "2026-09-30T00:00:05.000Z");
+		const text = readFileSync(recordFile, "utf8");
+		assert.equal(text, '<torus:verdict value="OKAY" ts="2026-09-30T00:00:05.000Z"/>\n');
+		assert.equal(parseVerdictMarker(text), "OKAY");
+	} finally {
+		if (saved === undefined) delete process.env.TORUS_RUN_LOG;
+		else process.env.TORUS_RUN_LOG = saved;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("last call wins: the parser reads the second verdict and the record keeps both lines", async () => {
 	await withRecord(async (recordFile) => {
 		recordVerdict("OKAY", "2026-09-30T00:00:03.000Z");

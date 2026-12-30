@@ -421,6 +421,110 @@ writeFileSync(path.join(gateDir, stem + ".gate.md"), "...review prose...\\nGATE 
 	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
 });
 
+test("the lens one-shot does not inherit an ambient TORUS_RUN_LOG", async () => {
+	// Lens and execute pass no runLog, so spawnOneShot's else-branch must strip
+	// the parent's ambient value: a verdict call from such a one-shot would
+	// otherwise land on a foreign record. The gate stage's positive case (the
+	// child DOES see the designated record) is pinned by the gate-record test
+	// above, whose stub appends to process.env.TORUS_RUN_LOG.
+	const fixture = fixtureDir("lens-env");
+	const stateDir = projectStateDir();
+	const plansDir = path.join(stateDir, "plans");
+	const planPath = path.join(plansDir, "2026-01-01-lens-plan.md");
+	mkdirSync(plansDir, { recursive: true });
+	writeFileSync(planPath, "# Plan\n");
+	const dumpFile = path.join(HOME, "lens-env-dump.json");
+	const ambientRecord = path.join(HOME, "ambient-record.log");
+	writeFileSync(ambientRecord, "");
+	process.env.TORUS_RUN_LOG = ambientRecord;
+	let stubRoot;
+	try {
+		const body = `
+import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(dumpFile)}, JSON.stringify({ runLog: process.env.TORUS_RUN_LOG ?? null }) + "\\n");
+console.log("review prose");
+console.log("VERDICT: OKAY");
+`;
+		({ stubRoot } = stubLauncher(path.join(HOME, "stub"), body));
+		await withStubRoot(stubRoot, async () => {
+			process.env.TORUS_STATE_DIR = stateDir;
+			const runner = defaultStageRunner(stateDir);
+			const result = await runner("lens", {
+				objective: "x",
+				cwd: fixture,
+				invocationDir: process.cwd(),
+				stateDir,
+				stageTimeoutMs: 15_000,
+				skills: [],
+				planPath,
+				planStem: "2026-01-01-lens-plan",
+				abort: () => {},
+			});
+			assert.equal(result.ok, true, JSON.stringify(result));
+			const dump = JSON.parse(readFileSync(dumpFile, "utf8"));
+			assert.equal(
+				dump.runLog,
+				null,
+				"the lens one-shot must not inherit the parent's TORUS_RUN_LOG",
+			);
+		});
+	} finally {
+		delete process.env.TORUS_RUN_LOG;
+	}
+	rmSync(stubRoot, { recursive: true, force: true });
+	rmSync(dumpFile, { force: true });
+	rmSync(ambientRecord, { force: true });
+	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+});
+
+test("gate resolves from the record alone within the exit grace window", async () => {
+	// A conductor that stops between the two writes (record, report) leaves the
+	// record as the last word: after the child exits, the resolution skips the
+	// report-freshness cross-check for the grace window instead of failing
+	// named or burning the stage timeout. No report file exists in this case.
+	// The stub pre-creates the gates dir — the precondition the real
+	// conductor's recordVerdict guarantees (unit-pinned in
+	// tests/verdict-tool.test.mjs) — because the stub appends directly.
+	const fixture = fixtureDir("gate-grace");
+	const stateDir = projectStateDir();
+	const plansDir = path.join(stateDir, "plans");
+	const planPath = path.join(plansDir, "2026-01-01-grace-plan.md");
+	mkdirSync(plansDir, { recursive: true });
+	writeFileSync(planPath, "# Plan\n");
+	const body = `
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+mkdirSync(path.join(process.env.TORUS_STATE_DIR, "plans", "gates"), { recursive: true });
+appendFileSync(process.env.TORUS_RUN_LOG, '<torus:verdict value="BLOCKED" ts="2026-01-01T00:00:00.000Z"/>\\n');
+`;
+	const { stubRoot } = stubLauncher(path.join(HOME, "stub"), body);
+	await withStubRoot(stubRoot, async () => {
+		process.env.TORUS_STATE_DIR = stateDir;
+		const runner = defaultStageRunner(stateDir);
+		const result = await runner("gate", {
+			objective: "x",
+			cwd: fixture,
+			invocationDir: process.cwd(),
+			stateDir,
+			stageTimeoutMs: 15_000,
+			skills: [],
+			planPath,
+			planStem: "2026-01-01-grace-plan",
+			abort: () => {},
+		});
+		assert.equal(result.ok, false, JSON.stringify(result));
+		assert.equal(result.verdict, "BLOCKED");
+		assert.equal(
+			result.error,
+			"gate-blocked",
+			"the grace window must resolve the record, not stage-timeout",
+		);
+		assert.equal(result.artifact, path.join(plansDir, "gates", "2026-01-01-grace-plan.gate.md"));
+	});
+	rmSync(stubRoot, { recursive: true, force: true });
+	rmSync(path.join(HOME, "state"), { recursive: true, force: true });
+});
+
 test("lens accepts four typed OKAY rows, waits past three, and rejects a typed REJECT row", async () => {
 	// A fresh fixture per case: ledger rows from the previous case must not
 	// count toward the next acceptance.

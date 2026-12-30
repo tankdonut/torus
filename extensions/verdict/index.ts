@@ -4,7 +4,8 @@
  * A child-callable tool that records a run's verdict on the run record: each
  * call appends one harness-formatted marker line to the file named by
  * TORUS_RUN_LOG, which the parent designates at spawn (a delegation's own
- * log, or the automode gate stage's record file). The parent parses the last
+ * log, or the automode gate stage's record file). The record's parent
+ * directory is created when missing. The parent parses the last
  * marker back (registry's parseVerdictMarker) and surfaces it as the
  * result's outcomeVerdict field, replacing the grepping of child stdout for
  * verdict text.
@@ -16,7 +17,8 @@
  * never land at column 0, so only this tool's writes parse as verdicts.
  */
 
-import { appendFileSync, closeSync, openSync, readSync, statSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 
 /** Node-only: file appends and in-process tool registration work on every platform. */
 export const PLATFORM_SUPPORT = { platforms: ["linux", "darwin", "win32"] };
@@ -60,6 +62,9 @@ export function recordVerdict(
 		};
 	}
 	const line = verdictMarkerLine(verdict, ts);
+	// The parent designates an arbitrary record path; the append must not
+	// depend on the designator pre-creating the directory.
+	mkdirSync(dirname(runLog), { recursive: true });
 	appendFileSync(runLog, `${newlinePrefix(runLog)}${line}\n`);
 	return { ok: true, line };
 }
