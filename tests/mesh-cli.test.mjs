@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -204,6 +204,30 @@ test("an over-size text is refused locally with no injection and exits 1", async
 	assert.match(stdout, /session chunky-cli: refused \(/);
 	assert.match(stdout, /SIZE_CAP/);
 	assert.equal(chunky.sent.length, 0, "the refusal happened before any injection");
+});
+
+test("the kill switch: TORUS_MESH=0 exits 1, names the knob, and touches nothing", async () => {
+	// A planted registry peer with a plain-file socket: with the knob check
+	// missing, the CLI walks the registry and answers "offline" on stdout;
+	// with it, the registry walk never happens at all.
+	const sock = plantSocket("knob-off");
+	setRegistry([mkPeer("knob-off")]);
+	process.env.TORUS_MESH = "0";
+	try {
+		const { code, stdout, stderr } = await captureRun(["knob-off", "hello"]);
+		assert.equal(code, 1);
+		assert.equal(stdout, "", "no outcome lines: the registry walk never happens");
+		assert.match(stderr, /TORUS_MESH=0/);
+		assert.match(stderr, /mesh\.enabled/);
+		assert.deepEqual(
+			state.readRegistry().map((peer) => peer.id),
+			["knob-off"],
+			"the registry is untouched",
+		);
+		assert.ok(existsSync(sock), "no socket contact");
+	} finally {
+		delete process.env.TORUS_MESH;
+	}
 });
 
 test("spawn-level: the real launcher dispatches torus message end to end", async () => {

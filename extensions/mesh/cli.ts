@@ -15,6 +15,7 @@
  * contacted over the shared mesh client; the engine is never spawned.
  */
 
+import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { listPeers, resolvePeers, type SendResult, sendTo } from "./client.ts";
 import type { MeshFrame } from "./protocol.ts";
 
@@ -35,6 +36,12 @@ function outcomeLine(title: string, result: SendResult): string {
 export async function runMeshCli(argv: string[]): Promise<number> {
 	const out = (line: string) => process.stdout.write(`${line}\n`);
 	const err = (line: string) => process.stderr.write(`${line}\n`);
+	// The kill switch precedes every other step: with the knob off the CLI
+	// touches neither the registry nor any socket, like the session side.
+	if (!knobBoolean("TORUS_MESH", "mesh", "enabled", true, parseZeroDisables)) {
+		err("torus: mesh is disabled (TORUS_MESH=0 or mesh.enabled: false)");
+		return 1;
+	}
 	if (argv.length < 2) {
 		err("Usage: torus message <session> <text>");
 		return 1;

@@ -153,6 +153,7 @@ async function converse(
 	socket: net.Socket,
 	lines: readonly string[],
 	secret: string,
+	timeoutMs: number,
 ): Promise<SendResult> {
 	let outcome: SendResult | null = null;
 	const lost = (): SendResult => outcome ?? { outcome: "offline" };
@@ -161,7 +162,7 @@ async function converse(
 	} catch {
 		return lost();
 	}
-	const read = lineReader(socket, LINE_TIMEOUT_MS);
+	const read = lineReader(socket, timeoutMs);
 	for (const line of lines) {
 		try {
 			socket.write(line);
@@ -194,16 +195,24 @@ async function converse(
 	return outcome ?? { outcome: "delivered" };
 }
 
+/** Injectable send options for `sendTo`; every field has a protocol default. */
+export interface SendToOptions {
+	/** Per-line response timeout in ms (default: protocol.ts's LINE_TIMEOUT_MS). */
+	lineTimeoutMs?: number;
+}
+
 /**
  * Send `frames` (already post-auth payload frames) to one peer over a fresh
  * connection. The size cap is enforced locally: a frame encode failure
  * refuses without any connect. Everything the peer answers — including burst
  * refusals — maps onto the outcome; a lost connection or a response past the
- * line timeout maps to offline.
+ * per-line timeout maps to offline. The timeout is injectable for callers
+ * that must not wait the protocol default.
  */
 export async function sendTo(
 	record: MeshPeerRecord,
 	frames: readonly MeshFrame[],
+	options: SendToOptions = {},
 ): Promise<SendResult> {
 	if (!pidAlive(record.pid) || !existsSync(record.sock)) return { outcome: "offline" };
 	let lines: string[];
@@ -227,7 +236,7 @@ export async function sendTo(
 		socket.destroy();
 		return { outcome: "offline" };
 	}
-	const result = await converse(socket, lines, secret);
+	const result = await converse(socket, lines, secret, options.lineTimeoutMs ?? LINE_TIMEOUT_MS);
 	socket.destroy();
 	return result;
 }

@@ -28,6 +28,7 @@ import {
 	readSubscriptions,
 	removePeer,
 	removeSubscription,
+	SUBSCRIPTION_TTL_MS,
 	sweepRegistry,
 	sweepSubscriptions,
 	upsertPeer,
@@ -73,14 +74,20 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 	): Promise<unknown>[] => {
 		const subs = readSubscriptions(watchedId);
 		const title = pi.getSessionName() ?? "";
-		const at = new Date(now()).toISOString();
+		const atMs = now();
+		const at = new Date(atMs).toISOString();
 		const verb = mode === "idle" ? "went idle" : "exited";
 		let text = `session ${title} ${verb} at ${at}`;
 		if (mode === "idle" && aborted) text += " (last run aborted)";
 		const sends: Promise<unknown>[] = [];
 		for (const sub of subs) {
 			removeSubscription(watchedId, sub.requester.id);
-			sends.push(deliverNotice(sub, text));
+			// Fire-time TTL: an entry past SUBSCRIPTION_TTL_MS is consumed
+			// silently here, not only at session_start's sweep — the sweep
+			// misses entries that expire while this session keeps running.
+			if (atMs - sub.requestedAt < SUBSCRIPTION_TTL_MS) {
+				sends.push(deliverNotice(sub, text));
+			}
 		}
 		return sends;
 	};
@@ -100,6 +107,11 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 			live = null;
 		}
 		const id = ctx.sessionManager.getSessionId();
+		// A session replacement re-registered under a new id: the previous
+		// record points at a session that no longer exists, so it is dropped
+		// before the new one is upserted and the registry holds only the
+		// live binding.
+		if (registeredId !== null && registeredId !== id) removePeer(registeredId);
 		const sock = meshSocketPath(id);
 		live = startMeshListener({ pi, ctx });
 		registeredId = id;

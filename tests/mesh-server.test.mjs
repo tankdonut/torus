@@ -264,6 +264,35 @@ test("the 11th rapid message on one connection is refused with the burst reason"
 	}
 });
 
+test("the burst cap spans connections: the 11th fresh-connection send is refused", async () => {
+	// One guard per listener, not per connection: the client is
+	// one-connection-per-send, so a guard scoped to serveConnection reset on
+	// every reconnect and this case delivered all 11 messages. The cap binds
+	// the receiving session, so reconnect-per-message buys no fresh budget.
+	const listener = await startListener({ sessionId: "mesh-burst-reconnect" });
+	try {
+		for (let i = 0; i < 10; i += 1) {
+			const socket = await connect(listener.handle.sockPath);
+			send(socket, { type: "auth", token: TOKEN });
+			send(socket, { type: "message", text: `reconnect ${i}` });
+			const [ack] = await readFrames(socket, 1);
+			assert.equal(ack.status, "delivered", `connection ${i + 1} delivers`);
+			socket.destroy();
+		}
+		const socket = await connect(listener.handle.sockPath);
+		send(socket, { type: "auth", token: TOKEN });
+		send(socket, { type: "message", text: "reconnect 10" });
+		const [ack] = await readFrames(socket, 1);
+		assert.equal(ack.status, "refused", "the 11th fresh connection hits the burst cap");
+		assert.match(ack.reason, /burst/);
+		assert.equal(listener.sent.length, 10, "only the admitted messages inject");
+		await waitServerClose(socket);
+		socket.destroy();
+	} finally {
+		await closeListener(listener);
+	}
+});
+
 test("a subscribe-idle frame with its requester is stored and acked ready", async () => {
 	const listener = await startListener({ sessionId: "mesh-idle" });
 	try {
@@ -348,7 +377,7 @@ test("session_start upserts the own peer record; session_shutdown removes it and
 	assert.ok(!existsSync(state.meshSocketPath("mesh-sess-a")), "shutdown unlinks the socket");
 });
 
-test("session_start sweeps stale registry entries and orphan sockets", async () => {
+test("session_start sweeps stale registry entries and leaves unregistered sockets alone", async () => {
 	const deadPid = await new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: "ignore" });
 		child.on("exit", () => resolve(child.pid));
@@ -377,24 +406,58 @@ test("session_start sweeps stale registry entries and orphan sockets", async () 
 	meshIndex.default(fakePi(handlers));
 	const ctx = fakeCtx("mesh-sess-b");
 	handlers.get("session_start")({ reason: "startup" }, ctx);
-	await waitFor(() => existsSync(state.meshSocketPath("mesh-sess-b")));
+	try {
+		await waitFor(() => existsSync(state.meshSocketPath("mesh-sess-b")));
 
-	const peers = state.readRegistry();
-	assert.ok(!peers.some((peer) => peer.id === "mesh-dead"), "dead-pid peer swept");
-	assert.ok(
-		peers.some((peer) => peer.id === "mesh-live"),
-		"live peer kept",
-	);
-	assert.ok(
-		peers.some((peer) => peer.id === "mesh-sess-b"),
-		"own peer registered before the sweep",
-	);
-	assert.ok(!existsSync(deadSock), "dead peer's socket unlinked");
-	assert.ok(!existsSync(orphanSock), "orphan socket unlinked");
-	assert.ok(existsSync(liveSock), "live peer's socket kept");
-	assert.ok(existsSync(state.meshSocketPath("mesh-sess-b")), "own socket survives the sweep");
+		const peers = state.readRegistry();
+		assert.ok(!peers.some((peer) => peer.id === "mesh-dead"), "dead-pid peer swept");
+		assert.ok(
+			peers.some((peer) => peer.id === "mesh-live"),
+			"live peer kept",
+		);
+		assert.ok(
+			peers.some((peer) => peer.id === "mesh-sess-b"),
+			"own peer registered before the sweep",
+		);
+		assert.ok(!existsSync(deadSock), "dead peer's socket unlinked");
+		assert.ok(
+			existsSync(orphanSock),
+			"an unregistered socket stays: the sweep never scans the shared socket dir",
+		);
+		assert.ok(existsSync(liveSock), "live peer's socket kept");
+		assert.ok(existsSync(state.meshSocketPath("mesh-sess-b")), "own socket survives the sweep");
+	} finally {
+		// Teardown must run even when the assertions fail: a live listener
+		// would hold the runner open.
+		handlers.get("session_shutdown")({ reason: "quit" }, ctx);
+	}
+});
 
-	handlers.get("session_shutdown")({ reason: "quit" }, ctx);
+test("a session replacement replaces the registry record, not just the socket", async () => {
+	const handlers = new Map();
+	meshIndex.default(fakePi(handlers));
+	const firstCtx = fakeCtx("mesh-replace-a");
+	handlers.get("session_start")({ reason: "startup" }, firstCtx);
+	await waitFor(() => existsSync(state.meshSocketPath("mesh-replace-a")));
+	assert.ok(
+		state.readRegistry().some((peer) => peer.id === "mesh-replace-a"),
+		"the first id is registered",
+	);
+
+	// A replacement start under a different session id: the old record would
+	// linger pointing at the replaced session.
+	try {
+		handlers.get("session_start")({ reason: "reload" }, fakeCtx("mesh-replace-b"));
+		await waitFor(() => existsSync(state.meshSocketPath("mesh-replace-b")));
+
+		const ids = state.readRegistry().map((peer) => peer.id);
+		assert.ok(ids.includes("mesh-replace-b"), "the new id is registered");
+		assert.ok(!ids.includes("mesh-replace-a"), "the replaced session's old record is gone");
+	} finally {
+		// Teardown must run even when the assertions fail: a live listener
+		// would hold the runner open.
+		handlers.get("session_shutdown")({ reason: "quit" }, fakeCtx("mesh-replace-b"));
+	}
 });
 
 test("a second session_start re-binds idempotently over a live listener", async () => {

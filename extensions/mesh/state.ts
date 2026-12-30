@@ -126,37 +126,36 @@ export function removePeer(id: string): void {
 }
 
 /**
+ * True when `file` sits inside `dir`: a registry entry's sock is
+ * self-reported, so sweep touches a recorded path only in-dir.
+ */
+function isInside(dir: string, file: string): boolean {
+	const relative = path.relative(dir, file);
+	return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/**
  * Registry sweep with an injected liveness predicate (callers pass
  * registry.ts's pidAlive): dead-pid entries are dropped and their socket
- * files unlinked; socket files in the socket dir with no remaining registry
- * entry are removed as orphans. Best-effort throughout.
+ * files unlinked — only recorded sock paths inside this project's socket
+ * dir, and the dir itself is never scanned. The socket dir is host-level
+ * while the registry is per-project: an orphan sweep across it would let
+ * any project's session_start prune other projects' live sockets.
+ * Best-effort throughout.
  */
 export function sweepRegistry(alive: (pid: number) => boolean): void {
 	const peers = readPeerList();
 	const kept = peers.filter((peer) => alive(peer.pid));
+	const dir = meshSocketDir();
 	for (const dead of peers) {
 		if (alive(dead.pid)) continue;
+		if (!isInside(dir, dead.sock)) continue;
 		try {
 			unlinkSync(dead.sock);
 		} catch {}
 	}
 	if (kept.length !== peers.length) {
 		writeJson(registryPath(), { peers: kept });
-	}
-	const known = new Set(kept.map((peer) => peer.sock));
-	let entries: string[];
-	try {
-		entries = readdirSync(meshSocketDir());
-	} catch {
-		return;
-	}
-	for (const name of entries) {
-		if (!name.endsWith(".sock")) continue;
-		const full = path.join(meshSocketDir(), name);
-		if (known.has(full)) continue;
-		try {
-			unlinkSync(full);
-		} catch {}
 	}
 }
 

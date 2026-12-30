@@ -96,6 +96,11 @@ export function startMeshListener(deps: MeshListenerDeps): MeshListenerHandle {
 
 	const sockets = new Set<net.Socket>();
 	let closed = false;
+	// One guard per listener: the cap binds the receiving session across
+	// connections. The v1 client is one-connection-per-send, so a guard
+	// scoped to serveConnection would reset on every reconnect and never
+	// bind at all.
+	const burst = new BurstGuard();
 
 	const server = net.createServer((socket) => {
 		sockets.add(socket);
@@ -206,7 +211,6 @@ export function startMeshListener(deps: MeshListenerDeps): MeshListenerHandle {
 	function serveConnection(socket: net.Socket): void {
 		let buffer = Buffer.alloc(0);
 		let firstLine = true;
-		const burst = new BurstGuard();
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const disarm = () => {
 			if (timer !== undefined) {

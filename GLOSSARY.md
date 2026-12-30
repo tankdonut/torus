@@ -73,7 +73,7 @@ _Avoid_: jail, container, permission mode (approves calls, the sandbox confines 
 ### Sessions and delegation
 
 **session**:
-One **engine** conversation with its own transcript and state; a **lead** or a **delegated child**.
+One **engine** conversation with its own transcript and state; a **lead** or a **delegated child**; reachable by peers through the **mesh**.
 _Avoid_: conversation, context, chat
 
 **state directory**:
@@ -101,7 +101,7 @@ One **roster** definition: a **persona**, plus the **model chain** a **delegatio
 _Avoid_: bot, assistant, the model
 
 **delegation**:
-One run of an **agent** on a **dispatch**, as a **delegated child** with its own transcript.
+One run of an **agent** on a **dispatch**, as a **delegated child** with its own transcript; it joins the **mesh** like any other **session**.
 _Avoid_: subtask, call
 
 **dispatch**:

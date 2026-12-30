@@ -16,7 +16,9 @@ import { after, test } from "node:test";
 // Mesh state invariants: sockets live under <torusHome>/mesh/sockets (never
 // under the project state dir — dashed keys overflow sun_path), the peer
 // registry merges by id without losing concurrently-written peers, sweep
-// drops dead peers plus their socket files and orphans, idle-notify
+// drops dead peers plus their socket files and never scans the shared
+// socket dir (another project's sockets are not this project's to prune),
+// idle-notify
 // subscriptions live in per-watched-peer sidecar files with a 12h TTL, and
 // the mesh secret mints once 0600.
 //
@@ -29,7 +31,7 @@ process.env.TORUS_HOME = HOME;
 
 const state = await import("../extensions/mesh/state.ts");
 const secret = await import("../extensions/secret.ts");
-const { projectKeyFor } = await import("../extensions/fsutil.ts");
+const { projectKeyFor, projectStateDir, writeJson } = await import("../extensions/fsutil.ts");
 
 const MESH_STATE = path.join(HOME, "state", projectKeyFor(process.cwd()), "mesh");
 const PROJ = path.join(HOME, "proj");
@@ -168,7 +170,7 @@ test("removePeer drops only the named peer and ignores unknown ids", () => {
 	);
 });
 
-test("sweep drops dead-pid entries, unlinks their sockets, and removes orphan sockets", () => {
+test("sweep drops dead-pid entries and unlinks their sockets; unregistered sockets stay", () => {
 	const live = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 	probes.push(live);
 	state.upsertPeer(mkPeer("peer-a", { pid: 100 }));
@@ -187,10 +189,49 @@ test("sweep drops dead-pid entries, unlinks their sockets, and removes orphan so
 	);
 	assert.ok(!existsSync(state.meshSocketPath("peer-a")), "dead peer's socket unlinked");
 	assert.ok(existsSync(state.meshSocketPath("peer-live")), "live peer's socket stays");
-	assert.ok(!existsSync(state.meshSocketPath("orphan")), "orphan socket removed");
+	assert.ok(
+		existsSync(state.meshSocketPath("orphan")),
+		"a socket with no registry entry stays: the sweep never scans the shared socket dir",
+	);
 });
 
-test("sweep removes orphan sockets even with no registry entries", () => {
+test("a sweep from one project never touches another project's live socket or registry", () => {
+	// Two project state dirs share ONE TORUS_HOME: the socket dir is
+	// host-level while each registry is per-project, so project B's sweep
+	// (this suite's cwd) must not prune project A's registrations. Both
+	// projectStateDir flavors are distinct: A is an explicit-cwd key, B is
+	// the suite's own cwd key.
+	const PROJ_A = path.join(HOME, "proj-a");
+	mkdirSync(path.join(PROJ_A, ".git"), { recursive: true });
+	const projARegistry = path.join(projectStateDir(PROJ_A), "mesh", "registry.json");
+	const live = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+	probes.push(live);
+	const sockA = state.meshSocketPath("proj-a-peer");
+	writeFileSync(sockA, "");
+	writeJson(projARegistry, {
+		peers: [
+			mkPeer("proj-a-peer", {
+				pid: live.pid,
+				project: projectKeyFor(PROJ_A),
+				cwd: PROJ_A,
+				sock: sockA,
+			}),
+		],
+	});
+
+	// Project B's sweep with an all-alive predicate: nothing in B's own
+	// registry is dead, and the shared socket dir is never scanned.
+	state.sweepRegistry(() => true);
+
+	assert.ok(existsSync(sockA), "project A's live socket survives project B's sweep");
+	assert.deepEqual(
+		JSON.parse(readFileSync(projARegistry, "utf8")).peers.map((p) => p.id),
+		["proj-a-peer"],
+		"project A's registry entry survives",
+	);
+});
+
+test("an unregistered socket file survives the sweep", () => {
 	const sandbox = mkdtempSync(path.join(tmpdir(), "torus-mesh-sweep-"));
 	sandboxHomes.push(sandbox);
 	process.env.TORUS_HOME = sandbox;
@@ -198,11 +239,35 @@ test("sweep removes orphan sockets even with no registry entries", () => {
 		const orphan = state.meshSocketPath("ghost");
 		writeFileSync(orphan, "");
 		state.sweepRegistry(() => true);
-		assert.ok(!existsSync(orphan), "socket file with no registry entry removed");
+		assert.ok(existsSync(orphan), "socket file with no registry entry stays");
 		assert.deepEqual(state.readRegistry(), []);
 	} finally {
 		process.env.TORUS_HOME = HOME;
 	}
+});
+
+test("the subscription TTL boundary is exclusive: exactly TTL old is swept, younger entries stay", () => {
+	const now = 1_800_000_000_000;
+	state.addSubscription("watched-ttl-boundary", {
+		id: "req-edge",
+		sock: "/mesh/sockets/edge.sock",
+	});
+	state.addSubscription("watched-ttl-boundary", {
+		id: "req-fresh",
+		sock: "/mesh/sockets/fresh.sock",
+	});
+	const sidecar = path.join(MESH_STATE, "subscriptions", "watched-ttl-boundary.json");
+	const entries = JSON.parse(readFileSync(sidecar, "utf8"));
+	entries[0].requestedAt = now - state.SUBSCRIPTION_TTL_MS;
+	entries[1].requestedAt = now - state.SUBSCRIPTION_TTL_MS + 1;
+	writeFileSync(sidecar, JSON.stringify(entries));
+
+	assert.equal(state.sweepSubscriptions(now), 1);
+	assert.deepEqual(
+		state.readSubscriptions("watched-ttl-boundary").map((e) => e.requester.id),
+		["req-fresh"],
+		"the comparator keeps only entries strictly younger than the TTL",
+	);
 });
 
 test("idle-notify subscriptions live in per-watched-peer sidecar files", () => {

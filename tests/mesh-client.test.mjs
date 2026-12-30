@@ -139,6 +139,27 @@ const startSilentListener = (sockPath) => {
 	};
 };
 
+/** A mute listener: accepts and holds the connection open, never responds. */
+const startMuteListener = (sockPath) => {
+	const sockets = new Set();
+	const server = net.createServer((socket) => {
+		sockets.add(socket);
+	});
+	rmSync(sockPath, { force: true });
+	const ready = new Promise((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(sockPath, () => resolve());
+	});
+	return {
+		ready,
+		close: () => {
+			for (const socket of sockets) socket.destroy();
+			server.close();
+			rmSync(sockPath, { force: true });
+		},
+	};
+};
+
 /** A pid that is certainly dead: the probe process has already exited. */
 const deadPid = async () => {
 	const child = spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: "ignore" });
@@ -309,6 +330,30 @@ test("a dead pid maps to offline even with a socket file present", async () => {
 		{ type: "message", text: "anyone there?" },
 	]);
 	assert.deepEqual(result, { outcome: "offline" });
+});
+
+test("an injected near-zero timeout maps to offline without throwing", async () => {
+	// The per-line timeout is injectable (default: the protocol constant).
+	// A mute listener would hold the 30s default; the injected bound must
+	// return at once, so the elapsed check pins that the value was honored.
+	const mute = startMuteListener(state.meshSocketPath("mute"));
+	await mute.ready;
+	listeners.push({ close: mute.close });
+	try {
+		const started = Date.now();
+		const result = await client.sendTo(
+			mkPeer("mute"),
+			[{ type: "message", text: "anyone there?" }],
+			{ lineTimeoutMs: 1 },
+		);
+		assert.deepEqual(result, { outcome: "offline" });
+		assert.ok(
+			Date.now() - started < 10_000,
+			"the injected timeout bounded the wait (the protocol default is 30s)",
+		);
+	} finally {
+		mute.close();
+	}
 });
 
 test("a connection dropped without a response maps to offline", async () => {

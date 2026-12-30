@@ -59,6 +59,8 @@ const waitFor = async (fn, timeoutMs = 2000) => {
 
 const fakeCtx = (sessionId) => ({ sessionManager: { getSessionId: () => sessionId } });
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const fakePi = (handlers, title = "mesh test session") => {
 	const injections = [];
 	const pi = {
@@ -342,6 +344,39 @@ test("a subscription older than the TTL is swept at session_start and never fire
 
 		watched.handlers.get("agent_settled")({ type: "agent_settled", aborted: false }, watched.ctx);
 		assert.equal(requester.frames.length, 0, "a swept subscription never fires");
+	} finally {
+		requester.close();
+		shutDownWatchedSession(watched);
+	}
+});
+
+test("a subscription past the TTL is consumed silently at fire time, never fired", async () => {
+	// The session_start sweep misses entries that expire while the watched
+	// session keeps running: this session's clock runs TTL+1min ahead, so a
+	// subscription recorded with the real clock is already expired when the
+	// settle transition reads the sidecar.
+	const requester = startCaptureListener(state.meshSocketPath("ttl-fire-req"));
+	plantPeer("ttl-fire-req", requester.sockPath);
+	const later = () => Date.now() + state.SUBSCRIPTION_TTL_MS + 60_000;
+	const watched = startWatchedSession("ttl-fire-watched", {
+		title: "ttl fire session",
+		deps: { now: later },
+	});
+	try {
+		await requester.ready;
+		await waitFor(() => existsSync(state.meshSocketPath("ttl-fire-watched")));
+		await subscribe("ttl-fire-watched", { id: "ttl-fire-req", sock: requester.sockPath });
+		await waitFor(() => state.readSubscriptions("ttl-fire-watched").length === 1);
+
+		watched.handlers.get("agent_settled")({ type: "agent_settled", aborted: false }, watched.ctx);
+
+		assert.deepEqual(state.readSubscriptions("ttl-fire-watched"), [], "expired entry consumed");
+		assert.ok(!existsSync(path.join(SUBS_DIR, "ttl-fire-watched.json")), "sidecar removed");
+		// The send path is async and there is no completion signal for a send
+		// that must NOT happen: grant a grace window a live delivery would
+		// land inside, then assert the silence.
+		await sleep(250);
+		assert.equal(requester.frames.length, 0, "an expired subscription never fires");
 	} finally {
 		requester.close();
 		shutDownWatchedSession(watched);

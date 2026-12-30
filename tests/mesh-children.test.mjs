@@ -42,13 +42,14 @@ after(() => {
 const { childExtensionArgs, engineChildEnv, resolveEngineBin } = await import(
 	"../extensions/engine-child.ts"
 );
-const { childSessionsRoot } = await import("../extensions/fsutil.ts");
+const { childSessionsRoot, projectStateDir } = await import("../extensions/fsutil.ts");
 const { syncBuiltinESMExports } = await import("node:module");
 const registry = await import("../extensions/registry.ts");
 const roster = await import("../extensions/roster/index.ts");
 const delegation = await import("../extensions/delegation.ts");
 const { RpcChild } = await import("../extensions/rpc.ts");
 const meshState = await import("../extensions/mesh/state.ts");
+const teamRuntime = await import("../extensions/team/team-runtime.ts");
 const { listPeers, sendTo } = await import("../extensions/mesh/client.ts");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -208,6 +209,51 @@ test("delegation spawns default the mesh flavor to delegation and honor options.
 		registry.resetRegistryForTesting();
 		roster.resetFailureMemoForTesting();
 	}
+});
+
+test("spawnMember labels its engine child as a mesh member", async () => {
+	// Mirrors the delegation-kind capture above, one notch shallower: the
+	// member's first engine child is constructed synchronously inside
+	// spawnMember, so the spawn-boundary patch sees its env without a full
+	// team spawn. The patched fake child never speaks RPC, so the supervisor
+	// bootstrap fails harmlessly; stop() runs before the fallback loop could
+	// retry spawns, and the model-failure memo it may touch is reset below.
+	const real = childProcess.spawn;
+	const captured = [];
+	childProcess.spawn = (_bin, _args, opts) => {
+		captured.push(opts?.env);
+		return fakeChild();
+	};
+	syncBuiltinESMExports();
+	const previousBin = process.env["TORUS_ENGINE_BIN"];
+	process.env["TORUS_ENGINE_BIN"] = "torus-stub-engine";
+	let handle = null;
+	try {
+		handle = teamRuntime.spawnMember(
+			`mesh-member-capture-${process.pid}`,
+			{ name: "probe", agent: "builder" },
+			"mesh kind probe",
+			() => {},
+			() => {},
+		);
+		handle.stop();
+	} finally {
+		childProcess.spawn = real;
+		syncBuiltinESMExports();
+		if (previousBin === undefined) delete process.env["TORUS_ENGINE_BIN"];
+		else process.env["TORUS_ENGINE_BIN"] = previousBin;
+		roster.resetFailureMemoForTesting();
+	}
+	assert.ok(captured.length > 0, "the member's engine child reached the spawn boundary");
+	assert.equal(
+		captured[0]["TORUS_MESH_KIND"],
+		"member",
+		"team-member children label themselves as members at the spawn boundary",
+	);
+	rmSync(path.join(projectStateDir(), "teams", `mesh-member-capture-${process.pid}`), {
+		recursive: true,
+		force: true,
+	});
 });
 
 test("a real engine child joins the mesh, receives a send, and drops out when killed", async () => {
