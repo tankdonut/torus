@@ -217,7 +217,7 @@ One independent review pass over a change-set or a **spec**, returning a **verdi
 _Avoid_: reviewer and critic (the agents), check
 
 **verdict**:
-A **lens**'s result: OKAY or REJECT with numbered **findings**.
+A **lens**'s result: OKAY or REJECT with numbered **findings**; also the **review gate**'s final GATE PASS or GATE BLOCKED, recorded on the run record.
 _Avoid_: result, judgment; not a bench label
 
 **finding**:

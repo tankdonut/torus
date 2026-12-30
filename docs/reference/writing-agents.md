@@ -78,8 +78,13 @@ Numbered how-to-work: classification of the request, tool strategy,
 parallelization rules.
 
 ## Output
-The verbatim response contract: format, sections, examples. The parent parses
-or reads this: it must be deterministic.
+The verbatim response contract: the fixed skeleton every final message follows.
+Open with the status token (DONE or FOUND; a verdict persona's is VERDICT:) and
+prescribe the `## Result`, `## Files`, `## Next steps` headings; a verdict
+persona ends with the final line `VERDICT: OKAY` or `VERDICT: REJECT`. dreamer
+is exempt: its Output is the ENTRY:/DELETE:/PROFILE: keyword format its parser
+reads. leader is exempt: a session persona has no Output section. The parent
+parses or reads this: it must be deterministic.
 
 ## Failure            (optional: recommended for tool-heavy agents)
 Per-expected-failure recovery: tool down, no results, rate limits, and when

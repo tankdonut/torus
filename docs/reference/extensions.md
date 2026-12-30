@@ -735,11 +735,11 @@ The structured verdict channel: a child-callable tool that records a run's verdi
 
 | Tool | Purpose |
 | --- | --- |
-| `torus_verdict` | Record this run's verdict (`OKAY`, `REJECT`, `PASS`, or `BLOCKED`) on the run record: appends one `<torus:verdict value="…" ts="…"/>` marker line to the file named by `TORUS_RUN_LOG`. One verdict per run; last call wins. Refuses when the session carries no `TORUS_RUN_LOG` (no run record to write to) |
+| `torus_verdict` | Record this run's verdict on the run record: appends one `<torus:verdict value="OKAY\|REJECT\|PASS\|BLOCKED" ts="<ISO-8601>"/>` marker line at column 0 to the file named by `TORUS_RUN_LOG` (a single-line `appendFileSync` append; one verdict per run, last call wins). Refuses when the session carries no `TORUS_RUN_LOG` (no run record to write to) |
 
 The parent designates the record at spawn: a delegated engine child gets its own log path as `TORUS_RUN_LOG` (the `engineChildEnv` plumbing), and the automode gate one-shot gets a gate-scoped record file under the state directory, removed before each spawn so a previous attempt's verdict can never survive as the current one's last word. Registry parses the last column-0 marker back (`parseVerdictMarker`), and the verdict surfaces as the `outcomeVerdict` field on the delegation result, the delegation-result wake details, and the `torus_results` structured content; undefined when the run recorded none. Child text is indented two spaces in record logs, so marker-shaped prose can never impersonate the marker (the same column-0 convention the other `<torus:*>` tags enforce).
 
-- **Interactions:** delegated children load the extension and may call the tool mid-run; the per-run verdict fold on `finishDelegation` (exit code, engine error, no-progress tail) keeps its own `verdict` name and its separate result slots
+- **Interactions:** delegated children load the extension and may call the tool mid-run; the per-run verdict fold on `finishDelegation` (exit code, engine error, no-progress tail) keeps its own `verdict` name and its separate result slots, distinct from the recorded `outcomeVerdict` field the delegation result carries
 
 ### `handoff`
 
