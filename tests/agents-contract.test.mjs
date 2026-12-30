@@ -451,3 +451,45 @@ test("every child agent's Boundaries carries injection defense", () => {
 		);
 	}
 });
+
+// Harness-reserved marker shapes — the bracket context form, the <torus-…>
+// context-tag family, and the <torus:…> structural-marker family — are
+// harness-owned. A persona whose body opens a line with one is prescribing a
+// tag-shaped output envelope, teaching the model to emit what only the
+// harness may write.
+test("persona bodies prescribe no harness-reserved output shapes", () => {
+	for (const { file, raw } of files) {
+		const body = parseFrontmatter(raw)?.body ?? "";
+		for (const line of body.split("\n")) {
+			const trimmed = line.trimStart();
+			assert.ok(
+				!trimmed.startsWith("[torus") &&
+					!trimmed.startsWith("<torus-") &&
+					!trimmed.startsWith("<torus:"),
+				`${file}: a body line begins with a harness-reserved marker shape ("${trimmed.slice(0, 40)}") — those namespaces are harness-owned, never emitted`,
+			);
+		}
+	}
+});
+
+// docs/reference/agents.md child skeleton ends in an Output section, and an
+// empty one leaves the final-message format unstated — the child's caller
+// would parse prose instead of a verdict or result block.
+test("child personas state a final-message format", () => {
+	for (const { file, raw } of files) {
+		const parsed = parseFrontmatter(raw);
+		assert.ok(parsed);
+		if (parsed.fields.get("mode") === "session") continue; // leader: session persona, exempt
+		// strip fenced code blocks so example content cannot satisfy the clause
+		const body = (parsed.body ?? "").replace(/^```[\s\S]*?^```/gm, "");
+		const start = body.indexOf("## Output");
+		assert.ok(start !== -1, `${file}: no Output section`);
+		const rest = body.slice(start);
+		const next = rest.indexOf("\n## ", 1);
+		const section = next === -1 ? rest : rest.slice(0, next);
+		assert.ok(
+			section.slice("## Output".length).trim().length > 0,
+			`${file}: Output section carries no content — the final-message format is unstated`,
+		);
+	}
+});
