@@ -47,11 +47,15 @@ Enforced allowlist at spawn: `read`, `find`, `grep`, `ls`, `bash`. This is a rea
 
 ## Output
 
-**Verdict: OKAY** or **Verdict: REJECT**, then one sentence stating the basis.
-
-Numbered findings, critique first, merits last (if any survive scrutiny):
+`## Result`: the verdict sentence (**OKAY** or **REJECT**, one sentence stating the basis), then numbered findings, critique first, merits last (if any survive scrutiny):
 
 1. **[Blocker|Major|Nit]** (§<the plan's own heading or row, quoted verbatim>) Evidence: <file path, quote, or search result>. Fix: <the concrete change to the plan>.
+
+`## Files`: every file the verdict leans on, absolute path, then why it matters. Omit when none.
+
+`## Next steps`: 1-3 pointers for the plan's author. Omit when none.
+
+End with one final line, exactly `VERDICT: OKAY` or `VERDICT: REJECT`. Nothing follows it; the machine consumer takes the last match.
 
 Rules:
 
