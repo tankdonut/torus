@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.28.0](https://github.com/tankdonut/torus/compare/v0.27.0...v0.28.0) (2026-12-31)
+
+
+### Features
+
+* add torus --flash for fast-tier-only sessions ([531200e](https://github.com/tankdonut/torus/commit/531200e32f300c044d1a1f034391ee9757eca5e7))
+* **agents/leader:** treat an answered scope question as approval to implement ([5336588](https://github.com/tankdonut/torus/commit/533658865e314be3147893f3f0de4f8d1e54d2af))
+* **agents:** builder, looker, and librarian adopt the heading skeleton with status tokens ([12e22b0](https://github.com/tankdonut/torus/commit/12e22b0578abb9cf505e7b60ca546f5dc0019dc2))
+* **agents:** critic and reviewer end with the VERDICT: token and heading skeleton ([15c5e32](https://github.com/tankdonut/torus/commit/15c5e325a8aeaa3c18d0df94dc37a8e3506be308))
+* **agents:** critic and reviewer gain the torus_verdict grant with its condition of use ([ceaa4ee](https://github.com/tankdonut/torus/commit/ceaa4eec7e8bb84e1e356e1f1e8433f14c419400))
+* **agents:** explorer reports findings in the fixed heading skeleton ([d05ca66](https://github.com/tankdonut/torus/commit/d05ca66d7399decab1c6922a1de26c305f4f564b))
+* **agents:** grant codemode to builder, explorer, and librarian ([df3e093](https://github.com/tankdonut/torus/commit/df3e09356526ff235337860a9cee7629dcda575d))
+* **agents:** leader dispatches carry the dispatch anatomy and handoff rules ([9c8b2ea](https://github.com/tankdonut/torus/commit/9c8b2ea552e4f4cb62df8a7ccc60dbf12d186809))
+* **agents:** ship default sandbox tiers on the roster ([bfc2537](https://github.com/tankdonut/torus/commit/bfc25372f77ee0fea75897574a3d6a414836a33a))
+* **auto:** the gate stage resolves from the conductor's recorded verdict ([2082c3c](https://github.com/tankdonut/torus/commit/2082c3c5c9249d722d94f33e450656b2d8add2af))
+* **deps:** Update engine to v1.11.0 ([#234](https://github.com/tankdonut/torus/issues/234)) ([57ae4e1](https://github.com/tankdonut/torus/commit/57ae4e1eca120f06161db546bf0f7a53c3a2ef0e))
+* **extensions/browser:** show provider with model in fleet detail headers ([b4818a3](https://github.com/tankdonut/torus/commit/b4818a3bd524df534c0f1d705ffc8769efd1cc18))
+* **extensions/mesh:** exactly-once idle and exit notices for subscribed peers ([df3f88e](https://github.com/tankdonut/torus/commit/df3f88e05fb29860157a3d4f28ac406fd35ecf63))
+* **extensions/mesh:** peer discovery and sending tools over the session mesh ([6a0a8a9](https://github.com/tankdonut/torus/commit/6a0a8a93aa6a71905945114b732c43827cf74044))
+* **extensions/mesh:** per-session Unix-socket listener delivering inbound peer messages ([c56ab97](https://github.com/tankdonut/torus/commit/c56ab97c94c8411e6873dadbbd213b8752564d4c))
+* **extensions/work:** bind session work as a third backing beside spec and issue ([a25d355](https://github.com/tankdonut/torus/commit/a25d3555c32323a01de643b220934ab53c077c3b))
+* **extensions:** CONTEXT_POLICY bans emitting harness-reserved marker shapes ([c4a46ed](https://github.com/tankdonut/torus/commit/c4a46ed40873a02bc536d507dc110f178469da6c))
+* **extensions:** engine children join the session mesh with spawn-flavor peer kinds ([7a9e98e](https://github.com/tankdonut/torus/commit/7a9e98e427a665456ccd310a70d6e5eb87d413bd))
+* **extensions:** shared secret helpers plus mesh state and protocol foundation ([725aa87](https://github.com/tankdonut/torus/commit/725aa87a4ec99cf06316864b65971a8cf70fb10f))
+* **extensions:** ship an information-hygiene directive on every session system prompt ([50a1577](https://github.com/tankdonut/torus/commit/50a1577e86a8b72145657e2551cd3d5b1e800236))
+* **extensions:** thread the roster persona name to engine children as TORUS_AGENT ([294bbc8](https://github.com/tankdonut/torus/commit/294bbc850b648b0d16ab10e45158fd847c321b9f))
+* **extensions:** torus_verdict records run verdicts on the run record ([5f5f29d](https://github.com/tankdonut/torus/commit/5f5f29d8ad410b03e790ede7f89cd0a93f1a5a0f))
+* **personas:** parse a sandbox frontmatter key on roster agents ([b1dd29a](https://github.com/tankdonut/torus/commit/b1dd29ab1d0586ccc4eed020ba4e2593bf9d9e21))
+* **runtime:** torus message verb injecting text into a live mesh peer from any terminal ([682e3b8](https://github.com/tankdonut/torus/commit/682e3b85b373124b044d1b87ff1c645322e3dccd))
+* **sandbox:** add a read-only ro tier to the sandbox ([c005ffe](https://github.com/tankdonut/torus/commit/c005ffec81e878b0f2dff7d32b8368c6bde213c7))
+* **sandbox:** deny-read personal directories in the isolating tiers ([68617ec](https://github.com/tankdonut/torus/commit/68617ec33b4a57307744bfaee3363bb93f0cea96))
+* **sandbox:** resolve the persona's sandbox tier from TORUS_AGENT into the mode ladder ([fc81865](https://github.com/tankdonut/torus/commit/fc81865c306c2c7130f83e9a7ad9c7e0e4720686))
+* **scripts:** accept a --tools whitelist in the overhead bench ([601bb7b](https://github.com/tankdonut/torus/commit/601bb7b9af074360fd22a5b3b14f24d080ca7e0b))
+* **skills:** torus-execute lands on a named integration branch ([947bdf6](https://github.com/tankdonut/torus/commit/947bdf6dbcf8e9113d91d3d8dc5aec343293d70b))
+
+
+### Bug Fixes
+
+* accept --flash=&lt;value&gt; on direct engine runs and document the flag's value semantics ([9e59592](https://github.com/tankdonut/torus/commit/9e5959229bb510c44b20e737c0151c594b1042f9))
+* **agents:** dreamer Output template must carry the ENTRY: colon its parser requires ([4e9e15b](https://github.com/tankdonut/torus/commit/4e9e15b3fb8532ccac097c9e9f7eb317b007bb5b))
+* **ci:** scrub every TORUS_ variable in the pre-commit hook ([27321d2](https://github.com/tankdonut/torus/commit/27321d22f9c6333cd68a3506d36a3d771338df28))
+* close three memory-mined product gaps (merge cleanup, memory dedup, env scrubs) ([86f2c47](https://github.com/tankdonut/torus/commit/86f2c4707c941ae22dfa9726e54353078d4bfe6d))
+* **deps:** bump ws to 8.23.4 ([947e48b](https://github.com/tankdonut/torus/commit/947e48b7246f31d8aa10f8a1ee37e0d87f44873f))
+* **deps:** override node-forge to ^1.5.0 ([92f6c6f](https://github.com/tankdonut/torus/commit/92f6c6f0ef73479b3c0c794c58180159cfc806ba))
+* **extensions/browser:** render every child tool call with a readable header ([552123d](https://github.com/tankdonut/torus/commit/552123d08ce1c8ec3fbfcd7174f7874d48b302ca))
+* **extensions/team:** display a whitespace-only member model pin as the default ([073acae](https://github.com/tankdonut/torus/commit/073acaed749261098282962b91f6606360ef1b95))
+* **extensions/team:** refuse member models outside the available models before any spawn ([dd56662](https://github.com/tankdonut/torus/commit/dd56662d9e5278d11fb668b493d73622b59d5c9a))
+* **extensions/team:** treat an empty member model as unset, not a refusal ([5f630c8](https://github.com/tankdonut/torus/commit/5f630c8cf444f43cde9b512fa7211e90889eb65e))
+* **extensions/verdict:** create the record's parent directory before the append ([53515aa](https://github.com/tankdonut/torus/commit/53515aa713bf5f8ecb26075a90395f30b034f7d8))
+* **extensions/work:** count task-done rows as task sources and record abandonments ([d1efab9](https://github.com/tankdonut/torus/commit/d1efab91e87c3d9291024b3adb125b22371a2398))
+* **extensions:** quote the matched region in the dispatch tool warning ([e94729b](https://github.com/tankdonut/torus/commit/e94729b8c9c4e80c3acc15474515afa3146d5bd9))
+* **extensions:** verdict tool coverage and record append hygiene ([36a3794](https://github.com/tankdonut/torus/commit/36a3794a6ebc04c519c313c55185db9c32675900))
+* keep the persona output skeleton after a torus_verdict call ([902a6b6](https://github.com/tankdonut/torus/commit/902a6b670d7e372890d9df6042e37824c30fba2d))
+* land mined gap batch 2 (persona anchor, symlink-safe writes, grant audit, wave lint) ([9a8b100](https://github.com/tankdonut/torus/commit/9a8b1009386d22392527bd74ba91c147c9b010dd))
+* move every toolchain pin with its Renovate update ([634e2bc](https://github.com/tankdonut/torus/commit/634e2bcb34dfb04463999ce971f400513789f672))
+* **sandbox:** dedup read-deny entries after ~ expansion and pin off-clears across layers ([0f72fe2](https://github.com/tankdonut/torus/commit/0f72fe209d840163849a47ca58179840ca82f17a))
+* **sandbox:** name no chip source when ci supplies the mode ([3d7da15](https://github.com/tankdonut/torus/commit/3d7da15abdc8b7eb8baaae94b0fc33055f4526f5))
+* scope the mesh sweep per project and cap bursts per listener ([3ffeb76](https://github.com/tankdonut/torus/commit/3ffeb76ed36f7220003f3efd4f1167e7f7afa46e))
+* **site:** restore agent settings and the capture session on signals ([493b671](https://github.com/tankdonut/torus/commit/493b671cfe580f329ba4efd1f12f11bbbdb1ba5c))
+* **skills:** spec Change: lines prefer observable behavior over adjectives ([ee9a285](https://github.com/tankdonut/torus/commit/ee9a2855d67c9415778d6536a44843014ad6f93a))
+* **tests:** scrub every ambient TORUS_ variable at the suite hook ([741f9be](https://github.com/tankdonut/torus/commit/741f9bed4060425104e903e2e639d948d767b70d))
+
 ## [0.27.0](https://github.com/tankdonut/torus/compare/v0.26.0...v0.27.0) (2026-12-26)
 
 
