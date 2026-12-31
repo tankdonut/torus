@@ -183,7 +183,7 @@ jobs:
     # nested-userns path fails its /proc/self/setgroups write. The 24.04
     # kernel honors the sysctl at every level; upstream sandbox-runtime CI
     # pins 24.04 for the same stack.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -272,7 +272,7 @@ jobs:
     # nested-userns path fails its /proc/self/setgroups write. The 24.04
     # kernel honors the sysctl at every level; upstream sandbox-runtime CI
     # pins 24.04 for the same stack.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: write
