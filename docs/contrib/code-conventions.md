@@ -26,6 +26,12 @@ Any writer over a JSON state file that other features also write reads the file,
 
 The precedent is the replace-one-section pattern in [extensions/config/loader.ts](../../extensions/config/loader.ts): the write replaces one section wholesale and every other section survives verbatim. Copy that shape for config sections and persisted stores.
 
+## Cleanup passes prune only the namespace that owns the entries
+
+A pass that deletes filesystem entries (orphan sweeps, retention walks) states its scope and asserts containment before every delete: the path it is about to remove must sit inside the directory the pass owns. A scope keyed to one namespace (a project, a worktree, a session) never prunes a shared directory.
+
+The failure mode is cross-namespace damage from a partial view. The mesh's orphan-socket sweep built its known-set from one project's registry but scanned the host-level socket directory every project shares, so starting a session in any project deleted the live sockets of every other project. The fix retired the orphan pass: a dead entry's recorded path is removed only when a path-relative containment check places it inside the owning directory (`extensions/mesh/state.ts`). The bug passed three spec-gate rounds and four task verifications; an adversarial lens reproduced it only when it read the sweep against its own directory scopes.
+
 ## Run benchmark comparisons on a quiet machine
 
 `npm run bench:overhead` and `npm run bench:startup` run serially on a machine with no competing load. A baseline measured while other lanes saturate the machine measures the load, not the change. This is the instrument AGENTS.md's delegation-overhead rule requires for before/after comparisons, so a noisy run poisons the comparison the PR needs.
