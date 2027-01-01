@@ -89,7 +89,7 @@ test("announce job resolves JOURNAL and DOCS tokens in the body", () => {
 	assert.equal(job.name, "daily-journal");
 	assert.deepEqual(job.schedule, { kind: "cron", cron: "2 9 * * *" });
 	assert.equal(job.deliver, "announce");
-	assert.equal(job.topicEnv, "TELEGRAM_TOPIC_DAILY");
+	assert.equal(job.topicEnv, "GATEWAY_TELEGRAM_TOPIC_DAILY");
 	assert.deepEqual(job.tools, ["read", "write", "edit", "exec", "memory_search"]);
 	assert.ok(job.body.includes(`${JOURNAL_PATH}/tent-state.json`));
 	assert.ok(job.body.includes(`${DOCS_PATH}/operations/pest-management.md`));

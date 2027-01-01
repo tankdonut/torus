@@ -31,10 +31,12 @@ function makeSpec(model) {
 const LITELLM_SPEC = makeSpec({
 	primary: "litellm/glm-5.3-flash",
 	fallbacks: ["litellm/glm-5.3-flash-go"],
-	compatible: [{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "LITELLM_API_KEY" }],
+	compatible: [
+		{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "GATEWAY_LITELLM_API_KEY" },
+	],
 });
 
-const LITELLM_ENV = { LITELLM_API_KEY: "sk-test-value" };
+const LITELLM_ENV = { GATEWAY_LITELLM_API_KEY: "sk-test-value" };
 
 test("litellm-shaped spec produces the compatible-endpoint provider entry with env reference", () => {
 	const agentDir = newAgentDir("litellm");
@@ -44,7 +46,7 @@ test("litellm-shaped spec produces the compatible-endpoint provider entry with e
 	assert.deepEqual(modelsJson.providers, {
 		litellm: {
 			baseUrl: "http://litellm:4000",
-			apiKey: "$LITELLM_API_KEY",
+			apiKey: "$GATEWAY_LITELLM_API_KEY",
 			api: "openai-completions",
 			models: [{ id: "glm-5.3-flash" }, { id: "glm-5.3-flash-go" }],
 		},
@@ -60,7 +62,7 @@ test("fallback order is preserved in the written models list", () => {
 			primary: "litellm/primary-model",
 			fallbacks: ["litellm/first-fallback", "litellm/second-fallback", "litellm/primary-model"],
 			compatible: [
-				{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "LITELLM_API_KEY" },
+				{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "GATEWAY_LITELLM_API_KEY" },
 			],
 		}),
 		{ agentDir, env: LITELLM_ENV },
@@ -77,11 +79,11 @@ test("missing credential env throws naming the env variable", () => {
 
 	assert.throws(
 		() => resolveModels(LITELLM_SPEC, { agentDir, env: {} }),
-		(error) => error.name === "SpecError" && error.message.includes("LITELLM_API_KEY"),
+		(error) => error.name === "SpecError" && error.message.includes("GATEWAY_LITELLM_API_KEY"),
 	);
 	assert.throws(
-		() => resolveModels(LITELLM_SPEC, { agentDir, env: { LITELLM_API_KEY: "" } }),
-		(error) => error.name === "SpecError" && error.message.includes("LITELLM_API_KEY"),
+		() => resolveModels(LITELLM_SPEC, { agentDir, env: { GATEWAY_LITELLM_API_KEY: "" } }),
+		(error) => error.name === "SpecError" && error.message.includes("GATEWAY_LITELLM_API_KEY"),
 	);
 	// An empty-string credential value never reaches the file.
 	assert.equal(existsSync(join(agentDir, "models.json")), false);
@@ -97,7 +99,11 @@ test("a model id with no matching compatible entry throws naming the id", () => 
 					primary: "unknown/glm-5.3-flash",
 					fallbacks: [],
 					compatible: [
-						{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "LITELLM_API_KEY" },
+						{
+							name: "litellm",
+							baseUrl: "http://litellm:4000",
+							apiKeyEnv: "GATEWAY_LITELLM_API_KEY",
+						},
 					],
 				}),
 				{ agentDir, env: LITELLM_ENV },
@@ -111,7 +117,11 @@ test("a model id with no matching compatible entry throws naming the id", () => 
 					primary: "glm-5.3-flash",
 					fallbacks: [],
 					compatible: [
-						{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "LITELLM_API_KEY" },
+						{
+							name: "litellm",
+							baseUrl: "http://litellm:4000",
+							apiKeyEnv: "GATEWAY_LITELLM_API_KEY",
+						},
 					],
 				}),
 				{ agentDir, env: LITELLM_ENV },
@@ -130,13 +140,17 @@ test("every declared compatible entry is credential-gated, even unreferenced one
 					primary: "litellm/glm-5.3-flash",
 					fallbacks: [],
 					compatible: [
-						{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "LITELLM_API_KEY" },
-						{ name: "spare", baseUrl: "http://spare:4000", apiKeyEnv: "SPARE_API_KEY" },
+						{
+							name: "litellm",
+							baseUrl: "http://litellm:4000",
+							apiKeyEnv: "GATEWAY_LITELLM_API_KEY",
+						},
+						{ name: "spare", baseUrl: "http://spare:4000", apiKeyEnv: "GATEWAY_SPARE_API_KEY" },
 					],
 				}),
 				{ agentDir, env: LITELLM_ENV },
 			),
-		(error) => error.name === "SpecError" && error.message.includes("SPARE_API_KEY"),
+		(error) => error.name === "SpecError" && error.message.includes("GATEWAY_SPARE_API_KEY"),
 	);
 });
 
@@ -148,16 +162,16 @@ test("unreferenced compatible entries still become provider entries", () => {
 			primary: "litellm/glm-5.3-flash",
 			fallbacks: [],
 			compatible: [
-				{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "LITELLM_API_KEY" },
-				{ name: "spare", baseUrl: "http://spare:4000", apiKeyEnv: "SPARE_API_KEY" },
+				{ name: "litellm", baseUrl: "http://litellm:4000", apiKeyEnv: "GATEWAY_LITELLM_API_KEY" },
+				{ name: "spare", baseUrl: "http://spare:4000", apiKeyEnv: "GATEWAY_SPARE_API_KEY" },
 			],
 		}),
-		{ agentDir, env: { ...LITELLM_ENV, SPARE_API_KEY: "sk-spare" } },
+		{ agentDir, env: { ...LITELLM_ENV, GATEWAY_SPARE_API_KEY: "sk-spare" } },
 	);
 
 	assert.deepEqual(modelsJson.providers["spare"], {
 		baseUrl: "http://spare:4000",
-		apiKey: "$SPARE_API_KEY",
+		apiKey: "$GATEWAY_SPARE_API_KEY",
 		api: "openai-completions",
 		models: [],
 	});
@@ -171,8 +185,11 @@ test("the written file lands at agentDir/models.json with no resolved secret val
 	const file = join(agentDir, "models.json");
 	const written = JSON.parse(readFileSync(file, "utf8"));
 	assert.deepEqual(written, modelsJson);
-	assert.equal(written.providers["litellm"].apiKey, "$LITELLM_API_KEY");
-	assert.equal(written.providers["litellm"].apiKey.includes(LITELLM_ENV.LITELLM_API_KEY), false);
+	assert.equal(written.providers["litellm"].apiKey, "$GATEWAY_LITELLM_API_KEY");
+	assert.equal(
+		written.providers["litellm"].apiKey.includes(LITELLM_ENV.GATEWAY_LITELLM_API_KEY),
+		false,
+	);
 
 	// writeJson's tmp+rename leaves no residue: models.json is the only file present.
 	assert.deepEqual(readdirSync(agentDir), ["models.json"]);

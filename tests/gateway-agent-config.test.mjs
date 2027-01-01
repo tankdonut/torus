@@ -180,7 +180,7 @@ test("agent-settings carries memory roots and approvals fields from the spec", (
 		approvals: {
 			gatedTools: ["bash"],
 			timeoutMs: 120000,
-			topicEnv: "APPROVALS_TOPIC_ID",
+			topicEnv: "GATEWAY_TELEGRAM_TOPIC_APPROVALS",
 			severity: "high",
 		},
 	};
@@ -192,7 +192,11 @@ test("agent-settings carries memory roots and approvals fields from the spec", (
 				journal: join(dataRoot, "workspace", "journal"),
 			},
 		},
-		approvals: { gatedTools: ["bash"], timeoutMs: 120000, topicEnv: "APPROVALS_TOPIC_ID" },
+		approvals: {
+			gatedTools: ["bash"],
+			timeoutMs: 120000,
+			topicEnv: "GATEWAY_TELEGRAM_TOPIC_APPROVALS",
+		},
 	});
 	assert.deepEqual(readJson(join(agentDir, "gateway-agent.json")), written.settings);
 });

@@ -2,7 +2,7 @@
 name: daily-journal
 cron: 2 9 * * *
 deliver: announce
-topic-env: TELEGRAM_TOPIC_DAILY
+topic-env: GATEWAY_TELEGRAM_TOPIC_DAILY
 tools: read,write,edit,exec,memory_search
 ---
 

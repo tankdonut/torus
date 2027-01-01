@@ -254,14 +254,14 @@ test("fixture valid.json loads to the expected typed shape", () => {
 		primary: "glm-5.3-flash",
 		fallbacks: ["glm-5.3"],
 		compatible: [
-			{ name: "litellm", baseUrl: `${DATA}/models/litellm`, apiKeyEnv: "LITELLM_API_KEY" },
+			{ name: "litellm", baseUrl: `${DATA}/models/litellm`, apiKeyEnv: "GATEWAY_LITELLM_API_KEY" },
 		],
 	});
 	assert.deepEqual(spec.channel, {
 		botToken: "fixture-bot-token",
 		dmAllowlist: ["100", "200"],
 		groups: { "-42": { requireMention: true, allowFrom: ["100"] } },
-		topics: { alerts: { topicEnv: "ALERTS_TOPIC_ID" } },
+		topics: { alerts: { topicEnv: "GATEWAY_TELEGRAM_TOPIC_ALERTS" } },
 		mediaMaxMb: 20,
 	});
 	assert.deepEqual(spec.memory, { search: { enabled: true, extraPaths: [`${DATA}/docs`] } });
@@ -285,7 +285,7 @@ test("fixture valid.json loads to the expected typed shape", () => {
 	assert.deepEqual(spec.approvals, {
 		gatedTools: ["bash"],
 		timeoutMs: 120000,
-		topicEnv: "APPROVALS_TOPIC_ID",
+		topicEnv: "GATEWAY_TELEGRAM_TOPIC_APPROVALS",
 		severity: "high",
 	});
 	assert.deepEqual(spec.automations, {

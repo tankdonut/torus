@@ -3,6 +3,6 @@
 	"agent": { "name": "fixture-agent" },
 	"model": { "primary": "glm-5.3-flash" },
 	"channels": {
-		"telegram": { "botToken": "{env:TELEGRAM_BOT_TOKEN}" }
+		"telegram": { "botToken": "{env:GATEWAY_TELEGRAM_BOT_TOKEN}" }
 	}
 }

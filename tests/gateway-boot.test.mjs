@@ -104,8 +104,8 @@ test("a missing seed source aborts the boot naming the path", async () => {
 test("boot writes a spec {env:NAME} mcp header as an engine env reference with no secret at rest", async () => {
 	const data = newData();
 	const dummy = "boot-test-dummy-token";
-	const prev = process.env.TEST_MCP_TOKEN;
-	process.env.TEST_MCP_TOKEN = dummy;
+	const prev = process.env.GATEWAY_TEST_MCP_TOKEN;
+	process.env.GATEWAY_TEST_MCP_TOKEN = dummy;
 	let handle;
 	try {
 		handle = await startGateway({
@@ -119,14 +119,17 @@ test("boot writes a spec {env:NAME} mcp header as an engine env reference with n
 		const onDisk = readFileSync(join(data, "agent", "mcp.json"), "utf8");
 		assert.equal(
 			JSON.parse(onDisk).mcpServers.search.headers.Authorization,
-			`Bearer ${dollarRef("TEST_MCP_TOKEN")}`,
+			`Bearer ${dollarRef("GATEWAY_TEST_MCP_TOKEN")}`,
 			"the agent-dir writer must rewrite the spec token into the engine's reference form",
 		);
-		assert.ok(onDisk.includes(dollarRef("TEST_MCP_TOKEN")), "the reference form reaches disk");
+		assert.ok(
+			onDisk.includes(dollarRef("GATEWAY_TEST_MCP_TOKEN")),
+			"the reference form reaches disk",
+		);
 		assert.ok(!onDisk.includes(dummy), "the resolved secret must appear nowhere in the file");
 	} finally {
-		if (prev === undefined) delete process.env.TEST_MCP_TOKEN;
-		else process.env.TEST_MCP_TOKEN = prev;
+		if (prev === undefined) delete process.env.GATEWAY_TEST_MCP_TOKEN;
+		else process.env.GATEWAY_TEST_MCP_TOKEN = prev;
 		if (handle !== undefined) await handle.close();
 	}
 });

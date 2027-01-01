@@ -6,7 +6,7 @@
 		{
 			"name": "search",
 			"url": "https://search.example.invalid/mcp",
-			"headers": { "Authorization": "Bearer {env:TEST_MCP_TOKEN}" }
+			"headers": { "Authorization": "Bearer {env:GATEWAY_TEST_MCP_TOKEN}" }
 		}
 	]
 }

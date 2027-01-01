@@ -23,9 +23,9 @@ curl http://127.0.0.1:4748/health
 
 Zero environment is a valid state: without Telegram tokens the channel starts
 inert (the `botToken` presence exception) and the gateway stays healthy;
-without `LITELLM_API_KEY` the fixture boots on the engine's default model
+without `GATEWAY_LITELLM_API_KEY` the fixture boots on the engine's default model
 chain. The fixture's guarded MCP entry stays dropped while
-`MCP_GATEWAY_TOKEN` is unset.
+`GATEWAY_MCP_TOKEN` is unset.
 
 ## The three boot proofs
 
@@ -45,8 +45,8 @@ chain. The fixture's guarded MCP entry stays dropped while
 
 ## Going live on Telegram
 
-1. Create a bot, put its token in `TELEGRAM_GATEWAY_BOT_TOKEN`, and your
-   user id in `TELEGRAM_GATEWAY_ALLOWLIST_ID` (comma-separated for several).
+1. Create a bot, put its token in `GATEWAY_TELEGRAM_BOT_TOKEN`, and your
+   user id in `GATEWAY_TELEGRAM_ALLOWLIST_ID` (comma-separated for several).
 2. `docker compose -f deploy/compose/compose.agent.yml up -d gateway` again;
    the channel leaves the inert state.
 3. Operator smoke: message the bot on an allowlisted account; the reply
@@ -64,11 +64,11 @@ upstream keys in its config), then add to `agent/spec.json`:
   "primary": "litellm/gateway-model",
   "fallbacks": [],
   "compatible": [
-    { "name": "litellm", "baseUrl": "http://litellm:4000", "apiKeyEnv": "LITELLM_API_KEY" }
+    { "name": "litellm", "baseUrl": "http://litellm:4000", "apiKeyEnv": "GATEWAY_LITELLM_API_KEY" }
   ]
 }
 ```
 
-and set `LITELLM_API_KEY` in the environment. The boot fails loud naming the
+and set `GATEWAY_LITELLM_API_KEY` in the environment. The boot fails loud naming the
 variable if it is missing. Pin the sidecar image by digest for production;
 pin `ghcr.io/tankdonut/torus` to a release tag (never `latest`).

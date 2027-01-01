@@ -16,15 +16,15 @@ services:
     environment:
       # Telegram: both unset keeps the channel inert (botToken presence
       # exception) and the gateway healthy. Set them to go live.
-      TELEGRAM_GATEWAY_BOT_TOKEN: ${TELEGRAM_GATEWAY_BOT_TOKEN:-}
-      TELEGRAM_GATEWAY_ALLOWLIST_ID: ${TELEGRAM_GATEWAY_ALLOWLIST_ID:-}
+      GATEWAY_TELEGRAM_BOT_TOKEN: ${GATEWAY_TELEGRAM_BOT_TOKEN:-}
+      GATEWAY_TELEGRAM_ALLOWLIST_ID: ${GATEWAY_TELEGRAM_ALLOWLIST_ID:-}
       # Model layer: the fixture boots on the engine's default chain with no
       # environment. Adding the litellm model section to the spec (see README)
       # requires this key at boot (fail-loud when missing).
-      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      GATEWAY_LITELLM_API_KEY: ${GATEWAY_LITELLM_API_KEY:-}
       # MCP: the fixture's guarded mcp entry stays dropped while this is
       # unset, and ships with the spec's other headers when set.
-      MCP_GATEWAY_TOKEN: ${MCP_GATEWAY_TOKEN:-}
+      GATEWAY_MCP_TOKEN: ${GATEWAY_MCP_TOKEN:-}
     healthcheck:
       # Mirrors the image's Dockerfile HEALTHCHECK. If you override --port,
       # override this probe's port to match.
@@ -37,7 +37,7 @@ services:
 
   litellm:
     image: ghcr.io/berriai/litellm:main-stable
-    # Pin by digest for production. Point LITELLM_API_KEY at your upstream
+    # Pin by digest for production. Point GATEWAY_LITELLM_API_KEY at your upstream
     # (the sidecar owns failover between upstream providers).
     profiles: ["litellm"]
     ports:

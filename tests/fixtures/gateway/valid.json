@@ -5,7 +5,7 @@
 		"primary": "glm-5.3-flash",
 		"fallbacks": ["glm-5.3"],
 		"compatible": [
-			{ "name": "litellm", "baseUrl": "{data}/models/litellm", "apiKeyEnv": "LITELLM_API_KEY" }
+			{ "name": "litellm", "baseUrl": "{data}/models/litellm", "apiKeyEnv": "GATEWAY_LITELLM_API_KEY" }
 		]
 	},
 	"channel": {
@@ -14,7 +14,7 @@
 		"groups": {
 			"-42": { "requireMention": true, "allowFrom": ["100"] }
 		},
-		"topics": { "alerts": { "topicEnv": "ALERTS_TOPIC_ID" } },
+		"topics": { "alerts": { "topicEnv": "GATEWAY_TELEGRAM_TOPIC_ALERTS" } },
 		"mediaMaxMb": 20
 	},
 	"memory": { "search": { "enabled": true, "extraPaths": ["{data}/docs"] } },
@@ -36,7 +36,7 @@
 	"approvals": {
 		"gatedTools": ["bash"],
 		"timeoutMs": 120000,
-		"topicEnv": "APPROVALS_TOPIC_ID",
+		"topicEnv": "GATEWAY_TELEGRAM_TOPIC_APPROVALS",
 		"severity": "high"
 	},
 	"automations": {

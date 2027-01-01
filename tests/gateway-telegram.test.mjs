@@ -256,8 +256,8 @@ test("handler errors are logged with the bot token scrubbed", async () => {
 });
 
 test("topic-env targets resolve at start; missing or non-numeric env goes inert", async () => {
-	process.env["TELEGRAM_TOPIC_APPROVALS"] = "77";
-	process.env["TELEGRAM_TOPIC_BAD"] = "not-a-number";
+	process.env["GATEWAY_TELEGRAM_TOPIC_APPROVALS"] = "77";
+	process.env["GATEWAY_TELEGRAM_TOPIC_BAD"] = "not-a-number";
 	let output = "";
 	try {
 		output = await captureStderr(() => {
@@ -265,9 +265,9 @@ test("topic-env targets resolve at start; missing or non-numeric env goes inert"
 				config: config({
 					botToken: null,
 					topics: {
-						approvals: { topicEnv: "TELEGRAM_TOPIC_APPROVALS" },
-						daily: { topicEnv: "TELEGRAM_TOPIC_DAILY" },
-						bad: { topicEnv: "TELEGRAM_TOPIC_BAD" },
+						approvals: { topicEnv: "GATEWAY_TELEGRAM_TOPIC_APPROVALS" },
+						daily: { topicEnv: "GATEWAY_TELEGRAM_TOPIC_DAILY" },
+						bad: { topicEnv: "GATEWAY_TELEGRAM_TOPIC_BAD" },
 					},
 				}),
 				onInbound: () => {},
@@ -275,12 +275,12 @@ test("topic-env targets resolve at start; missing or non-numeric env goes inert"
 			assert.deepEqual(handle.topics, { approvals: "77" });
 		});
 	} finally {
-		delete process.env["TELEGRAM_TOPIC_APPROVALS"];
-		delete process.env["TELEGRAM_TOPIC_BAD"];
+		delete process.env["GATEWAY_TELEGRAM_TOPIC_APPROVALS"];
+		delete process.env["GATEWAY_TELEGRAM_TOPIC_BAD"];
 	}
-	assert.match(output, /topic "daily" target inert: TELEGRAM_TOPIC_DAILY is unset/);
+	assert.match(output, /topic "daily" target inert: GATEWAY_TELEGRAM_TOPIC_DAILY is unset/);
 	assert.match(
 		output,
-		/topic "bad" target inert: TELEGRAM_TOPIC_BAD does not hold a numeric topic id/,
+		/topic "bad" target inert: GATEWAY_TELEGRAM_TOPIC_BAD does not hold a numeric topic id/,
 	);
 });
