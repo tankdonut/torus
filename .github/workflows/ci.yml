@@ -224,20 +224,20 @@ jobs:
       - name: Dev gate inside the image
         run: |
           docker run --rm \
-            --entrypoint bash \
+            --entrypoint /usr/local/bin/torus-entrypoint.sh \
             --user 0 \
             --security-opt seccomp=unconfined \
             --security-opt apparmor=unconfined \
             --security-opt systempaths=unconfined \
-            -e CI_UID="$(id -u)" \
-            -e CI_GID="$(id -g)" \
+            -e TORUS_RUN_UID="$(id -u)" \
+            -e TORUS_RUN_GID="$(id -g)" \
             -e HOME=/tmp/torus-home \
             -e CI=1 \
             -e HUSKY=0 \
             -v "$GITHUB_WORKSPACE":/workspace \
             -w /workspace \
             torus:ci \
-            -lc 'echo "ci:x:${CI_UID}:${CI_GID}::/tmp/torus-home:/bin/bash" >> /etc/passwd && exec setpriv --reuid "$CI_UID" --regid "$CI_GID" --clear-groups bash -lc "./make.sh dev-gate"'
+            bash -lc "./make.sh dev-gate"
 
   # The kagent harness adapter: Go vet + tests, then a compile of the
   # builder stage only. The runtime stage's FROM has no default (the
@@ -342,20 +342,20 @@ jobs:
       - name: Dev gate inside the image
         run: |
           docker run --rm \
-            --entrypoint bash \
+            --entrypoint /usr/local/bin/torus-entrypoint.sh \
             --user 0 \
             --security-opt seccomp=unconfined \
             --security-opt apparmor=unconfined \
             --security-opt systempaths=unconfined \
-            -e CI_UID="$(id -u)" \
-            -e CI_GID="$(id -g)" \
+            -e TORUS_RUN_UID="$(id -u)" \
+            -e TORUS_RUN_GID="$(id -g)" \
             -e HOME=/tmp/torus-home \
             -e CI=1 \
             -e HUSKY=0 \
             -v "$GITHUB_WORKSPACE":/workspace \
             -w /workspace \
             torus:ci \
-            -lc 'echo "ci:x:${CI_UID}:${CI_GID}::/tmp/torus-home:/bin/bash" >> /etc/passwd && exec setpriv --reuid "$CI_UID" --regid "$CI_GID" --clear-groups bash -lc "./make.sh dev-gate"'
+            bash -lc "./make.sh dev-gate"
 
   # Native arm64 runner (free for public repos) — no QEMU emulation tax. Runs
   # parallel with the amd64 job; its digest is only ever tagged by

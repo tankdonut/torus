@@ -256,10 +256,12 @@ ENV TORUS_ROOT=/opt/torus
 # empty stub — embedded-payload resolution is unreachable in an
 # uncompiled launcher, and the stub keeps it node-parseable.
 USER root
+COPY runtime/bin/entrypoint.sh /usr/local/bin/torus-entrypoint.sh
 RUN set -eux; \
     printf 'export const PAYLOAD_TREE = null;\nexport const payloadFiles = [];\n' \
         > /opt/torus/runtime/bin/payload-assets.mjs; \
-    ln -s /opt/torus/runtime/bin/torus.mjs /usr/local/bin/torus
+    ln -s /opt/torus/runtime/bin/torus.mjs /usr/local/bin/torus; \
+    chmod 0755 /usr/local/bin/torus-entrypoint.sh
 USER torus
 WORKDIR /workspace
 USER torus
@@ -267,6 +269,10 @@ USER torus
 # (4748). A container that overrides --port needs a matching override;
 # non-gateway containers stay unhealthy since nothing serves the route.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD node -e "fetch('http://127.0.0.1:4748/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-# tini is PID 1: it reaps the grandchildren a session's process tree leaves
-# behind. node as PID 1 does not (verified: ten orphans, ten zombies).
-ENTRYPOINT ["tini", "--", "torus"]
+# The entrypoint wrapper pre-stages a root start (a declared TORUS_RUN_UID +
+# TORUS_RUN_GID gets a passwd entry and a setpriv drop) and execs tini with
+# the container command, so tini stays PID 1 reaping grandchildren. The
+# default command is baked into the ENTRYPOINT — the Dockerfile carries no
+# CMD — so bare `docker run` execs `tini -- torus` and appended arguments
+# ride along as argv.
+ENTRYPOINT ["/usr/local/bin/torus-entrypoint.sh", "torus"]

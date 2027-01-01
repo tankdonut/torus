@@ -41,6 +41,7 @@ Rows carrying a config key also read that key from the [unified config](#the-uni
 | `TORUS_PI_BIN` | launcher | Explicit engine binary path (overrides `node_modules/.bin/pi`) |
 | `TORUS_BOOTSTRAP` | launcher | `network` = bootstrap the payload's dependencies over npm instead of extracting the binary's bundled dependency tree (the default; binaries boot offline) |
 | `TORUS_ROOT` | launcher → registry | Payload root override (source layout otherwise) |
+| `TORUS_RUN_UID` / `TORUS_RUN_GID` | image entrypoint wrapper (not a torus process) | Declared run identity for a container started as root: with both set, the image's entrypoint appends a `torus-run` passwd entry for the uid when none exists (home from `HOME`, else `/tmp/torus-home`) and drops to it via setpriv before exec'ing `tini --` with the container command; exactly one of the two set exits nonzero naming the missing variable. Root without the pair and non-root starts ignore them |
 | `TORUS_ENGINE` | launcher sets, ui reads | Engine tag (display) |
 | `TORUS_ENGINE_BIN` | launcher sets, roster/engine-child read | Engine binary for child spawns |
 | `TORUS_ENGINE_CHILD` | engine-child sets, worktrees + work read | Marks delegated children; gates worktree tool registration (internal) |

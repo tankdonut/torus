@@ -6,8 +6,8 @@ torus ships as a prebuilt multi-arch image (`linux/amd64` + `linux/arm64`) on GH
 | ------ | ------- |
 | Payload | baked at `/opt/torus` (`TORUS_ROOT`) with npm deps and the pinned pi engine; containers boot offline |
 | Base image | `.tool-versions`-pinned `node:*-slim`, pulled via `mirror.gcr.io` (avoids Docker Hub rate limits) |
-| Runs as | non-root user `torus` (uid 1000), `WORKDIR /workspace` |
-| Env / entrypoint | `TERM=xterm-256color`, `LANG=C.UTF-8`; `ENTRYPOINT tini -- torus` |
+| Runs as | non-root user `torus` (uid 1000), `WORKDIR /workspace`; a root start with `TORUS_RUN_UID` + `TORUS_RUN_GID` lands as that uid with a resolvable passwd entry: the entrypoint wrapper appends it (name `torus-run`, home from `HOME` else `/tmp/torus-home`) and drops to it via setpriv before tini |
+| Env / entrypoint | `TERM=xterm-256color`, `LANG=C.UTF-8`; `ENTRYPOINT /usr/local/bin/torus-entrypoint.sh torus`: the wrapper pre-stages a root start, then execs `tini --` with the container command, so anything after the image name still reaches torus as argv; run a different command through the same pre-stage with `--entrypoint /usr/local/bin/torus-entrypoint.sh` |
 | Tags | `latest` on merges to main; `X.Y.Z` and `X.Y` immutable on version tags |
 
 ## Quickstart

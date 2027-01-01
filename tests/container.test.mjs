@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+const entrypointSh = readFileSync(path.join(root, "runtime", "bin", "entrypoint.sh"), "utf8");
 const kagentDockerfile = readFileSync(path.join(root, "adapters", "kagent", "Dockerfile"), "utf8");
 const toolVersions = readFileSync(path.join(root, ".tool-versions"), "utf8");
 const dockerignore = readFileSync(path.join(root, ".dockerignore"), "utf8");
@@ -139,15 +140,69 @@ test("container: runtime-stage apt install ships every agent runtime dep", () =>
 	}
 });
 
-test("container: Dockerfile keeps torus entrypoint, non-root user, no build-stage npmrc", () => {
+test("container: Dockerfile keeps the wrapper entrypoint, non-root user, no CMD, no build-stage npmrc", () => {
+	// The wrapper owns the root pre-stage; the default command is baked into
+	// the ENTRYPOINT, so bare `docker run` execs `tini -- torus` through it
+	// and appended arguments ride along as argv. No CMD line: the kagent
+	// image inherits the base's entrypoint shape, never a default command.
 	assert.ok(
-		dockerfile.includes('ENTRYPOINT ["tini", "--", "torus"]'),
-		'Dockerfile must keep ENTRYPOINT ["tini", "--", "torus"]',
+		dockerfile.includes('ENTRYPOINT ["/usr/local/bin/torus-entrypoint.sh", "torus"]'),
+		'Dockerfile must keep ENTRYPOINT ["/usr/local/bin/torus-entrypoint.sh", "torus"]',
+	);
+	assert.ok(
+		dockerfile.includes("COPY runtime/bin/entrypoint.sh /usr/local/bin/torus-entrypoint.sh"),
+		"the entrypoint wrapper must be baked at /usr/local/bin/torus-entrypoint.sh",
+	);
+	assert.ok(
+		!dockerfile.includes("COPY --chmod"),
+		"the wrapper's executable bit must come from a plain RUN chmod 0755 — COPY --chmod is BuildKit-only and the plain docker build path must keep working",
+	);
+	const runtimeStage = dockerfile.slice(dockerfile.lastIndexOf("FROM "));
+	assert.ok(
+		runtimeStage.includes("chmod 0755 /usr/local/bin/torus-entrypoint.sh"),
+		"the runtime stage must chmod 0755 the baked entrypoint wrapper",
 	);
 	assert.ok(/^USER torus$/m.test(dockerfile), "Dockerfile must set USER torus");
 	assert.ok(
+		!/^CMD/m.test(dockerfile),
+		"the Dockerfile must carry no CMD line — the default command lives in the ENTRYPOINT",
+	);
+	assert.ok(
 		!dockerfile.includes("./make.sh npmrc"),
 		"the build stage must not generate a .npmrc — the payload ships none and its npm ci passes --legacy-peer-deps explicitly",
+	);
+	// The wrapper reads the declared-uid pair (set-ness via the \${VAR+x}
+	// expansion, so empty values behave as set and non-numeric values surface
+	// setpriv's failure).
+	assert.ok(
+		entrypointSh.includes("TORUS_RUN_UID+x") && entrypointSh.includes("TORUS_RUN_GID+x"),
+		"the entrypoint wrapper must read TORUS_RUN_UID and TORUS_RUN_GID via their x-expansions",
+	);
+	assert.ok(
+		entrypointSh.includes(
+			'exec setpriv --reuid "$TORUS_RUN_UID" --regid "$TORUS_RUN_GID" --clear-groups tini -- "$@"',
+		),
+		"a declared root start must drop privileges via setpriv and exec into tini (tini stays PID 1)",
+	);
+	// Root without the pair keeps today's shape (tini as root, caller-owned
+	// drop); every other identity execs tini directly.
+	assert.ok(
+		entrypointSh.includes('exec tini -- "$@"'),
+		"the no-pair and non-root paths must exec tini with the container command unchanged",
+	);
+	// A half-present pair exits nonzero naming the missing variable before any
+	// launcher work (the passwd append and setpriv both live after the guard).
+	for (const missing of ["TORUS_RUN_UID is missing", "TORUS_RUN_GID is missing"]) {
+		assert.ok(
+			entrypointSh.includes(missing),
+			`a half-present pair must exit nonzero naming the missing variable (${missing})`,
+		);
+	}
+	const guardAt = entrypointSh.indexOf("is missing");
+	const appendAt = entrypointSh.indexOf(">> /etc/passwd");
+	assert.ok(
+		guardAt !== -1 && appendAt !== -1 && guardAt < appendAt,
+		"the half-pair guard must sit before the passwd append — the failure path does no launcher work",
 	);
 });
 
@@ -637,20 +692,26 @@ test("container: both amd64 jobs run the dev gate inside the image", () => {
 		);
 		for (const fragment of [
 			"./make.sh dev-gate",
-			"--entrypoint bash",
+			"--entrypoint /usr/local/bin/torus-entrypoint.sh",
 			"--user 0",
-			'-e CI_UID="$(id -u)"',
-			'-e CI_GID="$(id -g)"',
+			'-e TORUS_RUN_UID="$(id -u)"',
+			'-e TORUS_RUN_GID="$(id -g)"',
 			"-e HOME=/tmp/torus-home",
 			"-e CI=1",
 			"-e HUSKY=0",
 			'-v "$GITHUB_WORKSPACE":/workspace',
 			"-w /workspace",
-			'echo "ci:x:${CI_UID}:${CI_GID}::/tmp/torus-home:/bin/bash" >> /etc/passwd',
-			"exec setpriv --reuid",
-			'-lc "./make.sh dev-gate"',
+			'bash -lc "./make.sh dev-gate"',
 		]) {
 			assert.ok(job.includes(fragment), `${name}'s dev gate step must carry ${fragment}`);
+		}
+		// The wrapper owns the pre-stage: the step no longer appends passwd
+		// entries, setprivs, or bypasses the entrypoint with bash.
+		for (const banned of [">> /etc/passwd", "setpriv", "--entrypoint bash"]) {
+			assert.ok(
+				!job.includes(banned),
+				`${name}'s dev gate step must not carry ${banned} — the entrypoint wrapper owns the pre-stage`,
+			);
 		}
 		assert.ok(
 			/actions\/checkout@[^\n]*\n {8}with:\n {10}fetch-depth: 0/.test(job),
