@@ -39,6 +39,15 @@ const SPEC_VERSION_SUPPORTED = 1;
 
 const SINGLE_ENV_TOKEN = /^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/;
 
+/** Settled streaming defaults; `resolveStreamingConfig` copies from here. */
+const STREAMING_DEFAULTS: ResolvedStreaming = {
+	mode: "off",
+	labels: ["Working"],
+	maxLines: 8,
+	maxLineChars: 120,
+	toolProgress: false,
+};
+
 const ROOT_KEYS: readonly string[] = [
 	"specVersion",
 	"agent",
@@ -59,9 +68,18 @@ const CHANNEL_KEYS: readonly string[] = [
 	"groups",
 	"topics",
 	"mediaMaxMb",
+	"streaming",
 ];
 const GROUP_KEYS: readonly string[] = ["requireMention", "allowFrom"];
 const TOPIC_KEYS: readonly string[] = ["topicEnv"];
+const STREAMING_KEYS: readonly string[] = ["mode", "progress"];
+const STREAMING_PROGRESS_KEYS: readonly string[] = [
+	"label",
+	"labels",
+	"maxLines",
+	"maxLineChars",
+	"toolProgress",
+];
 const MEMORY_KEYS: readonly string[] = ["search"];
 const SEARCH_KEYS: readonly string[] = ["enabled", "extraPaths"];
 const MCP_KEYS: readonly string[] = [
@@ -112,6 +130,26 @@ export interface ChannelTopicSpec {
 	topicEnv: string;
 }
 
+/** `channel.streaming.progress`: presentation knobs for progress streaming. */
+export interface StreamingProgressSpec {
+	/** A single label, `false` to hide the label, or unset for the label pool. */
+	label?: string | false;
+	/** Label pool used when `label` is unset; the default pool is `["Working"]`. */
+	labels?: string[];
+	/** Maximum rendered progress lines. */
+	maxLines?: number;
+	/** Maximum characters per rendered progress line. */
+	maxLineChars?: number;
+	/** Whether tool activity surfaces in the progress stream. */
+	toolProgress?: boolean;
+}
+
+/** `channel.streaming`: progress streaming config; `mode` defaults to "off". */
+export interface StreamingSpec {
+	mode?: "off" | "progress";
+	progress?: StreamingProgressSpec;
+}
+
 export interface ChannelSpec {
 	/** Resolved token, or `null` when the channel is inert (no credentials configured or the referenced env variable is unset). */
 	botToken: string | null;
@@ -119,6 +157,18 @@ export interface ChannelSpec {
 	groups: Record<string, ChannelGroupSpec>;
 	topics: Record<string, ChannelTopicSpec>;
 	mediaMaxMb?: number;
+	/** Present only when the spec declares it; defaults settle through `resolveStreamingConfig`. */
+	streaming?: StreamingSpec;
+}
+
+/** Streaming config with every default settled; the shape session-side consumers read. */
+export interface ResolvedStreaming {
+	mode: "off" | "progress";
+	/** The label pool; an empty pool hides the label (the renderer decides how). */
+	labels: string[];
+	maxLines: number;
+	maxLineChars: number;
+	toolProgress: boolean;
 }
 
 export interface MemorySearchSpec {
@@ -245,6 +295,12 @@ function expectNumber(value: unknown, path: string): number {
 function expectPositiveNumber(value: unknown, path: string): number {
 	const num = expectNumber(value, path);
 	if (num <= 0) fail(path, "expected a positive number");
+	return num;
+}
+
+function expectPositiveInteger(value: unknown, path: string): number {
+	const num = expectNumber(value, path);
+	if (!Number.isInteger(num) || num <= 0) fail(path, "expected a positive integer");
 	return num;
 }
 
@@ -493,7 +549,99 @@ function resolveChannel(value: unknown, ctx: LoadCtx, warnings: string[]): Chann
 	if (obj["mediaMaxMb"] !== undefined) {
 		channel.mediaMaxMb = expectPositiveNumber(obj["mediaMaxMb"], "channel.mediaMaxMb");
 	}
+	if (obj["streaming"] !== undefined) {
+		channel.streaming = resolveStreaming(obj["streaming"], ctx);
+	}
 	return channel;
+}
+
+function resolveStreaming(value: unknown, ctx: LoadCtx): StreamingSpec {
+	const obj = expectObject(value, "channel.streaming", STREAMING_KEYS);
+	const streaming: StreamingSpec = {};
+	if (obj["mode"] !== undefined) {
+		const mode = expectString(obj["mode"], "channel.streaming.mode", { nonEmpty: true });
+		if (mode !== "off" && mode !== "progress") {
+			fail("channel.streaming.mode", `unknown mode "${mode}" (expected "off" or "progress")`);
+		}
+		streaming.mode = mode;
+	}
+	if (obj["progress"] !== undefined) {
+		const progress = expectObject(
+			obj["progress"],
+			"channel.streaming.progress",
+			STREAMING_PROGRESS_KEYS,
+		);
+		const out: StreamingProgressSpec = {};
+		if (progress["label"] !== undefined) {
+			const label = progress["label"];
+			if (label === false) {
+				out.label = false;
+			} else if (typeof label === "string") {
+				out.label = ctx.resolve(
+					expectString(label, "channel.streaming.progress.label", { nonEmpty: true }),
+					"channel.streaming.progress.label",
+				);
+			} else {
+				fail("channel.streaming.progress.label", "expected a string or false");
+			}
+		}
+		if (progress["labels"] !== undefined) {
+			out.labels = expectStringArray(progress["labels"], "channel.streaming.progress.labels", {
+				nonEmpty: true,
+			}).map((item, i) => ctx.resolve(item, `channel.streaming.progress.labels[${i}]`));
+		}
+		if (progress["maxLines"] !== undefined) {
+			out.maxLines = expectPositiveInteger(
+				progress["maxLines"],
+				"channel.streaming.progress.maxLines",
+			);
+		}
+		if (progress["maxLineChars"] !== undefined) {
+			out.maxLineChars = expectPositiveInteger(
+				progress["maxLineChars"],
+				"channel.streaming.progress.maxLineChars",
+			);
+		}
+		if (progress["toolProgress"] !== undefined) {
+			out.toolProgress = expectBool(
+				progress["toolProgress"],
+				"channel.streaming.progress.toolProgress",
+			);
+		}
+		streaming.progress = out;
+	}
+	return streaming;
+}
+
+/**
+ * Resolve a loaded channel's streaming config with every default settled:
+ * `mode` defaults to "off", so a spec without a streaming section (or without
+ * a channel) resolves exactly as before; a string `label` pins a one-label
+ * pool, `label: false` resolves an empty pool (the renderer decides how to
+ * hide the label), and `labels` overrides the default pool only when `label`
+ * is unset.
+ */
+export function resolveStreamingConfig(channel: ChannelSpec | undefined): ResolvedStreaming {
+	const resolved: ResolvedStreaming = {
+		...STREAMING_DEFAULTS,
+		labels: [...STREAMING_DEFAULTS.labels],
+	};
+	const streaming = channel?.streaming;
+	if (streaming === undefined) return resolved;
+	if (streaming.mode !== undefined) resolved.mode = streaming.mode;
+	const progress = streaming.progress;
+	if (progress === undefined) return resolved;
+	if (progress.label === false) {
+		resolved.labels = [];
+	} else if (typeof progress.label === "string") {
+		resolved.labels = [progress.label];
+	} else if (progress.labels !== undefined) {
+		resolved.labels = [...progress.labels];
+	}
+	if (progress.maxLines !== undefined) resolved.maxLines = progress.maxLines;
+	if (progress.maxLineChars !== undefined) resolved.maxLineChars = progress.maxLineChars;
+	if (progress.toolProgress !== undefined) resolved.toolProgress = progress.toolProgress;
+	return resolved;
 }
 
 function resolveMemory(value: unknown, ctx: LoadCtx, warnings: string[]): MemorySpec {

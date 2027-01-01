@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-const { SpecError, loadAgentSpec } = await import("../extensions/gateway/spec.ts");
+const { SpecError, loadAgentSpec, resolveStreamingConfig } = await import(
+	"../extensions/gateway/spec.ts"
+);
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "gateway");
 const DATA = "/tmp/gateway-agent-data";
@@ -298,4 +300,141 @@ test("fixture valid.json loads to the expected typed shape", () => {
 		skills: [`${DATA}/seed/skills`],
 		docs: [`${DATA}/seed/docs`],
 	});
+});
+
+function streamingSpec(streaming) {
+	const file = writeSpec({ ...baseSpec(), channel: { botToken: "t", streaming } });
+	return loadAgentSpec(file, { data: DATA }).spec.channel;
+}
+
+function defaultResolved() {
+	return { mode: "off", labels: ["Working"], maxLines: 8, maxLineChars: 120, toolProgress: false };
+}
+
+test("streaming section loads and resolves defaults for the unset keys", () => {
+	const channel = streamingSpec({ mode: "progress", progress: { maxLines: 4 } });
+	assert.deepEqual(channel.streaming, { mode: "progress", progress: { maxLines: 4 } });
+	assert.deepEqual(resolveStreamingConfig(channel), {
+		mode: "progress",
+		labels: ["Working"],
+		maxLines: 4,
+		maxLineChars: 120,
+		toolProgress: false,
+	});
+});
+
+test("a spec without a streaming section resolves mode off and every default", () => {
+	const file = writeSpec({ ...baseSpec(), channel: { botToken: "t" } });
+	const { spec } = loadAgentSpec(file, { data: DATA });
+	assert.equal(spec.channel.streaming, undefined);
+	assert.deepEqual(resolveStreamingConfig(spec.channel), defaultResolved());
+	assert.deepEqual(resolveStreamingConfig(undefined), defaultResolved());
+});
+
+test("streaming.mode: off loads; mode: block aborts quoting the offending value", () => {
+	const channel = streamingSpec({ mode: "off" });
+	assert.equal(channel.streaming.mode, "off");
+	assert.equal(resolveStreamingConfig(channel).mode, "off");
+
+	const file = writeSpec({
+		...baseSpec(),
+		channel: { botToken: "t", streaming: { mode: "block" } },
+	});
+	assert.throws(
+		() => loadAgentSpec(file, { data: DATA }),
+		(err) => {
+			assert.ok(err instanceof SpecError);
+			assert.equal(err.path, "channel.streaming.mode");
+			assert.match(err.message, /"block"/);
+			return true;
+		},
+	);
+});
+
+test("label and labels resolve to the settled label pool", () => {
+	const hidden = streamingSpec({ mode: "progress", progress: { label: false } });
+	assert.deepEqual(hidden.streaming.progress, { label: false });
+	assert.deepEqual(resolveStreamingConfig(hidden).labels, []);
+
+	const pinned = streamingSpec({ progress: { label: "Working", labels: ["A", "B"] } });
+	assert.deepEqual(resolveStreamingConfig(pinned).labels, ["Working"]);
+
+	const pool = streamingSpec({ progress: { labels: ["A", "B"] } });
+	assert.deepEqual(resolveStreamingConfig(pool).labels, ["A", "B"]);
+
+	const tokens = streamingSpec({ progress: { labels: ["{data}/label"] } });
+	assert.deepEqual(resolveStreamingConfig(tokens).labels, [`${DATA}/label`]);
+
+	const empty = writeSpec({
+		...baseSpec(),
+		channel: { botToken: "t", streaming: { progress: { labels: [""] } } },
+	});
+	assert.throws(
+		() => loadAgentSpec(empty, { data: DATA }),
+		specErrorAt("channel.streaming.progress.labels[0]"),
+	);
+});
+
+test("maxLines and maxLineChars reject zero, negatives, and fractions", () => {
+	for (const [key, value] of [
+		["maxLines", 0],
+		["maxLines", -1],
+		["maxLines", 1.5],
+		["maxLineChars", 0],
+		["maxLineChars", -1],
+		["maxLineChars", 1.5],
+	]) {
+		const file = writeSpec({
+			...baseSpec(),
+			channel: { botToken: "t", streaming: { progress: { [key]: value } } },
+		});
+		assert.throws(
+			() => loadAgentSpec(file, { data: DATA }),
+			specErrorAt(`channel.streaming.progress.${key}`),
+		);
+	}
+});
+
+test("toolProgress loads as a boolean and rejects other types", () => {
+	const channel = streamingSpec({ mode: "progress", progress: { toolProgress: true } });
+	assert.deepEqual(channel.streaming.progress, { toolProgress: true });
+	assert.equal(resolveStreamingConfig(channel).toolProgress, true);
+
+	const file = writeSpec({
+		...baseSpec(),
+		channel: { botToken: "t", streaming: { progress: { toolProgress: "yes" } } },
+	});
+	assert.throws(
+		() => loadAgentSpec(file, { data: DATA }),
+		specErrorAt("channel.streaming.progress.toolProgress"),
+	);
+});
+
+test("unknown keys anywhere under streaming abort the boot naming the path", () => {
+	const top = writeSpec({
+		...baseSpec(),
+		channel: { botToken: "t", streaming: { narration: true } },
+	});
+	assert.throws(
+		() => loadAgentSpec(top, { data: DATA }),
+		specErrorAt("channel.streaming.narration"),
+	);
+
+	const nested = writeSpec({
+		...baseSpec(),
+		channel: { botToken: "t", streaming: { progress: { commandText: "x" } } },
+	});
+	assert.throws(
+		() => loadAgentSpec(nested, { data: DATA }),
+		specErrorAt("channel.streaming.progress.commandText"),
+	);
+
+	const shape = writeSpec({
+		...baseSpec(),
+		channel: { botToken: "t", streaming: { progress: "fast" } },
+	});
+	assert.throws(
+		() => loadAgentSpec(shape, { data: DATA }),
+		specErrorAt("channel.streaming.progress"),
+	);
 });

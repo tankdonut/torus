@@ -40,7 +40,7 @@ A JSON file, fail-closed: an unknown key at any level aborts the boot naming the
 | --- | --- |
 | `agent` | `name` |
 | `model` | `primary`, `fallbacks`, `compatible[{name, baseUrl, apiKeyEnv}]` |
-| `channel` | `botToken`, `dmAllowlist`, `groups{<id>.{requireMention, allowFrom}}`, `topics{<name>.{topicEnv}}`, `mediaMaxMb` |
+| `channel` | `botToken`, `dmAllowlist`, `groups{<id>.{requireMention, allowFrom}}`, `topics{<name>.{topicEnv}}`, `mediaMaxMb`, `streaming{mode, progress{label, labels, maxLines, maxLineChars, toolProgress}}` |
 | `memory` | `search.{enabled, extraPaths}` |
 | `mcp[]` | `name`, `command` XOR `url`, `args`, `env`, `headers`, `if_env`, `timeout` |
 | `approvals` | `gatedTools`, `timeoutMs`, `topicEnv`, `severity` |
@@ -48,6 +48,21 @@ A JSON file, fail-closed: an unknown key at any level aborts the boot naming the
 | `seed` | `workspace`, `skills[]`, `docs[]` |
 
 `channel.botToken` is the defined presence exception: a `{env:VAR}` reference to an unset variable yields a warning and an inert channel instead of a boot error.
+
+`channel.streaming` turns progress streaming on for one deployment. The default is `mode: "off"`, so specs without the section boot unchanged. Keys, types, and defaults:
+
+| Key | Type | Default |
+| --- | --- | --- |
+| `streaming.mode` | `off` or `progress` | `off` |
+| `streaming.progress.label` | label text, or `false` to hide the label | unset |
+| `streaming.progress.labels` | list of label text | unset |
+| `streaming.progress.maxLines` | positive integer | `8` |
+| `streaming.progress.maxLineChars` | positive integer | `120` |
+| `streaming.progress.toolProgress` | boolean | `false` |
+
+A string `label` pins that one label. With `label` unset, `labels` replaces the default pool (`Working`). `label: false` hides the label.
+
+Label values resolve `{env:NAME}` and `{data}` tokens like other spec strings. Unknown keys and values outside those types abort the boot naming the JSON path.
 
 ### Model resolution
 
