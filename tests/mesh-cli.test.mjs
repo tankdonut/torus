@@ -162,7 +162,10 @@ test("happy path: resolves the id, delivers, and the listener injects the exact 
 	assert.ok(stdout.endsWith("session alpha-cli: delivered\n"), `stdout: ${JSON.stringify(stdout)}`);
 	assert.equal(stderr, "");
 	assert.equal(alpha.sent.length, 1);
-	assert.equal(alpha.sent[0].text, "hello");
+	assert.equal(
+		alpha.sent[0].text,
+		'[torus mesh] from "operator via torus message" (id: operator-cli)\n\nhello',
+	);
 	assert.deepEqual(alpha.sent[0].options, { deliverAs: "steer" });
 });
 
@@ -237,7 +240,10 @@ test("spawn-level: the real launcher dispatches torus message end to end", async
 	assert.equal(run.code, 0, `launcher failed: ${run.stderr}`);
 	assert.equal(run.stdout, "session spawn-cli: delivered\n");
 	assert.equal(spawn.sent.length, 1);
-	assert.equal(spawn.sent[0].text, "hello");
+	assert.equal(
+		spawn.sent[0].text,
+		'[torus mesh] from "operator via torus message" (id: operator-cli)\n\nhello',
+	);
 });
 
 test("torus --help documents the message verb", () => {

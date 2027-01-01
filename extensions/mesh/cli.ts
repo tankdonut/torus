@@ -60,7 +60,12 @@ export async function runMeshCli(argv: string[]): Promise<number> {
 		out(`refused: "${target}" matches several peers; pick one: ${candidates}`);
 		return 1;
 	}
-	const frames: MeshFrame[] = [{ type: "message", text }];
+	// The CLI is not itself a mesh peer, so there is no registry record to
+	// send: it identifies itself as the operator typing from a terminal, and
+	// the receiver renders that as its `[torus mesh] from` header.
+	const frames: MeshFrame[] = [
+		{ type: "message", text, from: { id: "operator-cli", title: "operator via torus message" } },
+	];
 	let delivered = 0;
 	for (const peer of resolution.peers) {
 		let result: SendResult;

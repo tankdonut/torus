@@ -24,6 +24,17 @@ test("every frame type round-trips through the NDJSON codec", () => {
 		{ type: "auth", token: "abc123" },
 		{ type: "ready" },
 		{ type: "message", text: "hello", summary: "a greeting", notice: true },
+		{
+			type: "message",
+			text: "attributed",
+			from: {
+				id: "peer-a",
+				title: "lead session",
+				kind: "interactive",
+				agent: "leader",
+				model: "glm-test",
+			},
+		},
 		{ type: "message", text: "plain" },
 		{ type: "subscribe-idle", requester: { id: "peer-a", sock: "/mesh/sockets/peer-a.sock" } },
 		{ type: "ack", status: "delivered" },
@@ -73,6 +84,13 @@ test("decode refuses frames that violate the schema", () => {
 	assert.throws(() => decodeFrame('{"type":"message","text":""}'), /text/);
 	assert.throws(() => decodeFrame('{"type":"message","text":"ok","notice":"yes"}'), /notice/);
 	assert.throws(() => decodeFrame('{"type":"message","text":"ok","summary":7}'), /summary/);
+	assert.throws(() => decodeFrame('{"type":"message","text":"ok","from":"peer-a"}'), /from/);
+	assert.throws(() => decodeFrame('{"type":"message","text":"ok","from":{}}'), /from/);
+	assert.throws(() => decodeFrame('{"type":"message","text":"ok","from":{"id":""}}'), /from/);
+	assert.throws(
+		() => decodeFrame('{"type":"message","text":"ok","from":{"id":"a","title":7}}'),
+		/from/,
+	);
 	assert.throws(() => decodeFrame('{"type":"ack"}'), /status/);
 	assert.throws(() => decodeFrame('{"type":"ack","status":"maybe"}'), /status/);
 	assert.throws(() => decodeFrame('{"type":"ack","status":"refused","reason":9}'), /reason/);

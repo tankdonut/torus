@@ -251,7 +251,10 @@ test("sendTo delivers a message frame and the listener injects the exact text", 
 	]);
 	assert.deepEqual(result, { outcome: "delivered" });
 	assert.equal(alpha.sent.length, 1);
-	assert.equal(alpha.sent[0].text, "hello across the mesh");
+	assert.equal(
+		alpha.sent[0].text,
+		"[torus mesh] message from a peer that did not identify itself\n\nhello across the mesh",
+	);
 	assert.deepEqual(alpha.sent[0].options, { deliverAs: "steer" });
 });
 

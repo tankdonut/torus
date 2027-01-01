@@ -10,7 +10,8 @@ import { after, test } from "node:test";
 // torus_message resolves a target (exact id, unique prefix, title, * for all
 // live peers), reports one outcome line per peer, refuses ambiguity with the
 // candidates, requires text unless notifyWhenIdle rides along, refuses
-// over-size text before any connect, and rides the requester identity on the
+// over-size text before any connect, rides the session's own registry
+// identity as the message frame's from, and rides the requester identity on the
 // subscribe-idle frame; /send reports usage on bare input and the delivery
 // outcome through ctx.ui.notify.
 //
@@ -199,7 +200,10 @@ test("torus_message to a live peer delivers the exact text as steer", async () =
 	assert.equal(text, "beta: delivered");
 	const sent = sentBy.get("beta");
 	assert.equal(sent.length, 1, "exactly one injection");
-	assert.equal(sent[0].text, "please check the failing test");
+	assert.equal(
+		sent[0].text,
+		"[torus mesh] message from a peer that did not identify itself\n\nplease check the failing test",
+	);
 	assert.deepEqual(sent[0].options, { deliverAs: "steer" });
 });
 
@@ -240,8 +244,14 @@ test("broadcast delivers one outcome line per live peer", async () => {
 	assert.equal(isError, false);
 	const lines = text.split("\n");
 	assert.deepEqual(lines, ["team-one: delivered", "team-two: delivered"]);
-	assert.equal(sentBy.get("team-one")[0]?.text, "standup");
-	assert.equal(sentBy.get("team-two")[0]?.text, "standup");
+	assert.match(
+		sentBy.get("team-one")[0]?.text,
+		/^\[torus mesh\] from "session self-session" .*\n\nstandup$/,
+	);
+	assert.match(
+		sentBy.get("team-two")[0]?.text,
+		/^\[torus mesh\] from "session self-session" .*\n\nstandup$/,
+	);
 });
 
 test("an exact unique title resolves", async () => {
@@ -346,7 +356,41 @@ test("/send to a live peer notifies the delivered outcome at info level", async 
 	assert.match(ctx.ui.notifications[0].text, /gamma: delivered/);
 	const sent = sentBy.get("gamma");
 	assert.equal(sent.length, 1);
-	assert.equal(sent[0].text, "hello from the operator");
+	// No self record in this suite's registry: the receiver still renders its
+	// unidentified-sender header, so the send stays distinguishable from steering.
+	assert.equal(
+		sent[0].text,
+		"[torus mesh] message from a peer that did not identify itself\n\nhello from the operator",
+	);
+});
+
+test("torus_message rides the session's own registry identity as the frame's from", async () => {
+	const capture = startCaptureListener(state.meshSocketPath("identified"));
+	await capture.ready;
+	setRegistry([mkPeer("identified"), mkPeer(SELF_ID)]);
+	try {
+		const { text, isError } = await runTool(messageTool, {
+			to: "identified",
+			text: "hello across the mesh",
+		});
+		assert.equal(isError, false);
+		assert.equal(text, "identified: delivered");
+		assert.deepEqual(capture.frames, [
+			{
+				type: "message",
+				text: "hello across the mesh",
+				from: {
+					id: SELF_ID,
+					title: `session ${SELF_ID}`,
+					kind: "interactive",
+					agent: "leader",
+					model: "glm-test",
+				},
+			},
+		]);
+	} finally {
+		capture.close();
+	}
 });
 
 test("/send to an unknown peer notifies the offline outcome at error level", async () => {

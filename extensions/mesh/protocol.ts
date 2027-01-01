@@ -6,10 +6,12 @@
  *
  * Frame flow between two peers: the connecting side sends `auth` with the
  * mesh secret, the receiving side answers `ready`; `message` carries a
- * user-visible text with optional summary/notice hints; `subscribe-idle`
- * registers the sender for the receiver's idle transitions, carrying the
- * requester identity (id + socket path) the notice will be delivered to;
- * `ack` reports delivery outcome for a received message.
+ * user-visible text with optional summary/notice hints and the sender
+ * identity the receiver renders as a `[torus mesh] from` header;
+ * `subscribe-idle` registers the sender for the receiver's idle
+ * transitions, carrying the requester identity (id + socket path) the
+ * notice will be delivered to; `ack` reports delivery outcome for a
+ * received message.
  */
 
 export const SIZE_CAP = 32768;
@@ -25,10 +27,30 @@ export const LINE_TIMEOUT_MS = 30_000;
 export const BURST_LIMIT = 10;
 export const BURST_WINDOW_MS = 60_000;
 
+/**
+ * Sender identity riding a message frame; the receiver renders it as the
+ * consistent `[torus mesh] from` header that distinguishes a peer message
+ * from operator steering. Optional: an absent field (an older sender, or a
+ * non-session client that declines to name itself) delivers with the
+ * receiver's unidentified-sender header instead.
+ */
+export interface MeshMessageSender {
+	/** The sender's session id — the reliable torus_message target for a reply. */
+	id: string;
+	/** The sender's session name (pi.getSessionName()); may be empty. */
+	title: string;
+	/** How the sender joined the mesh (MeshPeerRecord.kind); absent when unknown. */
+	kind?: string;
+	/** The sender's agent persona; absent when unknown. */
+	agent?: string;
+	/** The sender's model; absent when unknown. */
+	model?: string;
+}
+
 export type MeshFrame =
 	| { type: "auth"; token: string }
 	| { type: "ready" }
-	| { type: "message"; text: string; summary?: string; notice?: boolean }
+	| { type: "message"; text: string; summary?: string; notice?: boolean; from?: MeshMessageSender }
 	| { type: "subscribe-idle"; requester: { id: string; sock: string } }
 	| { type: "ack"; status: "delivered" | "refused"; reason?: string };
 
@@ -67,6 +89,34 @@ export function decodeFrame(line: string): MeshFrame {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Validate the optional message-frame sender identity: a record with a
+ * non-empty string id and a string title; kind/agent/model are optional
+ * strings. Absent means the sender declined to identify itself.
+ */
+function validateSender(value: unknown): MeshMessageSender | undefined {
+	if (value === undefined) return undefined;
+	if (!isRecord(value)) throw new Error("message frame from must be an object");
+	const id = value["id"];
+	if (typeof id !== "string" || id.length === 0) {
+		throw new Error("message frame from requires a non-empty id");
+	}
+	const title = value["title"];
+	if (typeof title !== "string") {
+		throw new Error("message frame from requires a string title");
+	}
+	const sender: MeshMessageSender = { id, title };
+	for (const field of ["kind", "agent", "model"] as const) {
+		const entry = value[field];
+		if (entry === undefined) continue;
+		if (typeof entry !== "string") {
+			throw new Error(`message frame from ${field} must be a string`);
+		}
+		sender[field] = entry;
+	}
+	return sender;
 }
 
 function validateFrame(parsed: unknown): MeshFrame {
@@ -112,12 +162,20 @@ function validateFrame(parsed: unknown): MeshFrame {
 			if (notice !== undefined && typeof notice !== "boolean") {
 				throw new Error("message frame notice must be a boolean");
 			}
-			const frame: { type: "message"; text: string; summary?: string; notice?: boolean } = {
+			const frame: {
+				type: "message";
+				text: string;
+				summary?: string;
+				notice?: boolean;
+				from?: MeshMessageSender;
+			} = {
 				type: "message",
 				text,
 			};
 			if (summary !== undefined) frame.summary = summary;
 			if (notice !== undefined) frame.notice = notice;
+			const from = validateSender(parsed["from"]);
+			if (from !== undefined) frame.from = from;
 			return frame;
 		}
 		case "ack": {

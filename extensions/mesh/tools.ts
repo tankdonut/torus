@@ -9,7 +9,14 @@
 import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { listPeers, resolvePeers, type SendResult, sendTo, subscribeIdleFrame } from "./client.ts";
+import {
+	listPeers,
+	resolvePeers,
+	type SendResult,
+	senderFrom,
+	sendTo,
+	subscribeIdleFrame,
+} from "./client.ts";
 import type { MeshFrame } from "./protocol.ts";
 import { type MeshPeerRecord, meshSocketPath } from "./state.ts";
 
@@ -71,7 +78,7 @@ export const messageTool = defineTool({
 	name: "torus_message",
 	label: "Torus Message",
 	description:
-		"Send text to one or more live mesh peers over the session mesh. `to` takes a peer id, a unique id prefix, an exact session title, or * for every live peer (self excluded). text is optional only when notifyWhenIdle is true, which also subscribes you to the peer's idle notification. The result reports one outcome per peer: delivered, refused (with reason), or offline",
+		"Send text to one or more live mesh peers over the session mesh. `to` takes a peer id, a unique id prefix, an exact session title, or * for every live peer (self excluded). text is optional only when notifyWhenIdle is true, which also subscribes you to the peer's idle notification. Your session's identity rides the frame as `from`; the peer renders it as a `[torus mesh] from` header. The result reports one outcome per peer: delivered, refused (with reason), or offline",
 	parameters: Type.Object({
 		to: Type.String({
 			description:
@@ -115,6 +122,7 @@ export const messageTool = defineTool({
 			};
 		}
 		const ownId = ctx.sessionManager.getSessionId();
+		const from = senderFrom(ownId);
 		const peers = listPeers(ownId);
 		const resolution = resolvePeers(params.to, peers);
 		if (resolution.status === "unknown") {
@@ -137,7 +145,9 @@ export const messageTool = defineTool({
 			};
 		}
 		const frames: MeshFrame[] = [];
-		if (text !== undefined) frames.push({ type: "message", text });
+		if (text !== undefined) {
+			frames.push(from ? { type: "message", text, from } : { type: "message", text });
+		}
 		if (notify) frames.push(subscribeIdleFrame({ id: ownId, sock: ownSock(ctx) }));
 		const lines: string[] = [];
 		const results: SendResult[] = [];

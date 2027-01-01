@@ -19,7 +19,13 @@
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { pidAlive } from "../registry.ts";
-import { decodeFrame, encodeFrame, LINE_TIMEOUT_MS, type MeshFrame } from "./protocol.ts";
+import {
+	decodeFrame,
+	encodeFrame,
+	LINE_TIMEOUT_MS,
+	type MeshFrame,
+	type MeshMessageSender,
+} from "./protocol.ts";
 import {
 	loadOrMintSecret,
 	type MeshPeerRecord,
@@ -84,6 +90,25 @@ export function subscribeIdleFrame(requester: MeshSubscriptionRequester): MeshFr
 		requester,
 	};
 	return frame;
+}
+
+/**
+ * This session's mesh identity as a message-frame sender field: the own
+ * registry record's display subset. Session start upserts the record, so a
+ * live session always has one; a missing record (mesh disabled at start, a
+ * raced teardown) sends without the field and the receiver renders its
+ * unidentified-sender header.
+ */
+export function senderFrom(ownId: string): MeshMessageSender | undefined {
+	const record = readRegistry().find((peer) => peer.id === ownId);
+	if (!record) return undefined;
+	return {
+		id: record.id,
+		title: record.title,
+		kind: record.kind,
+		agent: record.agent,
+		model: record.model,
+	};
 }
 
 /** Resolves the next NDJSON line from the socket, or rejects on close/error/timeout. */

@@ -3,7 +3,9 @@
  * per-session Unix-socket server on `meshSocketPath(sessionId)`, authenticates
  * the first line of every connection against the project mesh secret
  * (constant-time compare), and delivers inbound message text through
- * `pi.sendUserMessage` with steer delivery.
+ * `pi.sendUserMessage` with steer delivery, prefixed with the
+ * `[torus mesh] from` header that distinguishes a peer message from
+ * operator steering.
  *
  * Connection protocol (v1): the client sends exactly one `auth` frame first.
  * A missing, malformed, over-size, or late first line is refused (the ack
@@ -33,6 +35,7 @@ import {
 	encodeFrame,
 	LINE_TIMEOUT_MS,
 	type MeshFrame,
+	type MeshMessageSender,
 	SIZE_CAP,
 } from "./protocol.ts";
 import { addSubscription, meshSocketPath, meshStateDir } from "./state.ts";
@@ -83,6 +86,28 @@ export type InboundDecision = "deliver" | "refused";
 
 export function decideInbound(authenticated: boolean): InboundDecision {
 	return authenticated ? "deliver" : "refused";
+}
+
+/**
+ * Receiver-side presentation: every injected peer message is prefixed with
+ * the same `[torus mesh] from` header, so a mesh message never reads like
+ * operator steering. A sender identity renders its display fields (empty
+ * optional ones dropped); a frame without one — an older sender, or a
+ * non-session client — says so explicitly.
+ */
+export function meshInboundText(text: string, from?: MeshMessageSender): string {
+	let header: string;
+	if (from) {
+		const parts = [`id: ${from.id}`];
+		if (from.kind) parts.push(`kind: ${from.kind}`);
+		if (from.agent) parts.push(`agent: ${from.agent}`);
+		if (from.model) parts.push(`model: ${from.model}`);
+		const name = from.title.length > 0 ? `"${from.title}"` : "(unnamed session)";
+		header = `[torus mesh] from ${name} (${parts.join(", ")})`;
+	} else {
+		header = "[torus mesh] message from a peer that did not identify itself";
+	}
+	return `${header}\n\n${text}`;
 }
 
 export function startMeshListener(deps: MeshListenerDeps): MeshListenerHandle {
@@ -143,8 +168,8 @@ export function startMeshListener(deps: MeshListenerDeps): MeshListenerHandle {
 		} catch {}
 	}
 
-	function deliver(socket: net.Socket, text: string): void {
-		deps.pi.sendUserMessage(text, { deliverAs: "steer" });
+	function deliver(socket: net.Socket, frame: Extract<MeshFrame, { type: "message" }>): void {
+		deps.pi.sendUserMessage(meshInboundText(frame.text, frame.from), { deliverAs: "steer" });
 		try {
 			socket.write(encodeFrame({ type: "ack", status: "delivered" }));
 		} catch {}
@@ -191,7 +216,7 @@ export function startMeshListener(deps: MeshListenerDeps): MeshListenerHandle {
 					refuse(socket, "burst limit exceeded: too many messages in the window");
 					return;
 				}
-				deliver(socket, frame.text);
+				deliver(socket, frame);
 				return;
 			}
 			case "subscribe-idle": {

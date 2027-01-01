@@ -262,6 +262,11 @@ test("an idle transition fires exactly one notice and consumes the subscription"
 		const [notice] = requester.frames;
 		assert.equal(notice.type, "message");
 		assert.equal(notice.notice, true);
+		assert.equal(
+			notice.from?.id,
+			"idle-watched",
+			"the notice carries the firing session's identity",
+		);
 		assertNoticeText(notice.text, "watched session", "went idle");
 	} finally {
 		requester.close();
@@ -473,7 +478,10 @@ test("end to end: the subscribing session's own listener receives the steer noti
 	bHandlers.get("agent_settled")({ type: "agent_settled", aborted: false }, bCtx);
 	await waitFor(() => a.injections.length === 1);
 	assert.equal(a.injections.length, 1, "exactly one notice injected");
-	assertNoticeText(a.injections[0].text, "watched B", "went idle");
+	assert.match(
+		a.injections[0].text,
+		/^\[torus mesh\] from "watched B" \(id: e2e-b, kind: interactive\)\n\nsession watched B went idle at \d{4}-\d{2}-\d{2}T/,
+	);
 	assert.deepEqual(a.injections[0].options, { deliverAs: "steer" });
 	assert.deepEqual(state.readSubscriptions("e2e-b"), []);
 

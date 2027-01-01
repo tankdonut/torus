@@ -8,7 +8,9 @@ import { after, test } from "node:test";
 // Mesh listener invariants: the first line must be a valid auth frame within
 // the line timeout, compared against the project mesh secret; refused
 // connections never reach sendUserMessage; delivered text arrives as a
-// steered user message; the receiver caps frame size and per-connection
+// steered user message prefixed with the `[torus mesh] from` header — the
+// sender identity renders its display fields, an unidentified sender says
+// so — and the receiver caps frame size and per-connection
 // bursts; the extension registers its hooks and peer record only with the
 // knob on, re-binds on session replacement, and tears the record and socket
 // down on shutdown.
@@ -25,7 +27,7 @@ for (const key of ["TORUS_HOME", "TORUS_AGENT", "TORUS_PLATFORM", "TORUS_MESH"])
 process.env.TORUS_HOME = HOME;
 
 const state = await import("../extensions/mesh/state.ts");
-const { startMeshListener } = await import("../extensions/mesh/server.ts");
+const { meshInboundText, startMeshListener } = await import("../extensions/mesh/server.ts");
 const meshIndex = await import("../extensions/mesh/index.ts");
 const { projectKeyFor } = await import("../extensions/fsutil.ts");
 const net = await import("node:net");
@@ -135,12 +137,54 @@ test("auth + message delivers through sendUserMessage as steer", async () => {
 		assert.equal(ack.type, "ack");
 		assert.equal(ack.status, "delivered");
 		assert.equal(listener.sent.length, 1, "exactly one injection call");
-		assert.equal(listener.sent[0].text, "mesh hello from a peer");
+		assert.equal(
+			listener.sent[0].text,
+			"[torus mesh] message from a peer that did not identify itself\n\nmesh hello from a peer",
+		);
 		assert.deepEqual(listener.sent[0].options, { deliverAs: "steer" });
 		socket.destroy();
 	} finally {
 		await closeListener(listener);
 	}
+});
+
+test("a message frame with a sender identity renders the [torus mesh] from header", async () => {
+	const listener = await startListener({ sessionId: "mesh-from" });
+	try {
+		const socket = await connect(listener.handle.sockPath);
+		send(socket, { type: "auth", token: TOKEN });
+		send(socket, {
+			type: "message",
+			text: "mesh hello from a peer",
+			from: {
+				id: "peer-1",
+				title: "lead session",
+				kind: "interactive",
+				agent: "leader",
+				model: "glm-test",
+			},
+		});
+		const [ack] = await readFrames(socket, 1);
+		assert.equal(ack.status, "delivered");
+		assert.equal(
+			listener.sent[0].text,
+			'[torus mesh] from "lead session" (id: peer-1, kind: interactive, agent: leader, model: glm-test)\n\nmesh hello from a peer',
+		);
+		socket.destroy();
+	} finally {
+		await closeListener(listener);
+	}
+});
+
+test("meshInboundText drops empty optional sender fields and names unnamed sessions", () => {
+	assert.equal(
+		meshInboundText("body", { id: "p1", title: "", kind: "delegation" }),
+		"[torus mesh] from (unnamed session) (id: p1, kind: delegation)\n\nbody",
+	);
+	assert.equal(
+		meshInboundText("body"),
+		"[torus mesh] message from a peer that did not identify itself\n\nbody",
+	);
 });
 
 test("wrong token is refused with no injection and the connection ends", async () => {

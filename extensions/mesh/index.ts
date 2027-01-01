@@ -4,9 +4,10 @@
  * The session's mesh surface: a per-session Unix-socket listener that accepts
  * authenticated connections from same-project peers, plus the project
  * registry bookkeeping (own peer record, stale-entry sweep). Inbound message
- * text is injected through `pi.sendUserMessage` with steer delivery.
- * Idle-notify subscriptions other sessions took out on this one are stored
- * per watched peer and fire exactly one notice on the session's next
+ * text is injected through `pi.sendUserMessage` with steer delivery,
+ * prefixed with the `[torus mesh] from` header that distinguishes a peer
+ * message from operator steering. Idle-notify subscriptions other sessions
+ * took out on this one are stored per watched peer and fire exactly one
  * `agent_settled` or shutdown. The sending half registers here too: the peer
  * tools and the `/send` command. `TORUS_MESH=0` disables the entire surface:
  * when the knob is off nothing registers, no hook attaches, no socket binds.
@@ -17,8 +18,9 @@ import { knobBoolean, parseZeroDisables } from "../config/knobs.ts";
 import { projectKeyFor } from "../fsutil.ts";
 import { gateExtension, isEngineChild, type PlatformSupport } from "../platform.ts";
 import { pidAlive } from "../registry.ts";
-import { sendTo } from "./client.ts";
+import { senderFrom, sendTo } from "./client.ts";
 import { registerSendCommand } from "./command.ts";
+import type { MeshMessageSender } from "./protocol.ts";
 import { type MeshListenerHandle, startMeshListener } from "./server.ts";
 import {
 	type MeshIdleSubscription,
@@ -51,13 +53,23 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 
 	const now = deps.now ?? Date.now;
 
-	const deliverNotice = async (sub: MeshIdleSubscription, text: string): Promise<void> => {
+	const deliverNotice = async (
+		sub: MeshIdleSubscription,
+		text: string,
+		from?: MeshMessageSender,
+	): Promise<void> => {
 		// No registry record, a dead pid, or a missing socket file all mean the
 		// requester is gone: the notice is dropped silently (sendTo's own
 		// liveness pre-checks return offline without connecting). The
 		// subscription is already consumed — there is no retry.
 		const record = readRegistry().find((peer) => peer.id === sub.requester.id);
-		if (record) await sendTo(record, [{ type: "message", text, notice: true }]);
+		if (record) {
+			await sendTo(record, [
+				from
+					? { type: "message", text, notice: true, from }
+					: { type: "message", text, notice: true },
+			]);
+		}
 	};
 
 	/**
@@ -79,6 +91,9 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 		const verb = mode === "idle" ? "went idle" : "exited";
 		let text = `session ${title} ${verb} at ${at}`;
 		if (mode === "idle" && aborted) text += " (last run aborted)";
+		// The firing session is the notice's sender: its registry record (kept
+		// until after the sends flush) renders as the receiver's from header.
+		const from = senderFrom(watchedId);
 		const sends: Promise<unknown>[] = [];
 		for (const sub of subs) {
 			removeSubscription(watchedId, sub.requester.id);
@@ -86,7 +101,7 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 			// silently here, not only at session_start's sweep — the sweep
 			// misses entries that expire while this session keeps running.
 			if (atMs - sub.requestedAt < SUBSCRIPTION_TTL_MS) {
-				sends.push(deliverNotice(sub, text));
+				sends.push(deliverNotice(sub, text, from));
 			}
 		}
 		return sends;
