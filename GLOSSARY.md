@@ -140,6 +140,32 @@ _Avoid_: alias, tag, label
 The message a finished **delegation** or background task sends to wake the **session** that waited for it.
 _Avoid_: callback, notification
 
+### Deployment gateway
+
+**gateway**:
+The deployment-scoped process a `torus gateway` launch runs for one deployed **agent**: it loads the **agent spec**, materializes the **seed**, owns the **channel** poll loop, the **automation** scheduler, and outbound delivery. It is a **launcher** surface like `torus serve`, never an **engine** **session**.
+_Avoid_: server, daemon, the serve process
+
+**agent spec**:
+The fail-closed boot contract file one deployed **agent** carries: unknown keys abort the boot, and every value resolves through env/data tokens with guarded entries. The **gateway** refuses to start on an invalid one.
+_Avoid_: config (reserved for the unified config), manifest
+
+**automation**:
+One scheduled job the **gateway** runs from a markdown file: a header naming schedule, delivery, the permitted **tool** list, and model over a prompt body. Fires as a session-free **delegation**, never inside a conversation **session**.
+_Avoid_: cron job, trigger (reserved for serve triggers), heartbeat
+
+**channel**:
+A messaging surface the **gateway** connects (Telegram first): it applies policy allowlists, routes topics, delivers replies, and carries approval cards.
+_Avoid_: transport, integration
+
+**seed**:
+Content the **gateway** materializes into the deployed **agent**'s data directory at boot: the workspace on first boot, the **skill** set and docs replaced every boot, reconciled against **agent** edits.
+_Avoid_: install, copy, template
+
+**approval gate**:
+The session-side check that can **block** a **tool** call until an external approver answers a **channel** card, fail-closed on timeout; pending approvals are denied with a reason after a restart.
+_Avoid_: permission prompt, guard (reserved for the guards extension)
+
 ### Specs and work
 
 **spec**:
