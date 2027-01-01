@@ -20,6 +20,12 @@ A muted stream can swallow a queued `node:test` reporter event into the next tes
 
 `AgentSession.dispose()` does not close stdio MCP transports. The engine closes them on `session_shutdown` or on process exit. A test fixture that spawns the engine therefore SIGTERMs the spawned process group during teardown. Without that signal the transports keep the `node:test` event loop alive after the last test, and the suite hangs at exit.
 
+The same rule covers non-engine fixtures: listeners, capture servers, and sockets a suite creates register in a module-level list the suite's `after()` closes unconditionally, before any env restore. A fixture a test closes only in its own `finally` keeps the event loop pending when an assertion throws before that `finally` runs, and the runner reports a hang instead of a failure.
+
+## Ship an injected-message shape change with a cross-suite assertion grep
+
+Text the engine injects into sessions (any `pi.sendUserMessage` payload: wake markers, delegation results, mesh from-headers, kick prompts) is asserted in every suite that exercises a consuming path, not only the suite that owns the producer. A producer-side change that updates only the owning suite's tests fails the consumer suites one per run; before running anything, grep `tests/` for the assertions over that text (`sent[0].text`, `injections`, capture `frames`) and update every hit with the change.
+
 ## Read-modify-write shared JSON state files
 
 Any writer over a JSON state file that other features also write reads the file, changes only its own keys, and writes the result. A writer that rebuilds the file from scratch silently erases every key it does not know about. The erasure surfaces later, when another feature reads its section and finds it gone.
