@@ -33,7 +33,10 @@
  * rows and registers a pending interaction in the poller handle's callback
  * registry — the same registry the poller's `callback_query` handler
  * resolves, so a button press settles the card's waiter. Buttons serialize
- * as `<correlationId>:<value>` callback_data; the caller awaits
+ * as `<correlationId>:<value>` callback_data, bounded by Telegram's 64-byte
+ * (UTF-8) cap: a button over it is dropped with a named line — never
+ * truncated — and a card whose buttons all drop still sends text-only, its
+ * pending interaction aging out to the timeout denial. The caller awaits
  * `waitForCallback(correlationId)`, which settles with the chosen value or,
  * at the deadline, with the timeout denial (fail-closed). The deadline is
  * the caller's (`deadlineMs` — the approval gate passes the store's, the
@@ -89,6 +92,9 @@ const TEXT_LIMIT = 4096;
 
 /** Suffix marking a truncated payload. */
 const TRUNCATION_SUFFIX = "…";
+
+/** Telegram's callback_data bound in bytes (UTF-8); buttons over it are dropped, never truncated. */
+const CALLBACK_DATA_LIMIT_BYTES = 64;
 
 /** A direct topic target is the numeric topic id (`message_thread_id`). */
 const NUMERIC_TARGET = /^\d+$/;
@@ -508,7 +514,11 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	 * handler parses it back, and `waitForCallback` settles with the chosen
 	 * value — or with the timeout denial once the deadline expires with no
 	 * callback. Without a callback registry, a card's buttons could never be
-	 * answered, so the send is skipped rather than pretended.
+	 * answered, so the send is skipped rather than pretended. Telegram caps
+	 * callback_data at 64 bytes (UTF-8, not characters): a button over the
+	 * cap is dropped with a named line — never truncated — a row it empties
+	 * goes with it, and a card whose every button drops sends text-only, its
+	 * interaction left to age out to the timeout denial.
 	 */
 	function sendWithButtons(
 		text: string,
@@ -528,15 +538,19 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		if (destination === undefined) return undefined;
 		const deadlineMs = options?.deadlineMs ?? approvalsTimeoutMs;
 		const { correlationId } = callbacks.register(deadlineMs);
-		const markup: InlineKeyboardMarkup = {
-			inline_keyboard: buttons.map((row) =>
-				row.map((button) => ({
-					text: button.label,
-					callback_data: `${correlationId}:${button.value}`,
-				})),
-			),
-		};
-		send(destination, text, markup);
+		const rows: InlineKeyboardMarkup["inline_keyboard"] = [];
+		for (const row of buttons) {
+			const kept = row.flatMap((button) => {
+				const callbackData = `${correlationId}:${button.value}`;
+				if (Buffer.byteLength(callbackData, "utf8") > CALLBACK_DATA_LIMIT_BYTES) {
+					log("callback button dropped: callback_data exceeds 64 bytes");
+					return [];
+				}
+				return [{ text: button.label, callback_data: callbackData }];
+			});
+			if (kept.length > 0) rows.push(kept);
+		}
+		send(destination, text, rows.length > 0 ? { inline_keyboard: rows } : undefined);
 		return { correlationId };
 	}
 
