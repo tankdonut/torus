@@ -27,6 +27,16 @@
  * Config gate: streaming `mode` "progress" is the only live mode. Mode
  * "off" constructs an inert controller — every frame dropped with one
  * named line total, zero API calls, zero per-frame noise.
+ *
+ * Typing keepalive: a `typing` start frame starts a per-conversation
+ * keepalive that fires `sendChatAction("typing")` immediately and then
+ * every 4 seconds — inside Telegram's ~5s action expiry — until the
+ * matching stop frame or the turn settle ends it, whichever first. The
+ * loop rides the same per-conversation key as the card; mode "off" ignores
+ * typing entirely (sharing the card's one disabled line), and the loop's
+ * first send failure logs one scrubbed line (the handle pre-scrubs the
+ * cause), the rest staying muted until the loop stops. A re-start on the
+ * next turn begins a fresh loop with a fresh failure budget.
  */
 
 import type { MessageRef, SendResult, SendTarget } from "./delivery.ts";
@@ -44,6 +54,12 @@ const EDIT_THROTTLE_DM_MS = 1000;
 
 /** Minimum interval between two card edits in a group conversation (the reference's group preview interval). */
 const EDIT_THROTTLE_GROUP_MS = 4000;
+
+/**
+ * Minimum interval between two typing beats: Telegram's chat action expires
+ * after ~5 seconds, so the beat renews inside that window.
+ */
+const TYPING_KEEPALIVE_MS = 4000;
 
 /** Consecutive edit failures after which the card stops editing for its lifetime. */
 const MAX_EDIT_FAILURES = 3;
@@ -92,6 +108,12 @@ export interface ProgressFrame {
 	args?: string;
 }
 
+/** One typing frame as the bridge client decodes it (the mirrored union). */
+export interface TypingFrame {
+	type: "typing";
+	action: "start" | "stop";
+}
+
 /**
  * The conversation coordinates a progress frame rides: the active turn's
  * source (chat, forum topic when present, and account) — a frame with no
@@ -104,17 +126,24 @@ export interface ProgressTurnSource {
 	accountId?: string;
 }
 
-/** The delivery surface the controller drives (the handle's card slice). */
+/** The delivery surface the controller drives (the handle's card and typing slice). */
 export interface ProgressCardHandle {
 	sendCard(text: string, target: SendTarget): Promise<SendResult>;
 	editCard(ref: MessageRef, text: string): Promise<"edited" | "unchanged" | "failed">;
 	deleteMessage(ref: MessageRef): Promise<boolean>;
+	/**
+	 * Fire one typing-indicator beat into the target. Never throws
+	 * synchronously; a send failure rejects with the pre-scrubbed cause, the
+	 * signal the keepalive's mute policy logs once per loop.
+	 */
+	sendTyping(target: SendTarget): Promise<void>;
 }
 
 /** The hooks the bridge client forwards into. */
 export interface ProgressController {
 	onProgress(frame: ProgressFrame, source: ProgressTurnSource | undefined): void;
 	onTurnSettle(source: ProgressTurnSource | undefined): void;
+	onTyping(action: TypingFrame["action"], source: ProgressTurnSource | undefined): void;
 }
 
 export interface ProgressControllerOptions {
@@ -153,6 +182,16 @@ interface CardState {
 	finalized: boolean;
 	deleteTimer: object | undefined;
 	deleteRetried: boolean;
+}
+
+/** One conversation's typing keepalive state, keyed by the same lane key as the card. */
+interface TypingState {
+	laneKey: string;
+	chatId: string;
+	topicId?: string;
+	timer: object | undefined;
+	/** Whether this loop already logged its first send failure. */
+	failureLogged: boolean;
 }
 
 /**
@@ -254,6 +293,7 @@ export function createProgressController(options: ProgressControllerOptions): Pr
 	const clearTimer =
 		options.clearTimeout ?? ((timer: object) => clearTimeout(timer as NodeJS.Timeout));
 	const states = new Map<string, CardState>();
+	const typingStates = new Map<string, TypingState>();
 	let warnedDisabled = false;
 
 	const warn = (message: string): void => {
@@ -516,6 +556,8 @@ export function createProgressController(options: ProgressControllerOptions): Pr
 
 	const onTurnSettle = (source: ProgressTurnSource | undefined): void => {
 		if (config.mode !== "progress" || source === undefined) return;
+		// The settle ends the typing keepalive whatever the card does next.
+		stopTyping(laneKeyOf(source));
 		const state = states.get(laneKeyOf(source));
 		if (state === undefined) return;
 		freeze(state, false);
@@ -529,5 +571,88 @@ export function createProgressController(options: ProgressControllerOptions): Pr
 		scheduleDelete(state);
 	};
 
-	return { onProgress, onTurnSettle };
+	function startTyping(source: ProgressTurnSource): void {
+		const key = laneKeyOf(source);
+		// One loop per conversation: a re-start mid-run is a no-op; a loop
+		// that stopped (settle or stop frame) begins fresh with a fresh
+		// failure budget.
+		if (typingStates.has(key)) return;
+		const state: TypingState = {
+			laneKey: key,
+			chatId: source.chatId,
+			...(source.topicId === undefined ? {} : { topicId: source.topicId }),
+			timer: undefined,
+			failureLogged: false,
+		};
+		typingStates.set(key, state);
+		sendTypingBeat(state);
+	}
+
+	function stopTyping(key: string): void {
+		const state = typingStates.get(key);
+		if (state === undefined) return;
+		typingStates.delete(key);
+		if (state.timer !== undefined) {
+			clearTimer(state.timer);
+			state.timer = undefined;
+		}
+	}
+
+	function scheduleTypingBeat(state: TypingState): void {
+		// A stop or settle during the in-flight beat ends the loop here.
+		if (typingStates.get(state.laneKey) !== state) return;
+		state.timer = setTimer(() => {
+			state.timer = undefined;
+			if (typingStates.get(state.laneKey) !== state) return;
+			sendTypingBeat(state);
+		}, TYPING_KEEPALIVE_MS);
+	}
+
+	function sendTypingBeat(state: TypingState): void {
+		const target: SendTarget = {
+			chatId: state.chatId,
+			...(state.topicId === undefined ? {} : { topicId: state.topicId }),
+		};
+		void handle
+			.sendTyping(target)
+			.then(() => {
+				scheduleTypingBeat(state);
+			})
+			.catch((error: unknown) => {
+				// The loop keeps running through failures (send faults are
+				// usually transient); the first failure of a loop logs one
+				// line (the handle pre-scrubs the cause), the rest stay muted
+				// until the loop stops.
+				if (!state.failureLogged) {
+					state.failureLogged = true;
+					const cause = error instanceof Error ? error.message : String(error);
+					warn(`typing keepalive failed: ${cause}`);
+				}
+				scheduleTypingBeat(state);
+			});
+	}
+
+	const onTyping = (
+		action: TypingFrame["action"],
+		source: ProgressTurnSource | undefined,
+	): void => {
+		if (config.mode !== "progress") {
+			if (!warnedDisabled) {
+				warnedDisabled = true;
+				warn("progress card disabled (streaming mode off)");
+			}
+			return;
+		}
+		if (source === undefined) {
+			warn("typing frame with no active turn ignored");
+			return;
+		}
+		if (action === "stop") {
+			stopTyping(laneKeyOf(source));
+			return;
+		}
+		startTyping(source);
+	};
+
+	return { onProgress, onTurnSettle, onTyping };
 }

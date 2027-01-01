@@ -274,8 +274,10 @@ const injectAndAwaitReply = async (fixture, text) => {
 			},
 		}),
 	);
-	const [reply] = await readFrames(client, 1, 20_000);
-	assert.deepEqual(reply, { type: "reply", text: "ok", target: { chatId: "42" } });
+	// The reply lands after the run-along frames of the turn (start,
+	// typing start, wait) over the real engine child.
+	const frames = await readFrames(client, 4, 20_000);
+	assert.deepEqual(frames[3], { type: "reply", text: "ok", target: { chatId: "42" } });
 	client.destroy();
 };
 

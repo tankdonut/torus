@@ -53,9 +53,10 @@
  * delivered card in place (the "message is not modified" race resolves
  * "unchanged" without a log, anything else one scrubbed line and
  * "failed"), and `deleteMessage` reports whether the Telegram side
- * accepted the delete, so the card's cleanup can retry once. All three
- * serve the progress controller (progress.ts), which owns the lifecycle;
- * every card path stays best-effort and never throws into the reply flow.
+ * accepted the delete, so the card's cleanup can retry once. `sendTyping`
+ * fires one typing-indicator beat into a conversation. All four serve the
+ * progress controller (progress.ts), which owns the lifecycle; every card
+ * path stays best-effort and never throws into the reply flow.
  *
  * Fail-closed discipline: the sink seam is synchronous, so sends run
  * detached — a rejected send surfaces as a named stderr line (the same
@@ -226,6 +227,15 @@ export interface TelegramDeliveryHandle extends DeliverySink {
 	 * an accepted delete resolves true.
 	 */
 	deleteMessage(ref: MessageRef): Promise<boolean>;
+	/**
+	 * Fire one typing-indicator beat (`sendChatAction("typing")`) into a
+	 * target — the chat, and forum topic when present — so the chat's
+	 * typing hint stays alive while a turn runs. Never throws
+	 * synchronously; a send failure rejects with the pre-scrubbed cause,
+	 * the signal the keepalive's mute policy (progress.ts) logs once per
+	 * loop. The handle logs nothing itself.
+	 */
+	sendTyping(target: SendTarget): Promise<void>;
 }
 
 /** One resolved outbound destination: the chat, plus the topic thread when target is a topic. */
@@ -295,6 +305,7 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 			},
 			editCard: () => Promise.resolve("failed"),
 			deleteMessage: () => Promise.resolve(true),
+			sendTyping: () => Promise.resolve(),
 		};
 	}
 
@@ -399,6 +410,28 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 			const cause = error instanceof Error ? error.message : String(error);
 			log(`message delete failed: ${scrub(cause)}`);
 			return false;
+		}
+	}
+
+	/**
+	 * Fire one typing-indicator beat: `sendChatAction("typing")` into the
+	 * target's chat, with the thread when the target carries a topic. Never
+	 * throws synchronously; the rejection carries the pre-scrubbed cause —
+	 * scrubbing happens here where the token is known, and the keepalive's
+	 * mute policy (progress.ts) owns the logging. The handle logs nothing.
+	 */
+	async function sendTyping(target: SendTarget): Promise<void> {
+		const destination = resolveDestination(target);
+		if (destination === undefined) {
+			throw new Error("unresolvable destination");
+		}
+		try {
+			const other: { message_thread_id?: number } = {};
+			if (destination.threadId !== undefined) other["message_thread_id"] = destination.threadId;
+			await bot.api.sendChatAction(destination.chatId, "typing", other);
+		} catch (error) {
+			const cause = error instanceof Error ? error.message : String(error);
+			throw new Error(scrub(cause));
 		}
 	}
 
@@ -527,5 +560,6 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		sendCard,
 		editCard,
 		deleteMessage,
+		sendTyping,
 	};
 }

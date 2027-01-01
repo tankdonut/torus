@@ -28,6 +28,23 @@
  * owns the frame union both sides mirror and the listener wiring that
  * carries the frames.
  *
+ * Progress and typing frames: while a turn captured from an inject runs,
+ * the bridge emits run-along frames over the same socket from the engine's
+ * event stream — `turn_start` opens with a `progress` start frame and a
+ * `typing` start, `tool_execution_start` becomes a tool frame carrying the
+ * tool name and a short single-line summary of the call's input, and an
+ * assistant `message_start` becomes the wait frame; the settled run posts
+ * the reply frame first, then a finalize frame and a typing stop, while an
+ * aborted run posts only the typing stop (the gateway's card lifecycle owns
+ * the fallback through its settle/reconnect logic). Frames flow only for
+ * turns a gateway inject started — no pending capture, no frames — so a
+ * locally driven turn never wires the channel. Tool updates and completions
+ * emit nothing in v1 (a failed end included), and neither do plan frames:
+ * the gateway child's loaded tool catalog (engine core tools plus the
+ * canonical child extension set) has no todo/plan tool. Every emission is
+ * guarded: a failing write logs one line and the run continues — a progress
+ * or typing frame never throws into the engine's event loop.
+ *
  * There is no frame-level auth: the socket is mode 0600 inside a 0700 dir
  * under the gateway data root, so the filesystem gate is the auth. A
  * malformed, over-size, or wrong-direction frame closes that connection
@@ -111,9 +128,9 @@ export type FrameTarget = {
  * sent (the session holds no other correlation handle; the gateway's
  * internal store and callback ids never cross the bridge). Outbound
  * (session → gateway): `reply` with the settled assistant text and its
- * optional routing target, `progress` run-along frames, `react` emoji
- * confirmations, `media` deliveries, and `approval` asking the gateway to
- * post one approval card.
+ * optional routing target, `progress` run-along frames, `typing` keepalive
+ * frames, `react` emoji confirmations, `media` deliveries, and `approval`
+ * asking the gateway to post one approval card.
  *
  * This union is mirrored by the gateway-side bridge client in
  * `extensions/gateway/session.ts` — cross-entry imports are barred, so the
@@ -141,6 +158,7 @@ export type GatewayFrame =
 			text?: string;
 			args?: string;
 	  }
+	| { type: "typing"; action: "start" | "stop" }
 	| { type: "react"; emoji: string; messageId: string; target?: FrameTarget }
 	| {
 			type: "media";
@@ -352,6 +370,13 @@ function validateFrame(parsed: unknown): GatewayFrame {
 				...(text === undefined ? {} : { text }),
 				...(args === undefined ? {} : { args }),
 			};
+		}
+		case "typing": {
+			const action = parsed["action"];
+			if (action !== "start" && action !== "stop") {
+				throw new Error('typing frame action must be "start" or "stop"');
+			}
+			return { type: "typing", action };
 		}
 		case "react": {
 			const emoji = parsed["emoji"];
@@ -650,6 +675,30 @@ function textFromBlocks(blocks: readonly unknown[]): string {
 	return parts.join("\n");
 }
 
+/** The tool frame's args summary budget, in characters. */
+const TOOL_ARGS_SUMMARY_CHARS = 80;
+
+/**
+ * One tool call's input as a short single-line summary: the args compacted
+ * to JSON (string control characters arrive escaped, so the text is
+ * single-line), cut to the budget with an ellipsis. Rendering-only data;
+ * nothing to stringify yields no args field.
+ */
+function summarizeToolArgs(args: unknown): string | undefined {
+	if (args === undefined || args === null) return undefined;
+	let raw: string;
+	try {
+		raw = JSON.stringify(args) ?? "";
+	} catch {
+		// Cyclic or otherwise unstringifiable args: the frame ships the tool
+		// name without a summary.
+		return undefined;
+	}
+	if (raw.length === 0) return undefined;
+	if (raw.length <= TOOL_ARGS_SUMMARY_CHARS) return raw;
+	return `${raw.slice(0, TOOL_ARGS_SUMMARY_CHARS - 1)}…`;
+}
+
 /**
  * Wire the bridge into one session: bind the listener on `session_start`,
  * tear it down on `session_shutdown` (engine rule: background resources live
@@ -729,6 +778,54 @@ export function registerGatewayAgentBridge(
 		} catch {}
 	};
 
+	/**
+	 * Write one run-along frame to the active turn's connection. A failing
+	 * write (size cap, dead socket) logs one line and continues — a progress
+	 * or typing frame never throws into the engine's event loop.
+	 */
+	const emitTo = (socket: net.Socket | undefined, frame: GatewayFrame): void => {
+		if (socket === undefined || socket.destroyed || !socket.writable) return;
+		try {
+			socket.write(encodeFrame(frame));
+		} catch (error) {
+			process.stderr.write(`[torus: gateway-agent] frame write failed: ${String(error)}\n`);
+		}
+	};
+
+	pi.on("turn_start", () => {
+		if (!pending) return;
+		emitTo(pending.socket, { type: "progress", kind: "start" });
+		emitTo(pending.socket, { type: "typing", action: "start" });
+	});
+
+	pi.on("tool_execution_start", (event) => {
+		if (!pending) return;
+		const args = summarizeToolArgs(event.args);
+		emitTo(pending.socket, {
+			type: "progress",
+			kind: "tool",
+			text: event.toolName,
+			...(args === undefined ? {} : { args }),
+		});
+	});
+
+	// v1 emits nothing for tool progress or completion — a failed end
+	// included — and the subscribers exist to pin that decision in code.
+	pi.on("tool_execution_update", () => {});
+	pi.on("tool_execution_end", () => {});
+
+	pi.on("message_start", (event) => {
+		if (!pending) return;
+		// The assistant boundary is the model-wait moment; user and toolResult
+		// message starts are not.
+		if (event.message.role !== "assistant") return;
+		emitTo(pending.socket, {
+			type: "progress",
+			kind: "wait",
+			text: "Waiting for a response",
+		});
+	});
+
 	pi.on("message_end", (event) => {
 		if (!pending) return;
 		const message = event.message;
@@ -738,11 +835,18 @@ export function registerGatewayAgentBridge(
 
 	pi.on("agent_settled", (event) => {
 		if (!pending) return;
+		const socket = pending.socket;
 		if (event.aborted) {
+			// An aborted run posts no reply and no finalize: the gateway's card
+			// lifecycle deletes the card through its settle/reconnect logic.
 			pending = null;
+			emitTo(socket, { type: "typing", action: "stop" });
 			return;
 		}
+		// The settled order pins the reply first, then the run-end frames.
 		postReply();
+		emitTo(socket, { type: "progress", kind: "finalize" });
+		emitTo(socket, { type: "typing", action: "stop" });
 	});
 
 	const deliver = (

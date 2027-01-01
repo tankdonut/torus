@@ -114,7 +114,11 @@ function makeClock() {
 /** A fake card handle: records every call with its arguments, fail modes configurable. */
 function makeHandle(overrides = {}) {
 	const calls = [];
-	const state = { editMode: overrides.editMode ?? "ok", deleteOk: overrides.deleteOk !== false };
+	const state = {
+		editMode: overrides.editMode ?? "ok",
+		deleteOk: overrides.deleteOk !== false,
+		typingFail: overrides.typingFail === true,
+	};
 	const handle = {
 		async sendCard(text, target) {
 			calls.push({ op: "sendCard", text, target });
@@ -130,6 +134,10 @@ function makeHandle(overrides = {}) {
 		async deleteMessage(ref) {
 			calls.push({ op: "deleteMessage", ref });
 			return state.deleteOk;
+		},
+		async sendTyping(target) {
+			calls.push({ op: "sendTyping", target });
+			if (state.typingFail) return Promise.reject(new Error("send failed"));
 		},
 	};
 	return { handle, calls, state };
@@ -651,6 +659,129 @@ test("a card still pending deletion resumes for the next turn of its conversatio
 	clock.advance(4000);
 	await flush();
 	assert.equal(calls.filter((call) => call.op === "deleteMessage").length, 1);
+});
+
+test("typing start sends one beat immediately and keeps alive every 4 seconds", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle();
+	const progress = controller(handle, clock);
+	progress.onTyping("start", source());
+	await flush();
+	const beats = calls.filter((call) => call.op === "sendTyping");
+	assert.equal(beats.length, 1, "the first beat fires immediately");
+	assert.deepEqual(beats[0].target, { chatId: DM_CHAT });
+	clock.advance(3999);
+	assert.equal(calls.filter((call) => call.op === "sendTyping").length, 1);
+	clock.advance(1);
+	await flush();
+	assert.equal(calls.filter((call) => call.op === "sendTyping").length, 2);
+	clock.advance(4000);
+	await flush();
+	assert.equal(calls.filter((call) => call.op === "sendTyping").length, 3);
+});
+
+test("typing stop ends the keepalive loop, and the next turn starts a fresh one", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle();
+	const progress = controller(handle, clock);
+	progress.onTyping("start", source());
+	await flush();
+	progress.onTyping("stop", source());
+	await flush();
+	const stopped = calls.length;
+	clock.advance(10000);
+	await flush();
+	assert.equal(calls.length, stopped, "no beats fire after the stop");
+	// Re-start on the next turn: a fresh immediate beat, then the 4s cadence.
+	progress.onTyping("start", source());
+	await flush();
+	assert.equal(calls.length, stopped + 1);
+	clock.advance(4000);
+	await flush();
+	assert.equal(calls.length, stopped + 2);
+});
+
+test("the turn settle ends the keepalive loop without a typing stop frame", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle();
+	const progress = controller(handle, clock);
+	progress.onTyping("start", source());
+	await flush();
+	progress.onTurnSettle(source());
+	await flush();
+	const stopped = calls.length;
+	clock.advance(10000);
+	await flush();
+	assert.equal(calls.length, stopped, "settle stops the loop even with no card in flight");
+});
+
+test("two conversations keep independent typing loops", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle();
+	const progress = controller(handle, clock);
+	const other = source({ chatId: "222", senderId: "222" });
+	progress.onTyping("start", source());
+	progress.onTyping("start", other);
+	await flush();
+	assert.equal(calls.length, 2);
+	progress.onTyping("stop", other);
+	await flush();
+	clock.advance(4000);
+	await flush();
+	assert.equal(calls.length, 3, "only the stopped conversation's loop ends");
+	assert.deepEqual(calls[2].target, { chatId: DM_CHAT }, "the survivor beats into its own chat");
+});
+
+test("mode off ignores typing entirely: zero beats and the one disabled line", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle();
+	const progress = controller(handle, clock, { config: streaming({ mode: "off" }) });
+	const output = await captureOutput(async () => {
+		progress.onTyping("start", source());
+		clock.advance(10000);
+		await flush();
+	});
+	assert.equal(calls.length, 0);
+	const disabled = output.split("\n").filter((line) => line.includes("progress card disabled"));
+	assert.equal(disabled.length, 1);
+});
+
+test("a typing frame with no active turn is ignored with one named line", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle();
+	const progress = controller(handle, clock);
+	const output = await captureOutput(async () => {
+		progress.onTyping("start", undefined);
+		progress.onTyping("stop", undefined);
+		clock.advance(10000);
+		await flush();
+	});
+	assert.equal(calls.length, 0);
+	assert.match(output, /typing frame with no active turn ignored/);
+});
+
+test("the first typing failure logs once, later failures stay muted until the loop restarts", async () => {
+	const clock = makeClock();
+	const { handle, calls } = makeHandle({ typingFail: true });
+	const progress = controller(handle, clock);
+	const output = await captureOutput(async () => {
+		progress.onTyping("start", source());
+		await flush();
+		assert.equal(calls.length, 1);
+		clock.advance(4000);
+		await flush();
+		assert.equal(calls.length, 2);
+		clock.advance(4000);
+		await flush();
+		assert.equal(calls.length, 3);
+		progress.onTyping("stop", source());
+		progress.onTyping("start", source());
+		await flush();
+		assert.equal(calls.length, 4);
+	});
+	const failures = output.split("\n").filter((line) => line.includes("typing keepalive failed"));
+	assert.equal(failures.length, 2, `one failure line per loop expected, got: ${output}`);
+	assert.match(failures[0], /torus gateway: typing keepalive failed: send failed/);
 });
 
 test("QA happy: tool events edit the card in order and it deletes after the final message", async () => {

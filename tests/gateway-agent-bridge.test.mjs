@@ -351,6 +351,24 @@ test("progress frames validate the six kinds and their optional strings", () => 
 	assert.throws(() => bridge.decodeFrame(`{"type":"progress","kind":"tool","args":1}`), /args/);
 });
 
+test("typing frames validate both actions and reject anything else", () => {
+	for (const action of ["start", "stop"]) {
+		const frame = { type: "typing", action };
+		assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(frame)), frame);
+	}
+	// Unknown extra fields are dropped (forward compatibility).
+	assert.deepEqual(bridge.decodeFrame(`{"type":"typing","action":"stop","extra":1}`), {
+		type: "typing",
+		action: "stop",
+	});
+	assert.throws(() => bridge.decodeFrame(`{"type":"typing"}`), /typing frame action/);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"typing","action":"pause"}`),
+		/typing frame action/,
+	);
+	assert.throws(() => bridge.decodeFrame(`{"type":"typing","action":1}`), /typing frame action/);
+});
+
 test("react frames require emoji and messageId and carry an optional target", () => {
 	assert.deepEqual(bridge.decodeFrame(`{"type":"react","emoji":"👍","messageId":"m-1"}`), {
 		type: "react",
@@ -491,6 +509,150 @@ test("a turn whose inject carried a forum topic echoes chat and topic into the r
 			text: "TOPIC-REPLY",
 			target: { chatId: "42", topicId: "9" },
 		});
+		client.destroy();
+	} finally {
+		mock.shutdown();
+	}
+});
+
+/**
+ * The expected tool-args summary for a scripted call: compact JSON, cut to
+ * the ~80-char budget with an ellipsis (the JSON text of an object is
+ * already single-line; string control characters arrive escaped).
+ */
+const expectedToolArgs = (args) => {
+	const raw = JSON.stringify(args);
+	return raw.length <= 80 ? raw : `${raw.slice(0, 79)}…`;
+};
+
+test("a scripted tool run emits progress and typing frames around the reply in order", async () => {
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-p.sock`);
+	const mock = startMockBridge(socketPath);
+	await mock.sessionStart();
+	try {
+		const client = await connect(socketPath);
+		client.write(bridge.encodeFrame({ type: "inject", text: "PROGRESS-RUN", source: TG_SOURCE }));
+		await waitFor("the inject to deliver", () => mock.sent.length > 0);
+		// A scripted run: the fake pi events drive the extension's subscribers.
+		// The frame order pins each event's mapping (per event, not the
+		// engine's real interleaving): turn_start → start + typing start,
+		// tool_execution_start → tool, assistant message_start → wait, and the
+		// settled run posts reply first, then finalize, then typing stop.
+		const toolArgs = { path: "docs/x.md", content: "line\n".repeat(40) };
+		mock.fire("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
+		mock.fire("tool_execution_start", {
+			type: "tool_execution_start",
+			toolCallId: "c1",
+			toolName: "read",
+			args: toolArgs,
+		});
+		mock.fire("message_start", {
+			type: "message_start",
+			message: { role: "assistant", content: [] },
+		});
+		mock.fire("message_end", {
+			message: { role: "assistant", content: [{ type: "text", text: "FINAL-REPLY" }] },
+		});
+		mock.fire("agent_settled", { aborted: false });
+		const frames = await readFrames(client, 7);
+		assert.deepEqual(frames, [
+			{ type: "progress", kind: "start" },
+			{ type: "typing", action: "start" },
+			{
+				type: "progress",
+				kind: "tool",
+				text: "read",
+				args: expectedToolArgs(toolArgs),
+			},
+			{ type: "progress", kind: "wait", text: "Waiting for a response" },
+			{ type: "reply", text: "FINAL-REPLY", target: { chatId: "42" } },
+			{ type: "progress", kind: "finalize" },
+			{ type: "typing", action: "stop" },
+		]);
+		const toolFrame = frames[2];
+		assert.equal(toolFrame.args.length, 80, "the args summary caps at the ~80-char budget");
+		assert.ok(!toolFrame.args.includes("\n"), "the args summary stays single-line");
+		client.destroy();
+	} finally {
+		mock.shutdown();
+	}
+});
+
+test("an aborted run emits typing stop and no finalize or reply", async () => {
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-ab.sock`);
+	const mock = startMockBridge(socketPath);
+	await mock.sessionStart();
+	try {
+		const client = await connect(socketPath);
+		client.write(bridge.encodeFrame({ type: "inject", text: "ABORT-RUN", source: TG_SOURCE }));
+		await waitFor("the inject to deliver", () => mock.sent.length > 0);
+		mock.fire("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
+		mock.fire("tool_execution_start", {
+			type: "tool_execution_start",
+			toolCallId: "c1",
+			toolName: "bash",
+			args: { command: "sleep 999" },
+		});
+		// The run dies without a settled reply: only the typing indicator
+		// winds down; the card path's settle/reconnect logic deletes the card.
+		mock.fire("agent_settled", { aborted: true });
+		const frames = await readFrames(client, 4);
+		assert.deepEqual(frames, [
+			{ type: "progress", kind: "start" },
+			{ type: "typing", action: "start" },
+			{ type: "progress", kind: "tool", text: "bash", args: '{"command":"sleep 999"}' },
+			{ type: "typing", action: "stop" },
+		]);
+		await assert.rejects(readFrames(client, 1, 300), /timeout/);
+		client.destroy();
+	} finally {
+		mock.shutdown();
+	}
+});
+
+test("tool updates, ends, and non-assistant message starts emit no frames in v1", async () => {
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-q.sock`);
+	const mock = startMockBridge(socketPath);
+	await mock.sessionStart();
+	try {
+		const client = await connect(socketPath);
+		client.write(bridge.encodeFrame({ type: "inject", text: "QUIET-RUN", source: TG_SOURCE }));
+		await waitFor("the inject to deliver", () => mock.sent.length > 0);
+		mock.fire("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
+		mock.fire("tool_execution_start", {
+			type: "tool_execution_start",
+			toolCallId: "c1",
+			toolName: "bash",
+			args: { command: "ls" },
+		});
+		// v1 emits nothing for tool progress or completion — a failed end
+		// included — and nothing for user or toolResult message starts.
+		mock.fire("tool_execution_update", {
+			type: "tool_execution_update",
+			toolCallId: "c1",
+			toolName: "bash",
+			args: {},
+			partialResult: "partial output",
+		});
+		mock.fire("tool_execution_end", {
+			type: "tool_execution_end",
+			toolCallId: "c1",
+			toolName: "bash",
+			result: "boom",
+			isError: true,
+		});
+		mock.fire("message_start", {
+			type: "message_start",
+			message: { role: "toolResult", content: [] },
+		});
+		mock.fire("message_start", { type: "message_start", message: { role: "user", content: [] } });
+		const frames = await readFrames(client, 3);
+		assert.deepEqual(frames, [
+			{ type: "progress", kind: "start" },
+			{ type: "typing", action: "start" },
+			{ type: "progress", kind: "tool", text: "bash", args: '{"command":"ls"}' },
+		]);
+		await assert.rejects(readFrames(client, 1, 300), /timeout/);
 		client.destroy();
 	} finally {
 		mock.shutdown();
@@ -679,6 +841,10 @@ test("an aborted run posts no reply; a reply whose client left mid-turn is dropp
 		message: { role: "assistant", content: [{ type: "text", text: "partial" }] },
 	});
 	mock.fire("agent_settled", { aborted: true });
+	// The aborted run's only outgoing frame is the typing stop: no reply,
+	// no finalize (the card path's settle/reconnect logic deletes the card).
+	const [stop] = await readFrames(clientA, 1);
+	assert.deepEqual(stop, { type: "typing", action: "stop" });
 	await assert.rejects(readFrames(clientA, 1, 300), /timeout/);
 	clientA.destroy();
 
@@ -785,8 +951,18 @@ test("live engine: inject reaches the transcript as a user message and the settl
 		await waitFor("the bridge socket to bind", () => existsSync(socketPath), 20_000);
 		const client = await connect(socketPath);
 		client.write(bridge.encodeFrame({ type: "inject", text: MARKER, source: TG_SOURCE }));
-		const [reply] = await readFrames(client, 1, 20_000);
-		assert.deepEqual(reply, { type: "reply", text: "ok", target: { chatId: "42" } });
+		// The settled run's full frame sequence over a real engine child: the
+		// reply lands fourth, after the start/typing-start/wait run-along
+		// frames, and the finalize + typing stop follow it.
+		const frames = await readFrames(client, 6, 20_000);
+		assert.deepEqual(frames, [
+			{ type: "progress", kind: "start" },
+			{ type: "typing", action: "start" },
+			{ type: "progress", kind: "wait", text: "Waiting for a response" },
+			{ type: "reply", text: "ok", target: { chatId: "42" } },
+			{ type: "progress", kind: "finalize" },
+			{ type: "typing", action: "stop" },
+		]);
 		client.destroy();
 
 		// Graceful stop first: RPC-mode transcripts flush user entries at
@@ -835,13 +1011,28 @@ test("live engine: a disconnect mid-turn leaves the session usable and the next 
 		const clientB = await connect(socketPath);
 		clientB.write(bridge.encodeFrame({ type: "inject", text: "NEXT-CONNECT" }));
 		await waitFor("the next turn to reach the model", () => bodies.length > before + 1, 20_000);
-		const [reply] = await readFrames(clientB, 1, 20_000);
-		assert.deepEqual(reply, { type: "reply", text: "ok" });
+		// The reply lands after the run-along frames of the new turn.
+		const frames = await readFrames(clientB, 4, 20_000);
+		assert.deepEqual(frames[3], { type: "reply", text: "ok" });
 		clientB.destroy();
 	} finally {
 		delayMs = 0;
 		await handle.stop();
 	}
+});
+
+test("session-side typing decoding mirrors the bridge's typing frame", () => {
+	for (const action of ["start", "stop"]) {
+		assert.deepEqual(gatewaySession.decodeTypingFrame(JSON.stringify({ type: "typing", action })), {
+			type: "typing",
+			action,
+		});
+	}
+	assert.equal(gatewaySession.decodeTypingFrame('{"type":"typing"}'), undefined);
+	assert.equal(gatewaySession.decodeTypingFrame('{"type":"typing","action":"pause"}'), undefined);
+	assert.equal(gatewaySession.decodeTypingFrame('{"type":"typing","action":1}'), undefined);
+	assert.equal(gatewaySession.decodeTypingFrame('{"type":"progress","kind":"start"}'), undefined);
+	assert.equal(gatewaySession.decodeTypingFrame("not json"), undefined);
 });
 
 test("session-side progress decoding mirrors the bridge's frame union", () => {

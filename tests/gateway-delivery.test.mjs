@@ -558,6 +558,46 @@ test("deleting an already-gone message logs one scrubbed line and does not throw
 	assert.ok(!output.includes(TOKEN), "the bot token must never reach the log");
 });
 
+test("sendTyping sends the typing chat action, with the thread when the source carries a topic", async () => {
+	const { bot, calls } = makeBot(true);
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	await delivery.sendTyping({ chatId: DM_CHAT });
+	await delivery.sendTyping({ chatId: "555", topicId: "42" });
+	assert.deepEqual(calls, [
+		{ method: "sendChatAction", payload: { chat_id: DM_CHAT, action: "typing" } },
+		{
+			method: "sendChatAction",
+			payload: { chat_id: "555", action: "typing", message_thread_id: 42 },
+		},
+	]);
+});
+
+test("sendTyping never throws and rejects with a scrubbed cause, logging nothing itself", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		throw new Error(`Bad Request: chat not found (${TOKEN})`);
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		// The call returns a promise without throwing; the rejection carries
+		// the scrubbed cause for the keepalive's mute policy to log.
+		const flight = delivery.sendTyping({ chatId: DM_CHAT });
+		await assert.rejects(flight, /chat not found \(\[redacted\]\)/);
+	});
+	assert.equal(calls.length, 1);
+	assert.ok(!output.includes(TOKEN), "the bot token must never reach the log");
+	assert.ok(!output.includes("torus gateway delivery"), "the handle logs no typing failure line");
+});
+
+test("the inert channel's sendTyping resolves without api calls", async () => {
+	const { bot, calls } = makeBot(true);
+	const delivery = startTelegramDelivery({ config: config({ botToken: null }), api: bot });
+	await delivery.sendTyping({ chatId: DM_CHAT });
+	assert.equal(calls.length, 0);
+});
+
 test("announce stays fire-and-forget: it returns before the intercepted send settles", async () => {
 	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
 	const calls = [];

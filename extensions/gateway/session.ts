@@ -51,7 +51,7 @@ import {
 	TIMEOUT_REASON,
 } from "./approvals.ts";
 import type { CallbackButton, MessageRef, TelegramDeliveryHandle } from "./delivery.ts";
-import type { ProgressController, ProgressFrame } from "./progress.ts";
+import type { ProgressController, ProgressFrame, TypingFrame } from "./progress.ts";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -109,9 +109,10 @@ export interface GatewaySessionOptions {
 	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">;
 	/**
 	 * The progress card controller (the boot's, built from the resolved
-	 * streaming config): decoded progress frames forward to it with the
-	 * active turn's source, and reply frames settle the turn to it before
-	 * the reply routes. Absent, progress frames are not decoded at all.
+	 * streaming config): decoded progress and typing frames forward to it
+	 * with the active turn's source, and reply frames settle the turn to it
+	 * before the reply routes. Absent, progress and typing frames are not
+	 * decoded at all.
 	 */
 	progress?: ProgressController;
 }
@@ -227,6 +228,30 @@ export function decodeProgressFrame(line: string): ProgressFrame | undefined {
 		out.args = args;
 	}
 	return out;
+}
+
+/**
+ * Decode one NDJSON line as the bridge's typing frame, mirroring the strict
+ * decoder in `extensions/gateway-agent/index.ts` (cross-entry imports are
+ * barred): the cap check runs before the parse, both actions validate, and
+ * anything that is not a well-formed typing frame within the cap returns
+ * undefined — the connection survives a bad frame; only its content drops.
+ */
+export function decodeTypingFrame(line: string): TypingFrame | undefined {
+	const trimmed = line.replace(/\r?\n$/, "");
+	if (Buffer.byteLength(trimmed, "utf8") > BRIDGE_FRAME_CAP) return undefined;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(trimmed);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+	const frame = parsed as Record<string, unknown>;
+	if (frame["type"] !== "typing") return undefined;
+	const action = frame["action"];
+	if (action !== "start" && action !== "stop") return undefined;
+	return { type: "typing", action };
 }
 
 /**
@@ -562,13 +587,14 @@ function laneKey(source?: InjectSource): string {
  * parked message drops with a named line and a held notice ref is
  * deleted.
  *
- * Progress frames ride the same client when a `controller` is wired: each
- * decoded frame forwards to the controller with the ACTIVE turn's source
- * (the inject the queue dispatched last — the controller keys cards by
- * it), and a reply frame settles the turn to the controller BEFORE the
- * reply forwards, so the card freezes ahead of the final send and its
- * delete schedules around the dwell. A reconnect settles a turn whose
- * reply was lost with the dead socket, so no card lingers.
+ * Progress and typing frames ride the same client when a `controller` is
+ * wired: each decoded frame forwards to the controller with the ACTIVE
+ * turn's source (the inject the queue dispatched last — the controller
+ * keys cards and typing keepalives by it), and a reply frame settles the
+ * turn to the controller BEFORE the reply forwards, so the card freezes
+ * ahead of the final send and its delete schedules around the dwell. A
+ * reconnect settles a turn whose reply was lost with the dead socket, so
+ * no card lingers.
  */
 export function connectBridgeReplies(
 	socketPath: string,
@@ -634,6 +660,8 @@ export function connectBridgeReplies(
 				if (controller !== undefined) {
 					const progress = decodeProgressFrame(line);
 					if (progress !== undefined) controller.onProgress(progress, activeSource);
+					const typing = decodeTypingFrame(line);
+					if (typing !== undefined) controller.onTyping(typing.action, activeSource);
 				}
 			}
 			// A pending line already past the cap can never become a frame.
