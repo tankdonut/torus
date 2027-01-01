@@ -48,6 +48,15 @@
  * path's surfaces — one scrubbed stderr line, then the rejection carries
  * to the awaiting caller.
  *
+ * Progress cards: `sendCard` is the ref-returning send marked silent (a
+ * running turn's status never pings the chat), `editCard` rewrites a
+ * delivered card in place (the "message is not modified" race resolves
+ * "unchanged" without a log, anything else one scrubbed line and
+ * "failed"), and `deleteMessage` reports whether the Telegram side
+ * accepted the delete, so the card's cleanup can retry once. All three
+ * serve the progress controller (progress.ts), which owns the lifecycle;
+ * every card path stays best-effort and never throws into the reply flow.
+ *
  * Fail-closed discipline: the sink seam is synchronous, so sends run
  * detached — a rejected send surfaces as a named stderr line (the same
  * background-failure discipline the scheduler and the poller use), never a
@@ -196,11 +205,27 @@ export interface TelegramDeliveryHandle extends DeliverySink {
 	 */
 	send(text: string, target?: SendTarget): Promise<SendResult>;
 	/**
+	 * Send one silent message to a target: the progress card's creation
+	 * send. The ref-returning send's resolution and surfaces with
+	 * `disable_notification` set — a running turn's status never pings the
+	 * chat it runs in.
+	 */
+	sendCard(text: string, target: SendTarget): Promise<SendResult>;
+	/**
+	 * Edit one delivered card's text in place, truncating like every send.
+	 * A Telegram-side rejection the card can absorb (the edit raced an
+	 * identical content) resolves "unchanged"; anything else logs one
+	 * scrubbed line and resolves "failed" — the controller counts those
+	 * toward its failure stop. Never throws.
+	 */
+	editCard(ref: MessageRef, text: string): Promise<"edited" | "unchanged" | "failed">;
+	/**
 	 * Delete one previously delivered message by ref. Never throws: a
 	 * Telegram-side failure (the message already gone, an unknown message)
-	 * surfaces as one scrubbed stderr line and the promise resolves anyway.
+	 * surfaces as one scrubbed stderr line and the promise resolves false;
+	 * an accepted delete resolves true.
 	 */
-	deleteMessage(ref: MessageRef): Promise<void>;
+	deleteMessage(ref: MessageRef): Promise<boolean>;
 }
 
 /** One resolved outbound destination: the chat, plus the topic thread when target is a topic. */
@@ -264,7 +289,12 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 				log("send skipped: channel inert");
 				return Promise.resolve({ kind: "skipped", reason: "channel inert" });
 			},
-			deleteMessage: () => Promise.resolve(),
+			sendCard: (_text, _target) => {
+				log("send skipped: channel inert");
+				return Promise.resolve({ kind: "skipped", reason: "channel inert" });
+			},
+			editCard: () => Promise.resolve("failed"),
+			deleteMessage: () => Promise.resolve(true),
 		};
 	}
 
@@ -272,12 +302,22 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	// Belt-and-braces token redaction on top of grammY's default.
 	const scrub = (text: string): string => text.split(token).join("[redacted]");
 
-	/** One outbound sendMessage: truncation, thread/markup options, the API call. */
-	function dispatch(destination: Destination, text: string, markup?: InlineKeyboardMarkup) {
+	/** One outbound sendMessage: truncation, thread/markup/silent options, the API call. */
+	function dispatch(
+		destination: Destination,
+		text: string,
+		markup?: InlineKeyboardMarkup,
+		silent?: boolean,
+	) {
 		const payload = truncate(text);
-		const options: { message_thread_id?: number; reply_markup?: InlineKeyboardMarkup } = {};
+		const options: {
+			message_thread_id?: number;
+			reply_markup?: InlineKeyboardMarkup;
+			disable_notification?: true;
+		} = {};
 		if (destination.threadId !== undefined) options.message_thread_id = destination.threadId;
 		if (markup !== undefined) options.reply_markup = markup;
+		if (silent === true) options.disable_notification = true;
 		return bot.api.sendMessage(destination.chatId, payload, options);
 	}
 
@@ -300,13 +340,13 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	 * failure keeps the sink's surfaces — one scrubbed stderr line, then
 	 * the rejection carries.
 	 */
-	async function sendRef(text: string, target?: SendTarget): Promise<SendResult> {
+	async function sendRef(text: string, target?: SendTarget, silent = false): Promise<SendResult> {
 		const destination = resolveDestination(target);
 		if (destination === undefined) {
 			return { kind: "skipped", reason: "unresolvable destination" };
 		}
 		try {
-			const message = await dispatch(destination, text);
+			const message = await dispatch(destination, text, undefined, silent);
 			return { kind: "sent", chatId: destination.chatId, messageId: message.message_id };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -316,16 +356,49 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	}
 
 	/**
+	 * The progress card's creation send: the ref-returning send's target
+	 * resolution, truncation, and failure surfaces, marked silent — a card
+	 * announces work, it never pings.
+	 */
+	function sendCard(text: string, target: SendTarget): Promise<SendResult> {
+		return sendRef(text, target, true);
+	}
+
+	/**
+	 * Edit one delivered card's text in place: the same truncation, with the
+	 * ref carrying the coordinates (an edit needs no thread options). The
+	 * "message is not modified" race resolves "unchanged" with no log; other
+	 * rejections log one scrubbed line and resolve "failed". Never throws.
+	 */
+	async function editCard(
+		ref: MessageRef,
+		text: string,
+	): Promise<"edited" | "unchanged" | "failed"> {
+		try {
+			await bot.api.editMessageText(ref.chatId, ref.messageId, truncate(text));
+			return "edited";
+		} catch (error) {
+			const cause = error instanceof Error ? error.message : String(error);
+			if (cause.toLowerCase().includes("message is not modified")) return "unchanged";
+			log(`card edit failed: ${scrub(cause)}`);
+			return "failed";
+		}
+	}
+
+	/**
 	 * Delete one previously delivered message by ref. Never throws: a
 	 * Telegram-side failure — the message already gone, an unknown message —
-	 * surfaces as one scrubbed stderr line and the promise resolves anyway.
+	 * surfaces as one scrubbed stderr line and the promise resolves false;
+	 * an accepted delete resolves true.
 	 */
-	async function deleteMessage(ref: MessageRef): Promise<void> {
+	async function deleteMessage(ref: MessageRef): Promise<boolean> {
 		try {
 			await bot.api.deleteMessage(ref.chatId, ref.messageId);
+			return true;
 		} catch (error) {
 			const cause = error instanceof Error ? error.message : String(error);
 			log(`message delete failed: ${scrub(cause)}`);
+			return false;
 		}
 	}
 
@@ -451,6 +524,8 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		sendWithButtons,
 		waitForCallback,
 		send: sendRef,
+		sendCard,
+		editCard,
 		deleteMessage,
 	};
 }

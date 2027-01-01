@@ -582,3 +582,119 @@ test("announce stays fire-and-forget: it returns before the intercepted send set
 	await flush();
 	assert.ok(settled);
 });
+
+test("sendCard posts a silent message and resolves the sent ref", async () => {
+	const { bot, calls } = makeBot({
+		message_id: 4242,
+		date: 0,
+		chat: { id: Number(DM_CHAT), type: "private" },
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const result = await delivery.sendCard("Working", { chatId: DM_CHAT });
+	assert.deepEqual(result, { kind: "sent", chatId: DM_CHAT, messageId: 4242 });
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, "sendMessage");
+	assert.deepEqual(calls[0].payload, {
+		chat_id: DM_CHAT,
+		text: "Working",
+		disable_notification: true,
+	});
+});
+
+test("sendCard keeps the source target's thread options", async () => {
+	const { bot, calls } = makeBot({
+		message_id: 4242,
+		date: 0,
+		chat: { id: 555, type: "supergroup" },
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const result = await delivery.sendCard("Working", { chatId: "555", topicId: "42" });
+	assert.deepEqual(result, { kind: "sent", chatId: "555", messageId: 4242 });
+	assert.deepEqual(calls[0].payload, {
+		chat_id: "555",
+		text: "Working",
+		message_thread_id: 42,
+		disable_notification: true,
+	});
+});
+
+test("editCard edits a delivered card in place and resolves edited", async () => {
+	const { bot, calls } = makeBot(true);
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const result = await delivery.editCard({ chatId: DM_CHAT, messageId: 4242 }, "Working\nSearch");
+	assert.equal(result, "edited");
+	assert.deepEqual(calls, [
+		{
+			method: "editMessageText",
+			payload: { chat_id: DM_CHAT, message_id: 4242, text: "Working\nSearch" },
+		},
+	]);
+});
+
+test("editCard swallows the not-modified rejection as unchanged with no log line", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		throw new Error("Bad Request: message is not modified");
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		const result = await delivery.editCard({ chatId: DM_CHAT, messageId: 4242 }, "Working");
+		assert.equal(result, "unchanged");
+	});
+	assert.equal(calls.length, 1);
+	assert.ok(!output.includes("card edit failed"), `no failure line expected, got: ${output}`);
+});
+
+test("editCard logs one scrubbed line and resolves failed on other rejections", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		throw new Error(`Bad Request: message is too long (${TOKEN})`);
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		const result = await delivery.editCard({ chatId: DM_CHAT, messageId: 4242 }, "Working");
+		assert.equal(result, "failed");
+	});
+	assert.equal(calls.length, 1);
+	assert.ok(
+		output.includes(
+			"torus gateway delivery: card edit failed: Bad Request: message is too long ([redacted])\n",
+		),
+		`expected one scrubbed edit-failure line, got: ${output}`,
+	);
+	assert.ok(!output.includes(TOKEN), "the bot token must never reach the log");
+});
+
+test("deleteMessage resolves true when the api accepts the delete", async () => {
+	const { bot, calls } = makeBot(true);
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const accepted = await delivery.deleteMessage({ chatId: DM_CHAT, messageId: 4242 });
+	assert.equal(accepted, true);
+	assert.deepEqual(calls, [
+		{ method: "deleteMessage", payload: { chat_id: DM_CHAT, message_id: 4242 } },
+	]);
+});
+
+test("deleteMessage resolves false when the api rejects the delete", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		throw new Error(`Bad Request: message to delete not found (${TOKEN})`);
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		const accepted = await delivery.deleteMessage({ chatId: DM_CHAT, messageId: 4242 });
+		assert.equal(accepted, false);
+	});
+	assert.ok(
+		output.includes(
+			"torus gateway delivery: message delete failed: Bad Request: message to delete not found ([redacted])\n",
+		),
+		`the failure line is unchanged, got: ${output}`,
+	);
+});

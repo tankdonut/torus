@@ -178,6 +178,10 @@ _Avoid_: chat key, conversation bucket
 The **gateway**'s delivery of a reply to the **channel** chat and forum topic the conversation came from; a **turn queue** notice follows its parked message's source the same way, and only a source that does not resolve falls back to the default target.
 _Avoid_: default-target replies, chat mapping
 
+**progress card**:
+The **gateway**'s live status message for a running turn: a silent card rendered from **progress** frames and deleted once the final reply is delivered.
+_Avoid_: status message, typing indicator, live draft
+
 ### Specs and work
 
 **spec**:

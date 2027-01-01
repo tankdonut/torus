@@ -49,10 +49,16 @@ import { parseAutomationsDir } from "./automations-spec.ts";
 import { startTelegramDelivery, type TelegramDeliveryHandle } from "./delivery.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
 import { resolveModels } from "./models.ts";
+import { createProgressController } from "./progress.ts";
 import { type DeliverySink, type SchedulerHandle, startScheduler } from "./scheduler.ts";
 import { seedContent } from "./seed.ts";
 import { type GatewaySessionHandle, routeApprovalRequest, spawnGatewaySession } from "./session.ts";
-import { type AgentSpec, type AutomationsSpec, loadAgentSpec } from "./spec.ts";
+import {
+	type AgentSpec,
+	type AutomationsSpec,
+	loadAgentSpec,
+	resolveStreamingConfig,
+} from "./spec.ts";
 import { startTelegram, type TelegramHandle } from "./telegram.ts";
 
 const DEFAULT_GATEWAY_PORT = 4748;
@@ -175,6 +181,11 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	});
 	if (telegram.inert) return { telegram };
 	const delivery = startTelegramDelivery({ config, topics: telegram.topics });
+	// The progress card controller: built from the resolved streaming config
+	// and the delivery handle's card surface. Mode "off" constructs it inert
+	// (one named line, zero API calls); mode "progress" gates, edits, and
+	// deletes one silent card per conversation around the reply path — the
+	// reply routing below is untouched, the controller only observes settle.
 	// Reply frames: the session's bridge posts `{type:"reply", text, target?}`
 	// frames to the gateway socket; the spawner's `onReply` hands each
 	// settled reply to delivery, whose source routing lands it in the chat
@@ -189,6 +200,10 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 		socketPath: path.join(data, "bridge.sock"),
 		onReply: (text, target) => delivery.deliverReply(text, target),
 		notifier: delivery,
+		progress: createProgressController({
+			config: resolveStreamingConfig(config),
+			handle: delivery,
+		}),
 		onApproval: (frame, respond) => {
 			void routeApprovalRequest(frame, { delivery, store: approvals, respond }).catch((error) => {
 				const reason = error instanceof Error ? error.message : String(error);

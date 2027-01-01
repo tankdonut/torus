@@ -51,6 +51,7 @@ import {
 	TIMEOUT_REASON,
 } from "./approvals.ts";
 import type { CallbackButton, MessageRef, TelegramDeliveryHandle } from "./delivery.ts";
+import type { ProgressController, ProgressFrame } from "./progress.ts";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -106,6 +107,13 @@ export interface GatewaySessionOptions {
 	 * message dispatches. Absent, the queue parks notice-less.
 	 */
 	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">;
+	/**
+	 * The progress card controller (the boot's, built from the resolved
+	 * streaming config): decoded progress frames forward to it with the
+	 * active turn's source, and reply frames settle the turn to it before
+	 * the reply routes. Absent, progress frames are not decoded at all.
+	 */
+	progress?: ProgressController;
 }
 
 /** A live gateway session: the child, its paths, the exit signal, and `stop()`. */
@@ -170,6 +178,55 @@ export function decodeReplyFrame(
 	const topicId = fields["topicId"];
 	if (topicId !== undefined && typeof topicId !== "string") return undefined;
 	return { text, target: { chatId, ...(topicId === undefined ? {} : { topicId }) } };
+}
+
+/**
+ * Decode one NDJSON line as the bridge's progress frame, mirroring the
+ * strict decoder in `extensions/gateway-agent/index.ts` (cross-entry imports
+ * are barred): the cap check runs before the parse, the six kinds validate,
+ * their optional strings must be strings, and anything that is not a
+ * well-formed progress frame within the cap returns undefined — the
+ * connection survives a bad frame; only its content is dropped.
+ */
+export function decodeProgressFrame(line: string): ProgressFrame | undefined {
+	const trimmed = line.replace(/\r?\n$/, "");
+	if (Buffer.byteLength(trimmed, "utf8") > BRIDGE_FRAME_CAP) return undefined;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(trimmed);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+	const frame = parsed as Record<string, unknown>;
+	const kind = frame["kind"];
+	if (
+		kind !== "start" &&
+		kind !== "tool" &&
+		kind !== "plan" &&
+		kind !== "headline" &&
+		kind !== "wait" &&
+		kind !== "finalize"
+	) {
+		return undefined;
+	}
+	const out: ProgressFrame = { type: "progress", kind };
+	const label = frame["label"];
+	if (label !== undefined) {
+		if (typeof label !== "string") return undefined;
+		out.label = label;
+	}
+	const text = frame["text"];
+	if (text !== undefined) {
+		if (typeof text !== "string") return undefined;
+		out.text = text;
+	}
+	const args = frame["args"];
+	if (args !== undefined) {
+		if (typeof args !== "string") return undefined;
+		out.args = args;
+	}
+	return out;
 }
 
 /**
@@ -504,12 +561,21 @@ function laneKey(source?: InjectSource): string {
  * notice-less, never blocking the queue. Closing the client drains: every
  * parked message drops with a named line and a held notice ref is
  * deleted.
+ *
+ * Progress frames ride the same client when a `controller` is wired: each
+ * decoded frame forwards to the controller with the ACTIVE turn's source
+ * (the inject the queue dispatched last — the controller keys cards by
+ * it), and a reply frame settles the turn to the controller BEFORE the
+ * reply forwards, so the card freezes ahead of the final send and its
+ * delete schedules around the dwell. A reconnect settles a turn whose
+ * reply was lost with the dead socket, so no card lingers.
  */
 export function connectBridgeReplies(
 	socketPath: string,
 	onReply: (text: string, target?: ReplyFrameTarget) => void,
 	handlers: BridgeReplyClientHandlers = {},
 	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">,
+	controller?: ProgressController,
 ): { close(): void; sendInject(text: string, source?: InjectSource): void } {
 	const queue: ParkedInject[] = [];
 	let busy = false;
@@ -519,8 +585,12 @@ export function connectBridgeReplies(
 	let burst = 0;
 	/** The burst the held notice belongs to; one notice per burst. */
 	let notifiedBurst = -1;
+	/** The source of the turn currently running; progress frames and settles key on it. */
+	let activeSource: InjectSource | undefined;
 
 	let closed = false;
+	/** Whether a connection has succeeded before; only a re-connect can carry a dead turn. */
+	let connectedOnce = false;
 	let socket: net.Socket | undefined;
 	let retry: NodeJS.Timeout | undefined;
 
@@ -538,6 +608,11 @@ export function connectBridgeReplies(
 				index = buffer.indexOf("\n");
 				const reply = decodeReplyFrame(line);
 				if (reply !== undefined) {
+					// The settle precedes the reply forward: the card freezes
+					// ahead of the final send, and its delete (scheduled on the
+					// settle) waits out the dwell behind it.
+					const settled = activeSource;
+					controller?.onTurnSettle(settled);
 					onReply(reply.text, reply.target);
 					handleSettle();
 				}
@@ -556,6 +631,10 @@ export function connectBridgeReplies(
 						}
 					});
 				}
+				if (controller !== undefined) {
+					const progress = decodeProgressFrame(line);
+					if (progress !== undefined) controller.onProgress(progress, activeSource);
+				}
 			}
 			// A pending line already past the cap can never become a frame.
 			if (buffer.length > BRIDGE_FRAME_CAP) next.destroy();
@@ -566,7 +645,17 @@ export function connectBridgeReplies(
 			// A fresh connection is a fresh sync point: a reply lost with the
 			// old socket never settles the queue, so resume idle. Any parked
 			// dispatch rides followUp, which the engine queues under a run —
-			// the belt-and-braces that makes the race safe.
+			// the belt-and-braces that makes the race safe. A RE-connect that
+			// interrupts a turn also settles its progress card: the reply that
+			// would have settled it died with the socket. The first connection
+			// settles nothing — an inject can buffer ahead of it, and that
+			// turn is alive.
+			if (connectedOnce && activeSource !== undefined) {
+				const dead = activeSource;
+				activeSource = undefined;
+				controller?.onTurnSettle(dead);
+			}
+			connectedOnce = true;
 			busy = false;
 			dispatchNext();
 		});
@@ -612,6 +701,7 @@ export function connectBridgeReplies(
 		if (next === undefined) return;
 		if (!sendFrame({ ...next, deliverAs: "followUp" })) return;
 		busy = true;
+		activeSource = next.source;
 		// The notice's job ends the moment the first parked message of its
 		// burst starts its turn; a held ref deletes here, never throwing.
 		if (noticeRef !== undefined) {
@@ -625,6 +715,8 @@ export function connectBridgeReplies(
 	const handleSettle = (): void => {
 		if (drained) return;
 		busy = false;
+		// The settled turn is over; the next dispatch (if any) owns the lane.
+		activeSource = undefined;
 		dispatchNext();
 		// Nothing dispatched and nothing parked: the session is idle again,
 		// and the next busy period is a new burst with its own notice.
@@ -673,6 +765,7 @@ export function connectBridgeReplies(
 		// Idle path: send bare and hold the turn open until the reply.
 		if (!sendFrame({ text, source, lane: laneKey(source), deliverAs: undefined })) return;
 		busy = true;
+		activeSource = source;
 	};
 
 	return {
@@ -822,6 +915,7 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 					options.onReply ?? (() => {}),
 					{ onApproval: options.onApproval },
 					options.notifier,
+					options.progress,
 				);
 	void exited.then(() => bridgeClient?.close());
 

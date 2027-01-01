@@ -843,3 +843,37 @@ test("live engine: a disconnect mid-turn leaves the session usable and the next 
 		await handle.stop();
 	}
 });
+
+test("session-side progress decoding mirrors the bridge's frame union", () => {
+	const kinds = ["start", "tool", "plan", "headline", "wait", "finalize"];
+	for (const kind of kinds) {
+		assert.deepEqual(
+			gatewaySession.decodeProgressFrame(JSON.stringify({ type: "progress", kind })),
+			{
+				type: "progress",
+				kind,
+			},
+		);
+	}
+	assert.deepEqual(
+		gatewaySession.decodeProgressFrame(
+			'{"type":"progress","kind":"tool","text":"Search","args":"q=x"}',
+		),
+		{ type: "progress", kind: "tool", text: "Search", args: "q=x" },
+	);
+	assert.equal(gatewaySession.decodeProgressFrame('{"type":"progress"}'), undefined);
+	assert.equal(gatewaySession.decodeProgressFrame('{"type":"progress","kind":"stop"}'), undefined);
+	assert.equal(
+		gatewaySession.decodeProgressFrame('{"type":"progress","kind":"tool","label":1}'),
+		undefined,
+	);
+	assert.equal(
+		gatewaySession.decodeProgressFrame('{"type":"progress","kind":"tool","text":1}'),
+		undefined,
+	);
+	assert.equal(
+		gatewaySession.decodeProgressFrame('{"type":"progress","kind":"tool","args":1}'),
+		undefined,
+	);
+	assert.equal(gatewaySession.decodeProgressFrame("not json"), undefined);
+});
