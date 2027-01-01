@@ -105,6 +105,7 @@ test("empty home: status reports all defaults", async () => {
 				"chains: default",
 				"automode: default",
 				"serve: default",
+				"gateway: default",
 				"keywords: default",
 				"permissionMode: default",
 				"roster: default",

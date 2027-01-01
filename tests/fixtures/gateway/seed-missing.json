@@ -1,0 +1,6 @@
+{
+	"specVersion": 1,
+	"agent": { "name": "seed-fail-agent" },
+	"model": { "primary": "glm-5.3-flash" },
+	"seed": { "skills": ["{data}/missing-seed"] }
+}

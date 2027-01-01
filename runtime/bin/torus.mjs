@@ -252,6 +252,49 @@ function serveHelp() {
 	].join("\n");
 }
 
+function gatewayHelp() {
+	return [
+		"torus gateway - deployment-scoped agent gateway",
+		"",
+		"Usage:",
+		"  torus gateway --spec <path> --data <dir> [--port <n>] [--bind <addr>]",
+		"",
+		"--spec (required) names the agent spec JSON; --data (required) names the",
+		"agent data root the spec's {data} tokens resolve to: boot seeds content",
+		"into it and prepares {data}/agent/. Missing either flag exits 1 naming",
+		"the flag; an invalid spec or a missing seed source exits 1 naming the",
+		"JSON path. --port (default 4748) and --bind (default 127.0.0.1) override",
+		"the gateway config section. GET /health is unauthenticated and answers",
+		"{ok: true, version}. SIGINT/SIGTERM close the listener and exit 0.",
+		"",
+	].join("\n");
+}
+
+/**
+ * Parse the gateway's CLI flags: --spec, --data, --port, --bind. Anything
+ * but those four (each with its value) is an error, so a typo cannot eat
+ * the next flag silently; --port must be a non-negative integer.
+ */
+function parseGatewayFlags(args) {
+	const flags = { spec: undefined, data: undefined, port: undefined, bind: undefined };
+	for (let i = 0; i < args.length; i++) {
+		const flag = args[i];
+		if (flag !== "--spec" && flag !== "--data" && flag !== "--port" && flag !== "--bind") {
+			return { error: `unknown argument "${flag}" (expected --spec, --data, --port, --bind)` };
+		}
+		const value = args[i + 1];
+		if (value === undefined) {
+			return { error: `${flag} requires a value` };
+		}
+		if (flag === "--port" && !/^\d+$/.test(value)) {
+			return { error: `--port requires a non-negative integer, got "${value}"` };
+		}
+		flags[flag.slice(2)] = value;
+		i += 1;
+	}
+	return { flags };
+}
+
 function acpHelp() {
 	return [
 		"torus acp-agent - Agent Client Protocol v1 agent over stdio",
@@ -375,6 +418,58 @@ if (argv[0] === "serve") {
 	}
 	// The listening socket keeps the process alive; nothing below (engine
 	// passthrough) applies to serve.
+	await new Promise(() => {});
+}
+
+// torus gateway — deployment-scoped gateway for one deployed agent: loads
+// the agent spec, seeds content into the data root, prepares {data}/agent/,
+// and serves GET /health. Like serve, the process IS the gateway; unlike
+// serve it takes CLI flags (--spec and --data required), validated before
+// the strip-types re-exec so a missing flag fails without re-spawning.
+if (argv[0] === "gateway" && (argv[1] === "--help" || argv[1] === "-h")) {
+	process.stdout.write(gatewayHelp());
+	process.exit(0);
+}
+
+if (argv[0] === "gateway") {
+	const parsed = parseGatewayFlags(argv.slice(1));
+	if (parsed.error !== undefined) {
+		process.stderr.write(`torus: gateway: ${parsed.error}\n`);
+		process.exit(1);
+	}
+	if (parsed.flags.spec === undefined) {
+		process.stderr.write("torus: gateway: missing required flag --spec <path>\n");
+		process.exit(1);
+	}
+	if (parsed.flags.data === undefined) {
+		process.stderr.write("torus: gateway: missing required flag --data <dir>\n");
+		process.exit(1);
+	}
+	if (!process.features.typescript && !process.env["TORUS_GATEWAY_BOOTSTRAPPED"]) {
+		reexecStripTypes("TORUS_GATEWAY_BOOTSTRAPPED");
+	}
+	await enableTsResolveHook();
+	process.env["TORUS_ROOT"] = root;
+	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
+	const gateway = await import(new URL("../../extensions/gateway/index.ts", import.meta.url).href);
+	try {
+		const handle = await gateway.startGateway({
+			specPath: path.resolve(parsed.flags.spec),
+			data: path.resolve(parsed.flags.data),
+			port: parsed.flags.port === undefined ? undefined : Number(parsed.flags.port),
+			bind: parsed.flags.bind,
+		});
+		const shutdown = () => {
+			void handle.close().then(() => process.exit(0));
+		};
+		process.on("SIGINT", shutdown);
+		process.on("SIGTERM", shutdown);
+	} catch (err) {
+		process.stderr.write(`torus: gateway failed to start: ${err?.message ?? err}\n`);
+		process.exit(1);
+	}
+	// The listening socket keeps the process alive; nothing below (engine
+	// passthrough) applies to gateway.
 	await new Promise(() => {});
 }
 

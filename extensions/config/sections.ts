@@ -61,6 +61,11 @@ export const CONFIG_SECTIONS: readonly SectionSpec[] = [
 			"HTTP server bind, port, token path, and scheduled triggers (auth is runtime state)",
 	},
 	{
+		name: "gateway",
+		description:
+			"Deployment gateway HTTP listener: port (default 4748) and bind (default 127.0.0.1)",
+	},
+	{
 		name: "keywords",
 		description: "Keyword rows injected into the system prompt",
 	},

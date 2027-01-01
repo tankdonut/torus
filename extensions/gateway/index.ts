@@ -1,0 +1,98 @@
+/**
+ * The deployment gateway: one deployed agent's boot surface. `torus gateway`
+ * intercepts in the launcher and the process IS the gateway, never an engine
+ * session. Boot is fail-loud and ordered; any step throwing aborts the boot,
+ * which the launcher maps to a message on stderr and exit 1:
+ *
+ * 1. Load the agent spec through the fail-closed loader (`spec.ts`); a
+ *    `SpecError` message names the offending node's JSON path.
+ * 2. Seed content into the data root (`seed.ts`); a `SeedError` names the
+ *    offending path. Missing seed sources are a boot error, never a skip.
+ * 3. Prepare the per-agent agent dir at `{data}/agent/` (mkdir -p,
+ *    idempotent); its contents are managed by later boot steps.
+ * 4. Read the unified config's `gateway` section (port, bind) with defaults
+ *    (4748 on 127.0.0.1; serve owns 4747), once per boot, never per request.
+ * 5. Bind the HTTP listener (`http.ts`): GET `/health`.
+ *
+ * The listener keeps the process alive; the launcher's SIGINT/SIGTERM
+ * handlers call `close()` on the returned handle.
+ */
+
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { readSection } from "../config/loader.ts";
+import { type GatewayHttpHandle, listenGateway } from "./http.ts";
+import { seedContent } from "./seed.ts";
+import { loadAgentSpec } from "./spec.ts";
+
+const DEFAULT_GATEWAY_PORT = 4748;
+const DEFAULT_GATEWAY_BIND = "127.0.0.1";
+
+interface GatewayConfig {
+	port: number;
+	bind: string;
+}
+
+/**
+ * House read of the config's "gateway" section, fields falling to their
+ * defaults when absent or wrongly typed; a malformed config.json or a
+ * non-object gateway section degrades to the defaults with one warning on
+ * stderr — loadGatewayConfig runs exactly once, at boot, never per request.
+ */
+function loadGatewayConfig(): GatewayConfig {
+	const section = readSection<Partial<GatewayConfig>>("gateway");
+	if (section.warning !== undefined) {
+		process.stderr.write(`torus gateway: ${section.warning}\n`);
+	}
+	const raw = section.value ?? {};
+	return {
+		port:
+			typeof raw.port === "number" && Number.isInteger(raw.port) && raw.port >= 0
+				? raw.port
+				: DEFAULT_GATEWAY_PORT,
+		bind: typeof raw.bind === "string" && raw.bind.length > 0 ? raw.bind : DEFAULT_GATEWAY_BIND,
+	};
+}
+
+export interface StartGatewayOptions {
+	/** Path of the agent spec JSON file. */
+	specPath: string;
+	/** The agent data root (`{data}`): seed destination and agent-dir parent. */
+	data: string;
+	/** Listener port override (0 binds an ephemeral port); default from config. */
+	port?: number;
+	/** Listener bind address override; default from config. */
+	bind?: string;
+}
+
+/**
+ * Boot one gateway and bind its HTTP surface. Resolves with the listener
+ * handle once listening; the bound port is on the handle, so callers can
+ * point at an ephemeral bind.
+ */
+export async function startGateway(options: StartGatewayOptions): Promise<GatewayHttpHandle> {
+	const { specPath, data } = options;
+	const { spec, warnings } = loadAgentSpec(specPath, { data, env: process.env });
+	for (const warning of warnings) {
+		process.stderr.write(`torus gateway: ${warning}\n`);
+	}
+	const report = seedContent({ data, spec, specDir: path.dirname(path.resolve(specPath)) });
+	mkdirSync(path.join(data, "agent"), { recursive: true });
+	const config = loadGatewayConfig();
+	for (const conflict of report.conflicts) {
+		process.stderr.write(`torus gateway: ${conflict.path}: ${conflict.detail}\n`);
+	}
+	const seedSummary = [
+		report.seeded.length > 0 ? `seeded ${report.seeded.length}` : null,
+		report.replaced.length > 0 ? `replaced ${report.replaced.length}` : null,
+	].filter((part) => part !== null);
+	process.stdout.write(
+		`torus gateway: agent ${spec.agent.name} booted (${seedSummary.length > 0 ? seedSummary.join(", ") : "no seed content"})\n`,
+	);
+	const handle = await listenGateway({
+		port: options.port ?? config.port,
+		bind: options.bind ?? config.bind,
+	});
+	process.stdout.write(`torus gateway listening on http://${handle.bind}:${handle.port}\n`);
+	return handle;
+}

@@ -1,0 +1,5 @@
+{
+	"specVersion": 1,
+	"agent": { "name": "boot-agent" },
+	"model": { "primary": "glm-5.3-flash" }
+}
