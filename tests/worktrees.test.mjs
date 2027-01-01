@@ -132,7 +132,7 @@ test("create refuses duplicate worktrees", async () => {
 	await performRemove(repo, "feat/dup");
 });
 
-test("full cycle: create → commit → squash-merge lands one commit, tears down, deletes branch", async () => {
+test("full cycle: create → commit → merge fast-forwards by default, tears down, deletes branch", async () => {
 	assert.equal((await performCreate(repo, "feat/ship")).ok, true);
 	const wt = worktreePath(repo, "feat/ship");
 	writeFileSync(path.join(wt, "g.txt"), "new\n");
@@ -140,13 +140,69 @@ test("full cycle: create → commit → squash-merge lands one commit, tears dow
 
 	const merge = await performMerge(repo, "feat/ship", { subject: "feat: ship g" });
 	assert.equal(merge.ok, true, JSON.stringify(merge));
+	assert.match(merge.message, /\(ff\)/, "the default lands via fast-forward when possible");
 
 	const log = sh(repo, ["log", "--format=%B", "-2"]).stdout;
-	assert.match(log, /feat: ship g/);
-	assert.match(log, /Squash of feat\/ship \(1 commits?\)/);
+	assert.match(log, /add g/, "the original commit message survives verbatim");
+	assert.ok(!log.includes("Squash of"), "no squash wrapper on a fast-forward");
 	assert.ok(existsSync(path.join(repo, "g.txt")), "content landed on main");
 	assert.ok(!existsSync(wt), "worktree removed");
 	assert.ok(!sh(repo, ["rev-parse", "--verify", "feat/ship"]).stdout, "branch deleted post-proof");
+});
+
+test("a single-commit squash keeps the original message with no wrapper", async () => {
+	assert.equal((await performCreate(repo, "feat/single")).ok, true);
+	const wt = worktreePath(repo, "feat/single");
+	writeFileSync(path.join(wt, "one.txt"), "1\n");
+	commitAll(wt, "feat: original subject\n\nOriginal body paragraph.");
+
+	const merge = await performMerge(repo, "feat/single", { strategy: "squash" });
+	assert.equal(merge.ok, true, JSON.stringify(merge));
+	assert.match(merge.message, /\(squash\)/);
+
+	const log = sh(repo, ["log", "--format=%B", "-1"]).stdout;
+	assert.match(log, /feat: original subject/);
+	assert.match(log, /Original body paragraph\./);
+	assert.ok(!log.includes("Squash of"), "no wrapper text on a single commit");
+});
+
+test("a single-commit squash with an explicit subject keeps the subject and the original body", async () => {
+	assert.equal((await performCreate(repo, "feat/subjected")).ok, true);
+	const wt = worktreePath(repo, "feat/subjected");
+	writeFileSync(path.join(wt, "two.txt"), "2\n");
+	commitAll(wt, "wip subject\n\nOriginal body paragraph.");
+
+	const merge = await performMerge(repo, "feat/subjected", {
+		strategy: "squash",
+		subject: "feat: explicit subject",
+	});
+	assert.equal(merge.ok, true, JSON.stringify(merge));
+
+	const log = sh(repo, ["log", "--format=%B", "-1"]).stdout;
+	assert.match(log, /feat: explicit subject/);
+	assert.match(log, /Original body paragraph\./);
+	assert.ok(!log.includes("Squash of"), "no wrapper text on a single commit");
+});
+
+test("a multi-commit squash keeps the series wrapper listing the squashed commits", async () => {
+	assert.equal((await performCreate(repo, "feat/multi")).ok, true);
+	const wt = worktreePath(repo, "feat/multi");
+	writeFileSync(path.join(wt, "m1.txt"), "1\n");
+	commitAll(wt, "m1");
+	writeFileSync(path.join(wt, "m2.txt"), "2\n");
+	commitAll(wt, "m2");
+
+	const merge = await performMerge(repo, "feat/multi", {
+		strategy: "squash",
+		subject: "feat: multi",
+	});
+	assert.equal(merge.ok, true, JSON.stringify(merge));
+
+	const log = sh(repo, ["log", "--format=%B", "-1"]).stdout;
+	assert.match(log, /feat: multi/);
+	assert.match(log, /Squash of feat\/multi \(2 commits\)/);
+	assert.match(log, /\bm1\b/);
+	assert.match(log, /\bm2\b/);
 });
 
 test("ff merge preserves the commit series verbatim", async () => {
@@ -527,7 +583,10 @@ test("merge keeps the event loop alive (blocking spawns would freeze the TUI)", 
 		ticks += 1;
 	}, 25);
 	try {
-		const merge = await performMerge(repo, "feat/nonblock", { subject: "feat: nonblock" });
+		const merge = await performMerge(repo, "feat/nonblock", {
+			strategy: "squash",
+			subject: "feat: nonblock",
+		});
 		assert.equal(merge.ok, true, JSON.stringify(merge));
 	} finally {
 		clearInterval(ticker);
@@ -552,7 +611,10 @@ test("a failed squash commit resets the staged merge content, leaving the primar
 	sh(repo, ["config", "core.hooksPath", hooksDir]);
 
 	try {
-		const merge = await performMerge(repo, "feat/hook-reject", { subject: "feat: hook reject" });
+		const merge = await performMerge(repo, "feat/hook-reject", {
+			strategy: "squash",
+			subject: "feat: hook reject",
+		});
 		assert.equal(merge.ok, false, JSON.stringify(merge));
 		assert.match(merge.error, /hook rejected/, "original commit stderr surfaced");
 		assert.match(merge.error, /reset/);
@@ -566,7 +628,10 @@ test("a failed squash commit resets the staged merge content, leaving the primar
 		sh(repo, ["config", "--unset", "core.hooksPath"]);
 	}
 
-	const retry = await performMerge(repo, "feat/hook-reject", { subject: "feat: hook reject" });
+	const retry = await performMerge(repo, "feat/hook-reject", {
+		strategy: "squash",
+		subject: "feat: hook reject",
+	});
 	assert.equal(retry.ok, true, JSON.stringify(retry));
 	rmSync(hooksDir, { recursive: true, force: true });
 });

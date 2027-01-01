@@ -299,6 +299,25 @@ export async function performRemove(
 	};
 }
 
+/** Commit-message args for a one-commit squash: the original message verbatim; an explicit subject replaces only the subject line. */
+async function singleSquashArgs(
+	repoRoot: string,
+	branch: string,
+	explicitSubject: string | undefined,
+	fallbackSubject: string,
+	signal?: AbortSignal,
+): Promise<string[]> {
+	const original = (
+		await runGit(repoRoot, ["log", "--format=%B", "-n", "1", branch], signal)
+	).stdout.trim();
+	if (explicitSubject === undefined) {
+		return ["-m", original.length > 0 ? original : fallbackSubject];
+	}
+	const cut = original.indexOf("\n\n");
+	const body = cut === -1 ? "" : original.slice(cut + 2).trim();
+	return body.length > 0 ? ["-m", explicitSubject, "-m", body] : ["-m", explicitSubject];
+}
+
 export async function performMerge(
 	repoRoot: string,
 	branch: string,
@@ -313,7 +332,8 @@ export async function performMerge(
 ): Promise<WorktreeResult> {
 	const invalid = validateBranch(branch);
 	if (invalid) return { ok: false, error: invalid };
-	const strategy = opts?.strategy ?? "squash";
+	// "auto" (the default): ff when possible, else squash; explicit strategies opt out.
+	const strategy = opts?.strategy ?? "auto";
 	const integrationBranch = opts?.integrationBranch ?? "main";
 	const signal = opts?.signal;
 	const wtPath = worktreePath(repoRoot, branch);
@@ -358,15 +378,20 @@ export async function performMerge(
 		};
 	}
 
-	if (strategy === "ff") {
+	let landed: "ff" | "squash" = "squash";
+	if (strategy !== "squash") {
 		const ff = await runGit(repoRoot, ["merge", "--ff-only", branch], signal);
-		if (!ff.ok) {
+		if (ff.ok) {
+			landed = "ff";
+		} else if (strategy === "ff") {
 			return {
 				ok: false,
 				error: `fast-forward refused (${integrationBranch} is not an ancestor — it moved during the rebase) — re-call worktree_merge to re-rebase`,
 			};
 		}
-	} else {
+	}
+
+	if (landed === "squash") {
 		let subject = opts?.subject ?? "";
 		if (subject.length === 0) {
 			const head = branch.includes("/") ? branch.slice(branch.indexOf("/") + 1) : branch;
@@ -381,22 +406,24 @@ export async function performMerge(
 				error: `squash merge conflicted (${integrationBranch} moved during the rebase) — aborted cleanly, re-call worktree_merge`,
 			};
 		}
-		const series = (await runGit(repoRoot, ["log", "--oneline", `${integrationBranch}..${branch}`]))
-			.stdout;
-		const commit = await runGit(
-			repoRoot,
-			[
-				"commit",
-				"-m",
-				subject,
-				"-m",
-				`Squash of ${branch} (${commitCount} commits):\n\n${series
-					.split("\n")
-					.map((l) => `  ${l}`)
-					.join("\n")}`,
-			],
-			signal,
-		);
+		const series = (
+			await runGit(repoRoot, ["log", "--oneline", `${integrationBranch}..${branch}`])
+		).stdout
+			.trim()
+			.split("\n")
+			.filter((l) => l.length > 0);
+		const commitArgs =
+			series.length === 1
+				? await singleSquashArgs(repoRoot, branch, opts?.subject, subject, signal)
+				: [
+						"-m",
+						subject,
+						"-m",
+						`Squash of ${branch} (${series.length} commits):\n\n${series
+							.map((l) => `  ${l}`)
+							.join("\n")}`,
+					];
+		const commit = await runGit(repoRoot, ["commit", ...commitArgs], signal);
 		if (!commit.ok) {
 			await runGit(repoRoot, ["reset", "--hard", "HEAD"]);
 			return {
@@ -417,7 +444,7 @@ export async function performMerge(
 	if (opts?.keep) {
 		return {
 			ok: true,
-			message: `merged ${branch} into ${integrationBranch} (${strategy}); worktree and branch kept (keep=true)`,
+			message: `merged ${branch} into ${integrationBranch} (${landed}); worktree and branch kept (keep=true)`,
 		};
 	}
 
@@ -436,7 +463,7 @@ export async function performMerge(
 		return { ok: false, error: `branch delete failed after successful merge: ${del.stderr}` };
 	return {
 		ok: true,
-		message: `merged ${branch} into ${integrationBranch} (${strategy}); worktree and branch removed`,
+		message: `merged ${branch} into ${integrationBranch} (${landed}); worktree and branch removed`,
 	};
 }
 
@@ -486,18 +513,19 @@ export default function worktreesExtension(pi: ExtensionAPI): void {
 			name: "worktree_merge",
 			label: "Worktree Merge",
 			description:
-				"Land a worktree branch into local main: rebase onto main, then squash-merge as ONE commit (body lists the squashed series; pass an imperative subject) — or strategy 'ff' to fast-forward and preserve the commit series. Tears down the worktree and deletes the branch ONLY after a tree-identity proof (git diff main <branch> empty). Conflicts abort cleanly with the branch untouched — resolve manually in the worktree, then re-call.",
+				"Land a worktree branch into local main: rebase onto main, then fast-forward when possible (preserving the commit series) — squash to ONE commit only when ff is impossible or strategy 'squash' is explicit (a single-commit squash keeps the original commit message; a multi-commit squash body lists the series; pass an imperative subject). Tears down the worktree and deletes the branch ONLY after a tree-identity proof (git diff main <branch> empty). Conflicts abort cleanly with the branch untouched — resolve manually in the worktree, then re-call.",
 			parameters: Type.Object({
 				branch: Type.String({ description: "Worktree branch to land" }),
 				subject: Type.Optional(
 					Type.String({
 						description:
-							"Squash commit subject (imperative); derived from the branch name when omitted. Ignored for ff.",
+							"Squash commit subject (imperative); derived from the branch name when omitted. Only used when a squash commit is created — a fast-forward keeps the original commit messages.",
 					}),
 				),
 				strategy: Type.Optional(
 					Type.Union([Type.Literal("squash"), Type.Literal("ff")], {
-						description: "Default: squash",
+						description:
+							"'ff' fast-forwards only (refuses when impossible); 'squash' always squashes; default: ff when possible, else squash",
 					}),
 				),
 				keep: Type.Optional(
