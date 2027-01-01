@@ -28,6 +28,18 @@
  * which overcounts astral characters, so the truncation is conservative
  * against Telegram's Unicode-code-point bound.
  *
+ * Inline buttons: `sendWithButtons` posts one message with inline keyboard
+ * rows and registers a pending interaction in the poller handle's callback
+ * registry — the same registry the poller's `callback_query` handler
+ * resolves, so a button press settles the card's waiter. Buttons serialize
+ * as `<correlationId>:<value>` callback_data; the caller awaits
+ * `waitForCallback(correlationId)`, which settles with the chosen value or,
+ * at the deadline, with the timeout denial (fail-closed). The deadline is
+ * the caller's (`deadlineMs` — the approval gate passes the store's, the
+ * single deadline owner) with the spec's `approvals.timeoutMs` as the
+ * fallback; a send without a callback registry would produce buttons that
+ * answer nothing, so it is skipped with a named line instead.
+ *
  * Fail-closed discipline: the sink seam is synchronous, so sends run
  * detached — a rejected send surfaces as a named stderr line (the same
  * background-failure discipline the scheduler and the poller use), never a
@@ -49,8 +61,10 @@
  */
 
 import { Bot } from "grammy";
+import type { InlineKeyboardMarkup } from "grammy/types";
 import { type DeliverySink, LOG_SINK } from "./scheduler.ts";
 import type { ChannelSpec } from "./spec.ts";
+import type { CallbackOutcome, TelegramCallbacks } from "./telegram.ts";
 
 /** Telegram's message text bound; payloads above it are truncated. */
 const TEXT_LIMIT = 4096;
@@ -60,6 +74,25 @@ const TRUNCATION_SUFFIX = "…";
 
 /** A direct topic target is the numeric topic id (`message_thread_id`). */
 const NUMERIC_TARGET = /^\d+$/;
+
+/** Deadline fallback when neither the caller nor the spec's approvals section pins one. */
+const DEFAULT_CALLBACK_DEADLINE_MS = 120_000;
+
+/** One inline button: the label renders, the value rides callback_data and resolves the waiter. */
+export interface CallbackButton {
+	label: string;
+	value: string;
+}
+
+/** Options bag of `sendWithButtons` beyond text, target, and buttons. */
+export interface SendWithButtonsOptions {
+	/**
+	 * How long the pending interaction ages out at, in milliseconds: after
+	 * this, its waiter settles with the timeout denial. The caller owns the
+	 * deadline; the default is the spec's `approvals.timeoutMs`.
+	 */
+	deadlineMs?: number;
+}
 
 export interface TelegramDeliveryOptions {
 	/** The loaded spec's `channel` section. */
@@ -77,6 +110,18 @@ export interface TelegramDeliveryOptions {
 	 * never polls, the Bot is only an API client here.
 	 */
 	api?: Bot;
+	/**
+	 * The poller handle's callback registry (`startTelegram`'s `callbacks`):
+	 * the pending-interaction map the poller's `callback_query` handler
+	 * resolves against. `sendWithButtons` registers into it; without it, a
+	 * card's buttons could never be answered, so the send is skipped.
+	 */
+	callbacks?: TelegramCallbacks;
+	/**
+	 * The spec's `approvals.timeoutMs`, passed in at boot: the deadline
+	 * fallback when a `sendWithButtons` caller passes no `deadlineMs`.
+	 */
+	approvalsTimeoutMs?: number;
 }
 
 /**
@@ -86,6 +131,25 @@ export interface TelegramDeliveryOptions {
 export interface TelegramDeliveryHandle extends DeliverySink {
 	/** Deliver one bridge reply frame to the default chat target. */
 	deliverReply(text: string): void;
+	/**
+	 * Post one message with inline keyboard rows and register a pending
+	 * interaction for its buttons. Returns the correlation id to await with
+	 * `waitForCallback`, or undefined when the send was skipped (no registry,
+	 * unanswerable buttons, unresolvable destination).
+	 */
+	sendWithButtons(
+		text: string,
+		target: string | undefined,
+		buttons: CallbackButton[][],
+		options?: SendWithButtonsOptions,
+	): { correlationId: string } | undefined;
+	/**
+	 * Settle with the chosen callback value, or with the timeout denial once
+	 * the interaction's deadline expires; undefined for an unknown or stale
+	 * correlation id. `timeoutMs` caps the wait itself without touching the
+	 * deadline.
+	 */
+	waitForCallback(correlationId: string, timeoutMs?: number): Promise<CallbackOutcome> | undefined;
 }
 
 /** One resolved outbound destination: the chat, plus the topic thread when target is a topic. */
@@ -108,6 +172,14 @@ function truncate(text: string): string {
 	return text.slice(0, TEXT_LIMIT - TRUNCATION_SUFFIX.length) + TRUNCATION_SUFFIX;
 }
 
+/** A keyboard we send must be answerable: non-empty rows, every button labeled and valued. */
+function validButtons(buttons: CallbackButton[][]): boolean {
+	if (buttons.length === 0) return false;
+	return buttons.every(
+		(row) => row.length > 0 && row.every((button) => button.label !== "" && button.value !== ""),
+	);
+}
+
 /** The first configured group chat hosts a deployment's topics. */
 function firstGroupChat(config: ChannelSpec): string | undefined {
 	return Object.keys(config.groups)[0];
@@ -121,6 +193,8 @@ function defaultDestination(config: ChannelSpec): Destination | undefined {
 
 export function startTelegramDelivery(options: TelegramDeliveryOptions): TelegramDeliveryHandle {
 	const { config, topics = {} } = options;
+	const callbacks = options.callbacks;
+	const approvalsTimeoutMs = options.approvalsTimeoutMs ?? DEFAULT_CALLBACK_DEADLINE_MS;
 	const token = config.botToken;
 	if (token === null || token === "") {
 		// Inert channel: the log sink stays the wired implementation.
@@ -130,6 +204,11 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 			deliverReply: (text) => {
 				log(`reply undelivered (channel inert): ${truncate(text)}`);
 			},
+			sendWithButtons: (_text, _target, _buttons) => {
+				log("send skipped: callback buttons need a live channel");
+				return undefined;
+			},
+			waitForCallback: () => undefined,
 		};
 	}
 
@@ -137,12 +216,13 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	// Belt-and-braces token redaction on top of grammY's default.
 	const scrub = (text: string): string => text.split(token).join("[redacted]");
 
-	function send(destination: Destination, text: string): void {
+	function send(destination: Destination, text: string, markup?: InlineKeyboardMarkup): void {
 		const payload = truncate(text);
-		const thread =
-			destination.threadId === undefined ? undefined : { message_thread_id: destination.threadId };
+		const options: { message_thread_id?: number; reply_markup?: InlineKeyboardMarkup } = {};
+		if (destination.threadId !== undefined) options.message_thread_id = destination.threadId;
+		if (markup !== undefined) options.reply_markup = markup;
 		try {
-			void bot.api.sendMessage(destination.chatId, payload, thread).catch((error: unknown) => {
+			void bot.api.sendMessage(destination.chatId, payload, options).catch((error: unknown) => {
 				const message = error instanceof Error ? error.message : String(error);
 				log(`send failed: ${scrub(message)}`);
 			});
@@ -153,21 +233,20 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	}
 
 	/**
-	 * Resolve one sink target and send: numeric → topic in the first
-	 * configured group; a configured topic name → its resolved id, same
-	 * path; empty or missing → the default chat target. Unresolvable
-	 * destinations surface as a named line instead of a pretended send.
+	 * Resolve one sink target: numeric → topic in the first configured
+	 * group; a configured topic name → its resolved id, same path; empty or
+	 * missing → the default chat target. Unresolvable destinations surface
+	 * as a named line instead of a pretended send.
 	 */
-	function deliverTo(target: string | undefined, text: string): void {
+	function resolveDestination(target: string | undefined): Destination | undefined {
 		const name = target ?? "";
 		if (name !== "" && NUMERIC_TARGET.test(name)) {
 			const host = firstGroupChat(config);
 			if (host === undefined) {
 				log(`send skipped: topic target "${name}" has no configured group chat to deliver in`);
-				return;
+				return undefined;
 			}
-			send({ chatId: host, threadId: Number(name) }, text);
-			return;
+			return { chatId: host, threadId: Number(name) };
 		}
 		if (name !== "") {
 			const threadId = topics[name];
@@ -175,23 +254,72 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 				log(
 					`send skipped: target "${name}" is neither a numeric topic id nor a resolved topic name`,
 				);
-				return;
+				return undefined;
 			}
 			const host = firstGroupChat(config);
 			if (host === undefined) {
 				log(`send skipped: topic "${name}" has no configured group chat to deliver in`);
-				return;
+				return undefined;
 			}
-			send({ chatId: host, threadId: Number(threadId) }, text);
-			return;
+			return { chatId: host, threadId: Number(threadId) };
 		}
 		const destination = defaultDestination(config);
 		if (destination === undefined) {
 			log("send skipped: no target and no default DM peer configured");
-			return;
+			return undefined;
 		}
+		return destination;
+	}
+
+	function deliverTo(target: string | undefined, text: string): void {
+		const destination = resolveDestination(target);
+		if (destination === undefined) return;
 		send(destination, text);
 	}
+
+	/**
+	 * Post one message with inline keyboard rows and register a pending
+	 * interaction for its buttons: each button serializes as
+	 * `<correlationId>:<value>` callback_data, the poller's callback_query
+	 * handler parses it back, and `waitForCallback` settles with the chosen
+	 * value — or with the timeout denial once the deadline expires with no
+	 * callback. Without a callback registry, a card's buttons could never be
+	 * answered, so the send is skipped rather than pretended.
+	 */
+	function sendWithButtons(
+		text: string,
+		target: string | undefined,
+		buttons: CallbackButton[][],
+		options?: SendWithButtonsOptions,
+	): { correlationId: string } | undefined {
+		if (callbacks === undefined) {
+			log("send skipped: no callback registry configured");
+			return undefined;
+		}
+		if (!validButtons(buttons)) {
+			log("send skipped: callback buttons must be non-empty rows of labeled, valued buttons");
+			return undefined;
+		}
+		const destination = resolveDestination(target);
+		if (destination === undefined) return undefined;
+		const deadlineMs = options?.deadlineMs ?? approvalsTimeoutMs;
+		const { correlationId } = callbacks.register(deadlineMs);
+		const markup: InlineKeyboardMarkup = {
+			inline_keyboard: buttons.map((row) =>
+				row.map((button) => ({
+					text: button.label,
+					callback_data: `${correlationId}:${button.value}`,
+				})),
+			),
+		};
+		send(destination, text, markup);
+		return { correlationId };
+	}
+
+	const waitForCallback = (
+		correlationId: string,
+		timeoutMs?: number,
+	): Promise<CallbackOutcome> | undefined => callbacks?.wait(correlationId, timeoutMs);
 
 	// MINIMAL VIABLE conversation route: every settled reply lands on the
 	// default chat target — the first `dmAllowlist` entry. Replies following
@@ -202,5 +330,7 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		announce: (text, target) => deliverTo(target, text),
 		alert: (_cause, text, target) => deliverTo(target, text),
 		deliverReply,
+		sendWithButtons,
+		waitForCallback,
 	};
 }

@@ -24,6 +24,19 @@
  * bridge inject frame requires non-empty text, so such updates could only
  * bounce later. A caption counts as the media message's text.
  *
+ * Callback transport: outbound cards carry inline keyboard buttons whose
+ * callback_data serializes as `<correlationId>:<value>` under one pending
+ * interaction per card. A callback_query update is an answer to our own
+ * button, so it bypasses the message policy's mention and media gates — but
+ * its sender still validates against the same allowlists (the DM allowlist
+ * in private chats, the group entry's `allowFrom` in groups; an empty
+ * allowFrom admits nobody), and a callback from a sender the message policy
+ * would reject gets the spin-stop answer and a drop. Callbacks naming no
+ * pending waiter — never ours, malformed, or already aged out — are
+ * answered and dropped the same way. Pending interactions age out at the
+ * caller-provided deadline and settle as the timeout denial, the
+ * fail-closed default the approval gate consumes.
+ *
  * Forum topics: a message in a supergroup with topics enabled carries its
  * `message_thread_id`, which rides into the source metadata as `topicId`.
  * The spec's `topics` map (`topicEnv` names) resolves through `process.env`
@@ -44,7 +57,7 @@
  */
 
 import { Bot, type BotError } from "grammy";
-import type { Message, MessageEntity, User } from "grammy/types";
+import type { Chat, Message, MessageEntity, User } from "grammy/types";
 import type { ChannelSpec } from "./spec.ts";
 
 /** Media cap when the spec does not pin one; matches Telegram's `getFile` bound. */
@@ -76,12 +89,53 @@ export interface TelegramInbound {
 	source: TelegramInboundSource;
 }
 
+/** The fixed denial reason a deadline expiry settles a pending interaction with. */
+export const CALLBACK_TIMEOUT_REASON = "timeout";
+
+/**
+ * The transport's resolution for one pending interaction: the chosen button
+ * value, or the timeout denial when the deadline expired before any
+ * callback arrived (fail-closed: a timeout never resolves as a choice).
+ */
+export type CallbackOutcome =
+	{ kind: "callback"; value: string } | { kind: "timeout"; reason: typeof CALLBACK_TIMEOUT_REASON };
+
+/** One pending interaction as its producer sees it: the correlation id plus the promise that settles with the outcome. */
+export interface CallbackInteraction {
+	readonly correlationId: string;
+	readonly outcome: Promise<CallbackOutcome>;
+}
+
+/**
+ * The callback transport's pending-interaction registry: `sendWithButtons`
+ * registers one interaction per card, the poller's `callback_query` handler
+ * resolves it from the parsed callback_data, and `wait` hands out the
+ * outcome promise. One registry per gateway lives on the telegram handle,
+ * shared by delivery and the poller.
+ */
+export interface TelegramCallbacks {
+	/**
+	 * Register a pending interaction under a fresh correlation id; it ages
+	 * out at `deadlineMs`, settling as the timeout denial when no callback
+	 * resolved it first.
+	 */
+	register(deadlineMs: number): CallbackInteraction;
+	/**
+	 * The outcome promise for a pending interaction, or undefined when the
+	 * correlation id is unknown or stale (already settled). `timeoutMs` caps
+	 * the wait itself without touching the interaction's own deadline.
+	 */
+	wait(correlationId: string, timeoutMs?: number): Promise<CallbackOutcome> | undefined;
+}
+
 /** Handle returned by `startTelegram`; `close()` is idempotent and settles polling. */
 export interface TelegramHandle {
 	/** True when no credentials are configured: nothing was constructed and nothing polls. */
 	inert: boolean;
 	/** Topic targets resolved at start (topic name → numeric topic id); inert targets are omitted. */
 	topics: Record<string, string>;
+	/** The callback transport's shared pending-interaction registry; inert on a tokenless channel, where nothing polls. */
+	callbacks: TelegramCallbacks;
 	/** Stop the long-poll loop and settle; safe to call more than once, and a no-op when inert. */
 	close(): Promise<void>;
 }
@@ -159,6 +213,103 @@ function cappedMediaBytes(message: Message): number | undefined {
 	return undefined;
 }
 
+/** One live pending interaction: the outcome promise, its settler, and the deadline timer. */
+interface PendingInteraction {
+	readonly correlationId: string;
+	readonly outcome: Promise<CallbackOutcome>;
+	readonly settle: (outcome: CallbackOutcome) => void;
+	readonly timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Build the pending-interaction registry shared by delivery's
+ * `sendWithButtons` and the poller's `callback_query` handler. Correlation
+ * ids carry a per-start salt on top of the sequence number so a card sent
+ * before a restart can never answer a card sent after it. Deadline timers
+ * are unref'd: an unanswered interaction still ages out at its deadline
+ * while the gateway runs, without holding the event loop open on its own.
+ */
+function createCallbackRegistry(): {
+	callbacks: TelegramCallbacks;
+	pending: Map<string, PendingInteraction>;
+} {
+	const pending = new Map<string, PendingInteraction>();
+	const runSalt = Math.random().toString(36).slice(2, 8);
+	let seq = 0;
+	const callbacks: TelegramCallbacks = {
+		register(deadlineMs: number): CallbackInteraction {
+			seq += 1;
+			const correlationId = `cb${seq}-${runSalt}`;
+			let settle!: (outcome: CallbackOutcome) => void;
+			const outcome = new Promise<CallbackOutcome>((resolve) => {
+				settle = resolve;
+			});
+			const timer = setTimeout(() => {
+				pending.delete(correlationId);
+				settle({ kind: "timeout", reason: CALLBACK_TIMEOUT_REASON });
+			}, deadlineMs);
+			timer.unref();
+			pending.set(correlationId, { correlationId, outcome, settle, timer });
+			return { correlationId, outcome };
+		},
+		wait(correlationId: string, timeoutMs?: number): Promise<CallbackOutcome> | undefined {
+			const entry = pending.get(correlationId);
+			if (entry === undefined) return undefined;
+			if (timeoutMs === undefined) return entry.outcome;
+			return new Promise<CallbackOutcome>((resolve) => {
+				const cap = setTimeout(
+					() => resolve({ kind: "timeout", reason: CALLBACK_TIMEOUT_REASON }),
+					timeoutMs,
+				);
+				cap.unref();
+				void entry.outcome.then((outcome) => {
+					clearTimeout(cap);
+					resolve(outcome);
+				});
+			});
+		},
+	};
+	return { callbacks, pending };
+}
+
+/**
+ * Parse one callback_data payload into its correlation id and chosen value.
+ * Buttons we emit always serialize as `<correlationId>:<value>` with a
+ * non-empty value; anything else cannot come from our keyboard.
+ */
+function parseCallbackData(
+	data: string | undefined,
+): { correlationId: string; value: string } | undefined {
+	if (data === undefined) return undefined;
+	const separator = data.indexOf(":");
+	if (separator <= 0) return undefined;
+	const correlationId = data.slice(0, separator);
+	const value = data.slice(separator + 1);
+	if (value === "") return undefined;
+	return { correlationId, value };
+}
+
+/**
+ * Sender validation for callback answers, mirroring the message policy's
+ * allowlists so a foreign actor cannot answer a card it can see: private
+ * chats admit the `dmAllowlist`, groups admit only senders in the chat
+ * entry's `allowFrom` (an empty allowFrom admits nobody), and a callback
+ * without an accessible chat cannot pass at all.
+ */
+function callbackSenderAllowed(
+	chat: Chat | undefined,
+	senderId: string,
+	config: ChannelSpec,
+): boolean {
+	if (chat === undefined) return false;
+	if (chat.type === "private") return config.dmAllowlist.includes(senderId);
+	if (chat.type === "group" || chat.type === "supergroup") {
+		const group = config.groups[String(chat.id)];
+		return group?.allowFrom.includes(senderId) ?? false;
+	}
+	return false;
+}
+
 /**
  * Start the Telegram poller for one gateway. Returns synchronously: with a
  * token the bot's long-poll loop starts in the background (`close()` stops
@@ -169,9 +320,10 @@ export function startTelegram(options: TelegramStartOptions): TelegramHandle {
 	const { config, onInbound } = options;
 	const topics = resolveTopics(config);
 	const token = config.botToken;
+	const { callbacks, pending } = createCallbackRegistry();
 	if (token === null || token === "") {
 		log("channel inert: no bot token configured (gateway stays healthy)");
-		return { inert: true, topics, close: async () => {} };
+		return { inert: true, topics, callbacks, close: async () => {} };
 	}
 
 	const bot = options.api ?? new Bot(token);
@@ -234,6 +386,39 @@ export function startTelegram(options: TelegramStartOptions): TelegramHandle {
 		await onInbound({ text, source });
 	});
 
+	// Callback answers: our buttons serialize callback_data as
+	// `<correlationId>:<value>`. An update that names no pending waiter of
+	// ours (never ours, malformed, already aged out) or comes from a sender
+	// the message policy's allowlists would reject is answered — so Telegram
+	// stops rendering the progress spinner — and dropped: an answer that
+	// resolves no waiter must not resolve one either. Validation here is
+	// identity-only: the mention gate is message-noise policy, not sender
+	// identity.
+	bot.on("callback_query", (ctx) => {
+		const query = ctx.callbackQuery;
+		const answer = (): void => {
+			void ctx.answerCallbackQuery().catch((error: unknown) => {
+				const message = error instanceof Error ? error.message : String(error);
+				log(`callback answer failed: ${scrub(message)}`);
+			});
+		};
+		const parsed = parseCallbackData(query.data);
+		const chat = query.message?.chat;
+		if (parsed === undefined || !callbackSenderAllowed(chat, String(query.from.id), config)) {
+			answer();
+			return;
+		}
+		const entry = pending.get(parsed.correlationId);
+		if (entry === undefined) {
+			answer();
+			return;
+		}
+		pending.delete(parsed.correlationId);
+		clearTimeout(entry.timer);
+		entry.settle({ kind: "callback", value: parsed.value });
+		answer();
+	});
+
 	const startPromise = bot
 		.start({
 			onStart: (me) => log(`polling started as @${me.username ?? me.id}`),
@@ -246,6 +431,7 @@ export function startTelegram(options: TelegramStartOptions): TelegramHandle {
 	return {
 		inert: false,
 		topics,
+		callbacks,
 		close: async () => {
 			if (closed) return;
 			closed = true;
