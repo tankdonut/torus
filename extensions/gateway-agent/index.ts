@@ -441,7 +441,9 @@ export function registerGatewayAgentBridge(
 	try {
 		approvalsConfig = readApprovalsGateConfig(agentDir);
 	} catch (error) {
-		process.stderr.write(`[torus: gateway-agent] approval gate disabled: ${String(error)}\n`);
+		process.stderr.write(
+			`[torus: gateway-agent] approval gate disabled: ${String(error)}; gateway-agent.json in ${agentDir} is malformed or unreadable, and every gated tool call passes through until it is fixed\n`,
+		);
 	}
 	if (approvalsConfig !== null) {
 		const transport = {

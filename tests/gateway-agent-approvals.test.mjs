@@ -458,3 +458,12 @@ test("the mirrored approval and decision decoders stay in lockstep", () => {
 	);
 	assert.equal(decodeApprovalFrame(oversized), undefined);
 });
+
+test("a malformed gateway-agent.json throws naming the file (the registrar's loudness source)", () => {
+	const dir = newTempDir("approvals-corrupt");
+	writeFileSync(join(dir, "gateway-agent.json"), "{ nope");
+	assert.throws(
+		() => readApprovalsGateConfig(dir),
+		(error) => /gateway-agent\.json/.test(String(error?.message ?? error)),
+	);
+});

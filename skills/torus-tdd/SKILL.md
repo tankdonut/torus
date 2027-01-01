@@ -16,6 +16,7 @@ A seam is the public boundary a test observes behavior through: the interface wh
 - **A behavior no named seam can observe is a missing seam.** Record it with `work_note` (event `note`) and name it in your final message. Do not invent an interface.
 - **A seam whose shape is in question** (how deep the module is, where the boundary belongs, what the interface exposes) is a design question for the spec, not for the loop. Record it the same way and continue with the next named seam.
 - **A component embedding a canvas or grid library (AG Grid, Chart.js, lightweight-charts) has no renderable seam under happy-dom.** Its tests verify the pure mapping functions that feed the library, not the rendered output.
+- **A close/drain/grace race on an injected dependency needs at least one test that drives the real subject**: a mock whose `close()` hardcodes the expected outcome cannot discriminate a barrier-on-entries mutant from the real barrier; the mutation dies only against the real code.
 - **No dispatch at all** (a task outside a spec, a session working with the user): write the seams down and confirm them with the user before the first test.
 
 ## What a good test is

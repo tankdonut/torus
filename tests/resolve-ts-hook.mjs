@@ -20,6 +20,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 delete process.env.NODE_COMPILE_CACHE;
 for (const envKey of Object.keys(process.env)) {
 	if (envKey.startsWith("TORUS_") || envKey.startsWith("PI_")) {
+		// The container suite's runner gate and image-under-test arrive through
+		// the environment by design (./make.sh image-test and ci.yml set them);
+		// they are runner inputs, not session-harness leakage.
+		if (envKey === "TORUS_CONTAINER_TESTS" || envKey === "TORUS_IMAGE") continue;
 		delete process.env[envKey];
 	}
 }

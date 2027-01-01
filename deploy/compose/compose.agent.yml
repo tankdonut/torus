@@ -4,7 +4,7 @@
 # the spec's `model` section and the gateway runs on the engine's default chain.
 services:
   gateway:
-    image: ghcr.io/tankdonut/torus:0.28.0
+    image: ${TORUS_COMPOSE_IMAGE:-ghcr.io/tankdonut/torus:0.28.0}
     command: ["gateway", "--spec", "/opt/agent/spec.json", "--data", "/data"]
     volumes:
       - ./agent/spec.json:/opt/agent/spec.json:ro
