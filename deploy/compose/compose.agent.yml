@@ -1,6 +1,6 @@
 # A deployed gateway agent: stock torus image, content-only mounts.
 # Pin the image tag to a release (X.Y tags are immutable); never `latest`.
-# The litellm sidecar is optional (profile `litellm`) — without it, remove
+# The litellm sidecar is optional (profile `litellm`); without it, remove
 # the spec's `model` section and the gateway runs on the engine's default chain.
 services:
   gateway:

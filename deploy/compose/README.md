@@ -2,8 +2,8 @@
 
 One `docker compose` file that runs a deployed conversational agent from the
 stock torus image: fail-closed boot, content seeding, scheduled automations,
-and the Telegram channel. The fixture under `agent/` is the minimal shape —
-replace its content with your own; the mounts and the boot contract stay.
+and the Telegram channel. The fixture under `agent/` is the minimal shape:
+replace its content with your own, and the mounts and the boot contract stay.
 
 ## Layout
 
@@ -49,7 +49,7 @@ chain. The fixture's guarded MCP entry stays dropped while
    user id in `TELEGRAM_GATEWAY_ALLOWLIST_ID` (comma-separated for several).
 2. `docker compose -f deploy/compose/compose.agent.yml up -d gateway` again;
    the channel leaves the inert state.
-3. Operator smoke: message the bot on an allowlisted account — the reply
+3. Operator smoke: message the bot on an allowlisted account; the reply
    arrives from the persistent session; a gated tool call (add a tool name
    to `approvals.gatedTools`) renders an approval card in chat and blocks
    until you answer it or the timeout denies.
