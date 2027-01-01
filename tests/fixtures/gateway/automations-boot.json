@@ -1,0 +1,10 @@
+{
+	"specVersion": 1,
+	"agent": { "name": "boot-agent" },
+	"model": { "primary": "glm-5.3-flash" },
+	"automations": {
+		"dir": "{data}/automations",
+		"model": "auto/model",
+		"defaultTools": ["read"]
+	}
+}

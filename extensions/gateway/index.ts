@@ -10,20 +10,26 @@
  *    offending path. Missing seed sources are a boot error, never a skip.
  * 3. Prepare the per-agent agent dir at `{data}/agent/` (mkdir -p,
  *    idempotent); its contents are managed by later boot steps.
- * 4. Read the unified config's `gateway` section (port, bind) with defaults
+ * 4. Parse the spec's automations directory and start the scheduler
+ *    (`scheduler.ts`); a missing directory or an unparsable job file aborts
+ *    the boot. A spec without an automations section skips this step.
+ * 5. Read the unified config's `gateway` section (port, bind) with defaults
  *    (4748 on 127.0.0.1; serve owns 4747), once per boot, never per request.
- * 5. Bind the HTTP listener (`http.ts`): GET `/health`.
+ * 6. Bind the HTTP listener (`http.ts`): GET `/health`.
  *
  * The listener keeps the process alive; the launcher's SIGINT/SIGTERM
- * handlers call `close()` on the returned handle.
+ * handlers call `close()` on the returned handle, which settles the
+ * scheduler before closing the listener.
  */
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { readSection } from "../config/loader.ts";
+import { parseAutomationsDir } from "./automations-spec.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
+import { type SchedulerHandle, startScheduler } from "./scheduler.ts";
 import { seedContent } from "./seed.ts";
-import { loadAgentSpec } from "./spec.ts";
+import { type AutomationsSpec, loadAgentSpec } from "./spec.ts";
 
 const DEFAULT_GATEWAY_PORT = 4748;
 const DEFAULT_GATEWAY_BIND = "127.0.0.1";
@@ -52,6 +58,38 @@ function loadGatewayConfig(): GatewayConfig {
 				: DEFAULT_GATEWAY_PORT,
 		bind: typeof raw.bind === "string" && raw.bind.length > 0 ? raw.bind : DEFAULT_GATEWAY_BIND,
 	};
+}
+
+/**
+ * Parse the automations directory and start the scheduler over it, with the
+ * data dir as the fire cwd, the scheduler state under the data dir, and the
+ * spec-level automations values as the per-job defaults. A spec without an
+ * automations dir runs no scheduler; a dir that does not exist aborts the
+ * boot (a declared but absent surface is a boot error, never a skip).
+ */
+function startAutomationScheduler(
+	automations: AutomationsSpec,
+	data: string,
+): SchedulerHandle | undefined {
+	const dir = automations.dir;
+	if (dir === undefined) return undefined;
+	if (!existsSync(dir)) {
+		throw new Error(`torus gateway: automations dir "${dir}" does not exist`);
+	}
+	const { jobs } = parseAutomationsDir(dir, {
+		journalPath: path.join(data, "workspace", "journal"),
+		docsPath: path.join(data, "workspace", "docs"),
+	});
+	const scheduler = startScheduler({
+		jobs,
+		cwd: data,
+		statePath: path.join(data, "scheduler-state.json"),
+		defaults: { model: automations.model, tools: automations.defaultTools },
+	});
+	process.stdout.write(
+		`torus gateway: scheduler started (${jobs.length} automation job${jobs.length === 1 ? "" : "s"})\n`,
+	);
+	return scheduler;
 }
 
 export interface StartGatewayOptions {
@@ -89,10 +127,22 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 	process.stdout.write(
 		`torus gateway: agent ${spec.agent.name} booted (${seedSummary.length > 0 ? seedSummary.join(", ") : "no seed content"})\n`,
 	);
+	const scheduler =
+		spec.automations === undefined ? undefined : startAutomationScheduler(spec.automations, data);
 	const handle = await listenGateway({
 		port: options.port ?? config.port,
 		bind: options.bind ?? config.bind,
 	});
 	process.stdout.write(`torus gateway listening on http://${handle.bind}:${handle.port}\n`);
-	return handle;
+	return {
+		port: handle.port,
+		bind: handle.bind,
+		close: async () => {
+			try {
+				await scheduler?.close();
+			} finally {
+				await handle.close();
+			}
+		},
+	};
 }
