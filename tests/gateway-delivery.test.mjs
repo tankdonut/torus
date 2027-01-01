@@ -1,0 +1,299 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+
+// Gateway outbound delivery: the DeliverySink over Telegram (topic-aware
+// sendMessage, inert-channel log fallback, reply routing, truncation) plus
+// the bridge reply-frame client on the session spawner. The transport is the
+// same injected-Bot pattern the telegram poller suite uses: a Bot whose API
+// is intercepted via bot.api.config.use, so every assert reads the exact
+// sendMessage payload and nothing touches the network.
+const { startTelegramDelivery } = await import("../extensions/gateway/delivery.ts");
+const { startScheduler } = await import("../extensions/gateway/scheduler.ts");
+const { connectBridgeReplies, decodeReplyFrame } = await import("../extensions/gateway/session.ts");
+const { Bot } = await import("grammy");
+
+const BOT_INFO = { id: 42, is_bot: true, first_name: "GatewayBot", username: "gateway_test_bot" };
+const TOKEN = "12345:fixture-token";
+const HOST_CHAT = "-100123";
+const DM_CHAT = "111";
+const TOPIC_ID = "777";
+const TOPIC_ENV = "GATEWAY_DELIVERY_TOPIC_DAILY";
+// The canned server_error text the scheduler's alert table produces for the
+// job name "job" (scheduler.ts FAILURE_TEXTS; not exported).
+const CANNED_SERVER_ERROR =
+	'Automation "job" failed: the provider returned a server error. This is usually transient; it will retry at its next scheduled time.';
+
+const tmpRoot = mkdtempSync(join(tmpdir(), "gateway-delivery-"));
+let dirCounter = 0;
+after(() => {
+	rmSync(tmpRoot, { force: true, recursive: true });
+});
+
+function newTempDir(label) {
+	dirCounter += 1;
+	const dir = join(tmpRoot, `${label}-${dirCounter}`);
+	mkdirSync(dir, { recursive: true });
+	return dir;
+}
+
+function config(overrides = {}) {
+	return {
+		botToken: TOKEN,
+		dmAllowlist: [DM_CHAT],
+		groups: { [HOST_CHAT]: { requireMention: true, allowFrom: [DM_CHAT] } },
+		topics: { daily: { topicEnv: TOPIC_ENV } },
+		...overrides,
+	};
+}
+
+/** Bot whose API is intercepted in-process; records every call's method + payload. */
+function makeBot() {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		return { ok: true, result: true };
+	});
+	return { bot, calls };
+}
+
+/**
+ * Capture both streams while `run` executes; resolves with the joined output.
+ * The capture is a filtered passthrough: the runner's own stdout writes (the
+ * channel `node --test` parses) must still reach the real stream or the
+ * parent loses sync and drops neighboring subtests, while the gateway's
+ * own "torus gateway" lines are swallowed so they never leak into the
+ * suite output.
+ */
+async function captureOutput(run) {
+	const lines = [];
+	const isGatewayLine = (chunk) => String(chunk).startsWith("torus gateway");
+	const originalOut = process.stdout.write.bind(process.stdout);
+	const originalErr = process.stderr.write.bind(process.stderr);
+	process.stdout.write = (chunk) => {
+		lines.push(String(chunk));
+		return isGatewayLine(chunk) ? true : originalOut(chunk);
+	};
+	process.stderr.write = (chunk) => {
+		lines.push(String(chunk));
+		return isGatewayLine(chunk) ? true : originalErr(chunk);
+	};
+	try {
+		await run();
+	} finally {
+		process.stdout.write = originalOut;
+		process.stderr.write = originalErr;
+	}
+	return lines.join("");
+}
+
+/** Let the intercepted send's microtasks settle before asserting on calls. */
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+async function waitFor(what, fn, timeoutMs = 2000) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (fn()) return;
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	assert.fail(`${what} never happened within ${timeoutMs}ms`);
+}
+
+function announceJob(overrides = {}) {
+	return {
+		name: "job",
+		schedule: { kind: "every", everyMs: 15 * 60_000 },
+		deliver: "announce",
+		topicEnv: TOPIC_ENV,
+		tools: [],
+		body: "run the thing",
+		...overrides,
+	};
+}
+
+test("an announce job's result is delivered to the job's topic target", async () => {
+	const dir = newTempDir("announce");
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({
+		config: config(),
+		topics: { daily: TOPIC_ID },
+		api: bot,
+	});
+	process.env[TOPIC_ENV] = TOPIC_ID;
+	let handle;
+	try {
+		handle = startScheduler({
+			jobs: [announceJob()],
+			sink: delivery,
+			fire: async () => ({ ok: true, text: "daily summary" }),
+			statePath: join(dir, "state.json"),
+		});
+		await handle.forceFire("job");
+		await flush();
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].method, "sendMessage");
+		assert.deepEqual(calls[0].payload, {
+			chat_id: HOST_CHAT,
+			text: "daily summary",
+			message_thread_id: 777,
+		});
+	} finally {
+		delete process.env[TOPIC_ENV];
+		if (handle !== undefined) await handle.close();
+	}
+});
+
+test("a no-deliver job result produces no outbound call", async () => {
+	const dir = newTempDir("no-deliver");
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	let handle;
+	try {
+		handle = startScheduler({
+			jobs: [announceJob({ name: "quiet", deliver: "no-deliver", topicEnv: undefined })],
+			sink: delivery,
+			fire: async () => ({ ok: true, text: "ran quietly" }),
+			statePath: join(dir, "state.json"),
+		});
+		await handle.forceFire("quiet");
+		await flush();
+		assert.deepEqual(calls, []);
+	} finally {
+		if (handle !== undefined) await handle.close();
+	}
+});
+
+test("a failure alert reaches the configured target with the canned text", async () => {
+	const dir = newTempDir("alert");
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({
+		config: config(),
+		topics: { daily: TOPIC_ID },
+		api: bot,
+	});
+	process.env[TOPIC_ENV] = TOPIC_ID;
+	let handle;
+	try {
+		// A no-deliver job: it stays silent on success but still alerts on
+		// failure, so this also pins that alerts ride the same sink.
+		handle = startScheduler({
+			jobs: [announceJob({ deliver: "no-deliver" })],
+			sink: delivery,
+			fire: async () => ({ ok: false, error: "the provider returned a server error" }),
+			statePath: join(dir, "state.json"),
+		});
+		await handle.forceFire("job");
+		await flush();
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].method, "sendMessage");
+		assert.deepEqual(calls[0].payload, {
+			chat_id: HOST_CHAT,
+			text: CANNED_SERVER_ERROR,
+			message_thread_id: 777,
+		});
+	} finally {
+		delete process.env[TOPIC_ENV];
+		if (handle !== undefined) await handle.close();
+	}
+});
+
+test("an inert channel stays on the log sink with no outbound calls", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config({ botToken: null }), api: bot });
+	const output = await captureOutput(async () => {
+		delivery.announce("summary", "777");
+		delivery.alert("timeout", "the run timed out", "777");
+		delivery.deliverReply("reply text");
+		await flush();
+	});
+	assert.deepEqual(calls, []);
+	assert.match(output, /torus gateway: announce to 777: summary/);
+	assert.match(output, /torus gateway: alert \[timeout\] to 777: the run timed out/);
+	assert.match(output, /reply undelivered \(channel inert\): reply text/);
+});
+
+test("a reply frame routes through delivery to the default chat target", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	delivery.deliverReply("settled answer");
+	await flush();
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, "sendMessage");
+	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "settled answer" });
+});
+
+test("a bridge reply frame reaches delivery through the session reply client", async () => {
+	const dir = newTempDir("reply-socket");
+	const socketPath = join(dir, "bridge.sock");
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+
+	// A stand-in bridge: one connection, one reply frame, then closed.
+	const server = net.createServer((socket) => {
+		socket.end(`${JSON.stringify({ type: "reply", text: "bridged reply" })}\n`);
+	});
+	await new Promise((resolve) => {
+		server.once("listening", resolve);
+		server.listen(socketPath);
+	});
+
+	// The boot's wiring shape: reply frames hand straight to delivery.
+	const closeClient = connectBridgeReplies(socketPath, (text) => delivery.deliverReply(text));
+	try {
+		await waitFor("the bridged reply to reach sendMessage", () => calls.length > 0);
+		assert.equal(calls[0].method, "sendMessage");
+		assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "bridged reply" });
+	} finally {
+		closeClient();
+		server.close();
+	}
+});
+
+test("reply frame decoding mirrors the bridge's discipline", () => {
+	assert.equal(decodeReplyFrame('{"type":"reply","text":"hi"}'), "hi");
+	assert.equal(decodeReplyFrame('{"type":"reply","text":"hi"}\n'), "hi");
+	assert.equal(decodeReplyFrame('{"type":"inject","text":"hi"}'), undefined);
+	assert.equal(decodeReplyFrame('{"type":"reply"}'), undefined);
+	assert.equal(decodeReplyFrame("{nope"), undefined);
+	assert.equal(decodeReplyFrame("[]"), undefined);
+	const oversized = `{"type":"reply","text":"${"x".repeat(40000)}"}`;
+	assert.equal(decodeReplyFrame(oversized), undefined);
+});
+
+test("oversized text is truncated with the documented ellipsis suffix", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	delivery.announce("x".repeat(5000));
+	delivery.deliverReply("y".repeat(4097));
+	await flush();
+	assert.equal(calls.length, 2);
+	for (const call of calls) {
+		assert.equal(call.method, "sendMessage");
+		assert.equal(call.payload.text.length, 4096);
+		assert.ok(call.payload.text.endsWith("…"));
+	}
+});
+
+test("an announce without a topic target lands on the default chat target", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	delivery.announce("no-topic summary");
+	await flush();
+	assert.equal(calls.length, 1);
+	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "no-topic summary" });
+});
+
+test("an unresolvable target is skipped with a named line, never silently", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		delivery.announce("summary", "not-a-topic");
+		await flush();
+	});
+	assert.deepEqual(calls, []);
+	assert.match(output, /send skipped: target "not-a-topic"/);
+});

@@ -161,8 +161,12 @@ const FAILURE_TEXTS: Record<FailureCause, (name: string) => string> = {
 		`Automation "${name}" failed with an unexpected error. Check the gateway logs for details.`,
 };
 
-/** Log-line sink: announces on stdout, alerts on stderr. */
-const LOG_SINK: DeliverySink = {
+/**
+ * Log-line sink: announces on stdout, alerts on stderr. The default when no
+ * sink is passed, and the fallback the delivery module's inert handle
+ * delegates to when the channel has no credentials.
+ */
+export const LOG_SINK: DeliverySink = {
 	announce: (text, target) => {
 		process.stdout.write(`torus gateway: announce${target ? ` to ${target}` : ""}: ${text}\n`);
 	},

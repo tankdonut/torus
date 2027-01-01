@@ -18,13 +18,19 @@
  * 5. Parse the spec's automations directory and start the scheduler
  *    (`scheduler.ts`); a missing directory or an unparsable job file aborts
  *    the boot. A spec without an automations section skips this step.
- * 6. Read the unified config's `gateway` section (port, bind) with defaults
+ * 6. Start the spec's Telegram channel behind the inert check (`telegram.ts`
+ *    poller, `delivery.ts` sink): a live channel replaces the scheduler's
+ *    log sink with the delivery sink and routes the agent session's bridge
+ *    reply frames through delivery; an inert channel (no bot token) or an
+ *    absent channel section keeps everything on the log sink.
+ * 7. Read the unified config's `gateway` section (port, bind) with defaults
  *    (4748 on 127.0.0.1; serve owns 4747), once per boot, never per request.
- * 7. Bind the HTTP listener (`http.ts`): GET `/health`.
+ * 8. Bind the HTTP listener (`http.ts`): GET `/health`.
  *
  * The listener keeps the process alive; the launcher's SIGINT/SIGTERM
  * handlers call `close()` on the returned handle, which settles the
- * scheduler before closing the listener.
+ * scheduler, the Telegram poller, and the agent session before closing the
+ * listener.
  */
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -32,10 +38,13 @@ import path from "node:path";
 import { readSection } from "../config/loader.ts";
 import { type RawAgentSpec, writeAgentConfig } from "./agent-config.ts";
 import { parseAutomationsDir } from "./automations-spec.ts";
+import { startTelegramDelivery, type TelegramDeliveryHandle } from "./delivery.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
-import { type SchedulerHandle, startScheduler } from "./scheduler.ts";
+import { type DeliverySink, type SchedulerHandle, startScheduler } from "./scheduler.ts";
 import { seedContent } from "./seed.ts";
-import { type AutomationsSpec, loadAgentSpec } from "./spec.ts";
+import { type GatewaySessionHandle, spawnGatewaySession } from "./session.ts";
+import { type AgentSpec, type AutomationsSpec, loadAgentSpec } from "./spec.ts";
+import { startTelegram, type TelegramHandle } from "./telegram.ts";
 
 const DEFAULT_GATEWAY_PORT = 4748;
 const DEFAULT_GATEWAY_BIND = "127.0.0.1";
@@ -76,6 +85,7 @@ function loadGatewayConfig(): GatewayConfig {
 function startAutomationScheduler(
 	automations: AutomationsSpec,
 	data: string,
+	sink?: DeliverySink,
 ): SchedulerHandle | undefined {
 	const dir = automations.dir;
 	if (dir === undefined) return undefined;
@@ -88,6 +98,7 @@ function startAutomationScheduler(
 	});
 	const scheduler = startScheduler({
 		jobs,
+		sink,
 		cwd: data,
 		statePath: path.join(data, "scheduler-state.json"),
 		defaults: { model: automations.model, tools: automations.defaultTools },
@@ -96,6 +107,54 @@ function startAutomationScheduler(
 		`torus gateway: scheduler started (${jobs.length} automation job${jobs.length === 1 ? "" : "s"})\n`,
 	);
 	return scheduler;
+}
+
+/** The channel wiring a live or inert Telegram channel contributes to the boot. */
+interface ChannelWiring {
+	/** The poller handle; `close()` stops long-polling. Present even when inert. */
+	telegram: TelegramHandle;
+	/** The delivery sink; present only when the channel is live. */
+	delivery?: TelegramDeliveryHandle;
+	/** The agent session; present only when the channel is live. */
+	session?: GatewaySessionHandle;
+}
+
+/**
+ * Start the spec's Telegram channel behind the inert check: the poller, and
+ * — when the channel is live (a bot token is configured) — the delivery
+ * sink that replaces the scheduler's log sink plus the agent session whose
+ * reply frames route through delivery. An inert channel keeps everything on
+ * the log sink: the same behavior as a spec without a channel section.
+ */
+function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelWiring | undefined {
+	const config = spec.channel;
+	if (config === undefined) return undefined;
+	const telegram = startTelegram({
+		config,
+		onInbound: (update) => {
+			// Inbound messages have no session route yet: the conversation
+			// wiring (inject per peer, replies following their chat) is a
+			// later task. The named line keeps the message from dropping
+			// silently.
+			process.stderr.write(
+				`torus gateway: inbound telegram ${update.source.chatKind} from ${update.source.chatId} dropped (no session route yet)\n`,
+			);
+		},
+	});
+	if (telegram.inert) return { telegram };
+	const delivery = startTelegramDelivery({ config, topics: telegram.topics });
+	// Reply frames: the session's bridge posts `{type:"reply", text}` frames
+	// to the gateway socket; the spawner's `onReply` hands each settled reply
+	// text to delivery. MINIMAL VIABLE route: every reply lands on the
+	// default chat target — conversation-to-peer mapping is a later task.
+	const session = spawnGatewaySession({
+		data,
+		specPath,
+		socketPath: path.join(data, "bridge.sock"),
+		onReply: (text) => delivery.deliverReply(text),
+	});
+	process.stdout.write("torus gateway: telegram channel live (delivery + reply route active)\n");
+	return { telegram, delivery, session };
 }
 
 export interface StartGatewayOptions {
@@ -140,8 +199,11 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 	process.stdout.write(
 		`torus gateway: agent ${spec.agent.name} booted (${bootSummary.length > 0 ? bootSummary.join(", ") : "no seed content"})\n`,
 	);
+	const channel = startChannel(spec, data, specPath);
 	const scheduler =
-		spec.automations === undefined ? undefined : startAutomationScheduler(spec.automations, data);
+		spec.automations === undefined
+			? undefined
+			: startAutomationScheduler(spec.automations, data, channel?.delivery);
 	const handle = await listenGateway({
 		port: options.port ?? config.port,
 		bind: options.bind ?? config.bind,
@@ -154,7 +216,15 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 			try {
 				await scheduler?.close();
 			} finally {
-				await handle.close();
+				try {
+					await channel?.telegram.close();
+				} finally {
+					try {
+						await channel?.session?.stop();
+					} finally {
+						await handle.close();
+					}
+				}
 			}
 		},
 	};
