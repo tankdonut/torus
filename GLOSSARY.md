@@ -166,6 +166,14 @@ _Avoid_: install, copy, template
 The session-side check that can **block** a **tool** call until an external approver answers a **channel** card, fail-closed on timeout; pending approvals are denied with a reason after a restart.
 _Avoid_: permission prompt, guard (reserved for the guards extension)
 
+**turn queue**:
+The FIFO the **gateway** parks inbound messages in while its **engine** **session** runs; each parked message **dispatches** as its own turn when the current one settles.
+_Avoid_: backlog, pending queue, message buffer
+
+**turn lane**:
+The FIFO key one conversation parks under: account and chat id, plus the forum topic id when present; distinct from the initiative-planning **lane**.
+_Avoid_: chat key, conversation bucket
+
 ### Specs and work
 
 **spec**:

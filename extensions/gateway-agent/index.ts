@@ -36,9 +36,12 @@
  * inject on an idle session starts a turn; an inject arriving while a turn
  * is active is rejected by the engine (no `deliverAs` given), the rejection
  * is logged, and no reply frame is posted for it — the gateway's next inject
- * after the settle starts the next turn. The reply goes to the connection
- * that injected; if that client disconnected mid-turn the reply is dropped
- * and the session stays usable for the next connect.
+ * after the settle starts the next turn. A frame carrying `deliverAs`
+ * queues its turn under the engine's own queueing (steer into a run,
+ * followUp after one) instead of hitting that bare-path rejection. The
+ * reply goes to the connection that injected; if that client disconnected
+ * mid-turn the reply is dropped and the session stays usable for the next
+ * connect.
  */
 
 import { chmodSync, unlinkSync } from "node:fs";
@@ -461,8 +464,12 @@ export interface GatewayAgentListenerDeps {
 	 * terminator: callers (the gateway spawner and tests) keep the path short.
 	 */
 	socketPath: string;
-	/** Sink for a validated inject: the socket that carried it plus the text. */
-	onInject: (socket: net.Socket, text: string) => void;
+	/**
+	 * Sink for a validated inject: the socket that carried it, the text, and
+	 * the frame's optional delivery hint (steer queues the turn into a run,
+	 * followUp queues it after one).
+	 */
+	onInject: (socket: net.Socket, text: string, deliverAs?: "steer" | "followUp") => void;
 	/** Sink for a validated decision frame arriving from the gateway. */
 	onDecision?: (frame: DecisionFrame) => void;
 }
@@ -576,7 +583,7 @@ export function startGatewayAgentListener(
 			refuse(socket, "only inject and decision frames are accepted from the gateway");
 			return;
 		}
-		deps.onInject(socket, frame.text);
+		deps.onInject(socket, frame.text, frame.deliverAs);
 	}
 
 	function serveConnection(socket: net.Socket): void {
@@ -727,13 +734,16 @@ export function registerGatewayAgentBridge(
 		postReply();
 	});
 
-	const deliver = (socket: net.Socket, text: string): void => {
+	const deliver = (socket: net.Socket, text: string, deliverAs?: "steer" | "followUp"): void => {
 		void (async () => {
 			try {
-				// Default delivery: an idle session starts the turn immediately;
-				// a busy session rejects the call (no deliverAs was given), and
-				// the inject is dropped with one stderr line.
-				await pi.sendUserMessage(text);
+				// A delivery hint (the gateway's turn queue dispatches parked
+				// messages with followUp) queues the turn under the engine's
+				// own queueing; the bare default path starts a turn on an idle
+				// session and is rejected by a busy one — the inject drops
+				// with one stderr line and no reply frame.
+				if (deliverAs === undefined) await pi.sendUserMessage(text);
+				else await pi.sendUserMessage(text, { deliverAs });
 			} catch (error) {
 				process.stderr.write(
 					`[torus: gateway-agent] inject rejected (session busy?): ${String(error)}\n`,

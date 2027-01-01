@@ -50,7 +50,7 @@ import {
 	type ApprovalStore,
 	TIMEOUT_REASON,
 } from "./approvals.ts";
-import type { CallbackButton, TelegramDeliveryHandle } from "./delivery.ts";
+import type { CallbackButton, MessageRef, TelegramDeliveryHandle } from "./delivery.ts";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -97,6 +97,13 @@ export interface GatewaySessionOptions {
 	 * `routeApprovalRequest`.
 	 */
 	onApproval?: (frame: ApprovalRequestFrame, respond: (frame: DecisionFrame) => void) => void;
+	/**
+	 * The ref-returning send the turn queue's queued notice rides (the
+	 * boot's delivery handle): the first park of each busy period sends the
+	 * notice through it and deletes the ref once that burst's first parked
+	 * message dispatches. Absent, the queue parks notice-less.
+	 */
+	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">;
 }
 
 /** A live gateway session: the child, its paths, the exit signal, and `stop()`. */
@@ -422,6 +429,32 @@ export function encodeInjectFrame(frame: {
 	return `${json}\n`;
 }
 
+/** The exact notice text the first park of every busy period sends. */
+export const QUEUED_NOTICE = "Queued. I'll start when the current task ends.";
+
+/** One parked inbound message: the text, its structured source, and its lane key. */
+interface ParkedInject {
+	text: string;
+	source?: InjectSource;
+	lane: string;
+}
+
+/** The delivery hint a parked message carries on dispatch. */
+type ParkedEntry = ParkedInject & { deliverAs?: "followUp" };
+
+/**
+ * The lane key one conversation's messages park under: account and chat id,
+ * plus the forum topic id when present. Log-line metadata only — a single
+ * FIFO preserves within-lane order by construction.
+ */
+function laneKey(source?: InjectSource): string {
+	if (source === undefined) return "default";
+	const account = source.accountId ?? "default";
+	return source.topicId === undefined
+		? `${account}:${source.chatId}`
+		: `${account}:${source.chatId}:topic:${source.topicId}`;
+}
+
 /**
  * The gateway-side client for the bridge socket: retries the connect while
  * the caller keeps it open (the bridge binds seconds after the child
@@ -429,12 +462,35 @@ export function encodeInjectFrame(frame: {
  * text to `onReply` and each approval request to `onApproval` with a
  * `respond` bound to the connection that carried it. Returns the closer,
  * which tears the client down (wired to the child's exit).
+ *
+ * Injects queue here, where busy state is observable: an idle client sends
+ * the frame bare and holds the turn open until the reply frame settles it;
+ * injects arriving while busy park in a FIFO, and the first park of each
+ * burst sends the queued notice through `notifier` — the delivery handle's
+ * ref-returning send, so the notice is deleted right after the first
+ * parked message dispatches (the moment its turn starts). Each parked
+ * message dispatches with the followUp delivery hint (the engine queues
+ * the frame even under a race) when the reply frame settles the turn
+ * before it, and so on down the queue; a notice send that fails parks
+ * notice-less, never blocking the queue. Closing the client drains: every
+ * parked message drops with a named line and a held notice ref is
+ * deleted.
  */
 export function connectBridgeReplies(
 	socketPath: string,
 	onReply: (text: string) => void,
 	handlers: BridgeReplyClientHandlers = {},
+	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">,
 ): { close(): void; sendInject(text: string, source?: InjectSource): void } {
+	const queue: ParkedInject[] = [];
+	let busy = false;
+	let drained = false;
+	let noticeRef: MessageRef | undefined;
+	/** Which busy period the queue is in; a burst is one park-through-drain cycle. */
+	let burst = 0;
+	/** The burst the held notice belongs to; one notice per burst. */
+	let notifiedBurst = -1;
+
 	let closed = false;
 	let socket: net.Socket | undefined;
 	let retry: NodeJS.Timeout | undefined;
@@ -452,7 +508,10 @@ export function connectBridgeReplies(
 				buffer = buffer.slice(index + 1);
 				index = buffer.indexOf("\n");
 				const replyText = decodeReplyFrame(line);
-				if (replyText !== undefined) onReply(replyText);
+				if (replyText !== undefined) {
+					onReply(replyText);
+					handleSettle();
+				}
 				const approval = decodeApprovalFrame(line);
 				if (approval !== undefined) {
 					handlers.onApproval?.(approval, (decision) => {
@@ -473,6 +532,15 @@ export function connectBridgeReplies(
 			if (buffer.length > BRIDGE_FRAME_CAP) next.destroy();
 		});
 		next.on("error", () => {});
+		next.on("connect", () => {
+			if (drained) return;
+			// A fresh connection is a fresh sync point: a reply lost with the
+			// old socket never settles the queue, so resume idle. Any parked
+			// dispatch rides followUp, which the engine queues under a run —
+			// the belt-and-braces that makes the race safe.
+			busy = false;
+			dispatchNext();
+		});
 		next.on("close", () => {
 			if (socket === next) socket = undefined;
 			if (!closed) {
@@ -483,25 +551,115 @@ export function connectBridgeReplies(
 	};
 	attempt();
 
-	const sendInject = (text: string, source?: InjectSource): void => {
+	/**
+	 * Send one frame now with the delivery hint it carries. Returns whether
+	 * the write reached the socket; the no-connection path keeps the
+	 * standing drop line the caller treats as the settled end of a turn.
+	 */
+	const sendFrame = (frame: ParkedEntry): boolean => {
 		if (socket === undefined) {
 			process.stderr.write("torus gateway: inject dropped (bridge socket not connected)\n");
-			return;
+			return false;
 		}
 		try {
-			socket.write(encodeInjectFrame({ type: "inject", text, source }));
+			socket.write(
+				encodeInjectFrame({
+					type: "inject",
+					text: frame.text,
+					source: frame.source,
+					...(frame.deliverAs === undefined ? {} : { deliverAs: frame.deliverAs }),
+				}),
+			);
+			return true;
 		} catch (error) {
 			process.stderr.write(`torus gateway: inject frame write failed: ${errorText(error)}\n`);
+			return false;
 		}
 	};
 
+	/** Dispatch the next parked message, when there is one. */
+	const dispatchNext = (): void => {
+		const next = queue.shift();
+		if (next === undefined) return;
+		if (!sendFrame({ ...next, deliverAs: "followUp" })) return;
+		busy = true;
+		// The notice's job ends the moment the first parked message of its
+		// burst starts its turn; a held ref deletes here, never throwing.
+		if (noticeRef !== undefined) {
+			const ref = noticeRef;
+			noticeRef = undefined;
+			void notifier?.deleteMessage(ref);
+		}
+	};
+
+	/** The reply frame is the settle signal: route it, then run the queue. */
+	const handleSettle = (): void => {
+		if (drained) return;
+		busy = false;
+		dispatchNext();
+		// Nothing dispatched and nothing parked: the session is idle again,
+		// and the next busy period is a new burst with its own notice.
+		if (!busy && queue.length === 0) burst += 1;
+	};
+
+	/** Park one inject behind the running turn, notifying the first park of a burst. */
+	const park = (item: ParkedInject): void => {
+		queue.push(item);
+		if (noticeRef !== undefined || notifier === undefined || notifiedBurst === burst) return;
+		notifiedBurst = burst;
+		const token = burst;
+		void notifier
+			.send(QUEUED_NOTICE)
+			.then((result) => {
+				// A resolution landing after the burst ended (the queue drained
+				// between the send and its ref) attaches to nothing: no orphaned
+				// notice outlives its burst.
+				if (token === burst && result.kind === "sent") {
+					noticeRef = { chatId: result.chatId, messageId: result.messageId };
+				}
+			})
+			.catch(() => {
+				// The notice is best-effort; the queue parks notice-less.
+			});
+	};
+
+	const sendInject = (text: string, source?: InjectSource): void => {
+		if (drained) {
+			process.stderr.write("torus gateway: inject dropped (bridge socket not connected)\n");
+			return;
+		}
+		if (busy || queue.length > 0) {
+			park({ text, source, lane: laneKey(source) });
+			return;
+		}
+		// Idle path: send bare and hold the turn open until the reply.
+		if (!sendFrame({ text, source, lane: laneKey(source), deliverAs: undefined })) return;
+		busy = true;
+	};
+
 	return {
+		sendInject,
 		close: () => {
+			if (drained) return;
+			drained = true;
 			closed = true;
 			if (retry !== undefined) clearTimeout(retry);
 			socket?.destroy();
+			// Drain wins over dispatch: parked messages never ship after the
+			// close, each one drops with its named line, and a held notice
+			// ref is deleted so no orphaned notice outlives the gateway.
+			const parked = queue.splice(0, queue.length);
+			for (const item of parked) {
+				process.stderr.write(
+					`torus gateway: queued message dropped: gateway draining (${item.lane})\n`,
+				);
+			}
+			if (noticeRef !== undefined) {
+				const ref = noticeRef;
+				noticeRef = undefined;
+				void notifier?.deleteMessage(ref);
+			}
 		},
-		sendInject,
 	};
 }
 
@@ -621,9 +779,12 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 	const bridgeClient =
 		options.onReply === undefined && options.onApproval === undefined
 			? undefined
-			: connectBridgeReplies(socketPath, options.onReply ?? (() => {}), {
-					onApproval: options.onApproval,
-				});
+			: connectBridgeReplies(
+					socketPath,
+					options.onReply ?? (() => {}),
+					{ onApproval: options.onApproval },
+					options.notifier,
+				);
 	void exited.then(() => bridgeClient?.close());
 
 	// The child's stdout is the RPC event stream this task does not consume

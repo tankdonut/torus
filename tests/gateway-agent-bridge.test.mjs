@@ -508,6 +508,42 @@ test("an inject rejected by a busy session posts no reply; the next inject after
 	handlers.get("session_shutdown")({ reason: "quit" });
 });
 
+test("an inject frame carrying deliverAs reaches sendUserMessage with that option; a bare inject stays bare", async () => {
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-g.sock`);
+	const handlers = new Map();
+	const delivered = [];
+	bridge.registerGatewayAgentBridge(
+		{
+			on: (event, handler) => handlers.set(event, handler),
+			sendUserMessage: (text, options) => {
+				delivered.push({ text, options });
+				return Promise.resolve();
+			},
+		},
+		{ socketPath },
+	);
+	handlers.get("session_start")({ reason: "startup" });
+	await waitFor("the socket to bind", () => existsSync(socketPath));
+	const client = await connect(socketPath);
+	try {
+		client.write(
+			bridge.encodeFrame({ type: "inject", text: "QUEUED-TURN", deliverAs: "followUp" }),
+		);
+		await waitFor("the followUp inject to deliver", () => delivered.length === 1);
+		assert.deepEqual(delivered[0], {
+			text: "QUEUED-TURN",
+			options: { deliverAs: "followUp" },
+		});
+
+		client.write(bridge.encodeFrame({ type: "inject", text: "BARE-TURN" }));
+		await waitFor("the bare inject to deliver", () => delivered.length === 2);
+		assert.deepEqual(delivered[1], { text: "BARE-TURN", options: undefined });
+	} finally {
+		client.destroy();
+		handlers.get("session_shutdown")({ reason: "quit" });
+	}
+});
+
 test("a bad frame closes only its own connection; the listener keeps serving", async () => {
 	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-c.sock`);
 	const mock = startMockBridge(socketPath);

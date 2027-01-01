@@ -187,6 +187,7 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 		specPath,
 		socketPath: path.join(data, "bridge.sock"),
 		onReply: (text) => delivery.deliverReply(text),
+		notifier: delivery,
 		onApproval: (frame, respond) => {
 			void routeApprovalRequest(frame, { delivery, store: approvals, respond }).catch((error) => {
 				const reason = error instanceof Error ? error.message : String(error);
