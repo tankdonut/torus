@@ -276,7 +276,13 @@ export function startGatewayAgentListener(
 			// Mode 0600 in a 0700 dir is the access gate: no frame-level auth.
 			try {
 				chmodSync(socketPath, 0o600);
-			} catch {}
+			} catch (error) {
+				// The socket mode is the bridge's only access gate; a filesystem
+				// that rejects the chmod would leave it world-readable.
+				process.stderr.write(
+					`torus gateway-agent: bridge socket chmod failed: ${error instanceof Error ? error.message : String(error)}\n`,
+				);
+			}
 			resolve();
 		});
 	});

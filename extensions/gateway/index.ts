@@ -43,7 +43,6 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readSection } from "../config/loader.ts";
-import { writeJson } from "../fsutil.ts";
 import { type RawAgentSpec, writeAgentConfig } from "./agent-config.ts";
 import { ApprovalStore } from "./approvals.ts";
 import { parseAutomationsDir } from "./automations-spec.ts";
@@ -161,16 +160,18 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 			`torus gateway: approval recovery denied ${recovered.length} pending approval${recovered.length === 1 ? "" : "s"}\n`,
 		);
 	}
+	let session: GatewaySessionHandle | undefined;
 	const telegram = startTelegram({
 		config,
 		onInbound: (update) => {
-			// Inbound messages have no session route yet: the conversation
-			// wiring (inject per peer, replies following their chat) is a
-			// later task. The named line keeps the message from dropping
-			// silently.
-			process.stderr.write(
-				`torus gateway: inbound telegram ${update.source.chatKind} from ${update.source.chatId} dropped (no session route yet)\n`,
-			);
+			const summary = `telegram ${update.source.chatKind} from ${update.source.chatId}`;
+			if (session === undefined) {
+				process.stderr.write(
+					`torus gateway: inbound ${summary} dropped (session not started yet)\n`,
+				);
+				return;
+			}
+			session.sendInject(update.text, summary);
 		},
 	});
 	if (telegram.inert) return { telegram };
@@ -182,7 +183,7 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	// The same client carries the session's approval frames; every failure
 	// path denies fail-closed inside routeApprovalRequest, and a routing
 	// throw still answers the session with a deny decision.
-	const session = spawnGatewaySession({
+	session = spawnGatewaySession({
 		data,
 		specPath,
 		socketPath: path.join(data, "bridge.sock"),
@@ -288,15 +289,15 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 	}
 	const report = seedContent({ data, spec, specDir: path.dirname(path.resolve(specPath)) });
 	mkdirSync(path.join(data, "agent"), { recursive: true });
+	// Delegation children inherit the gateway's env: pointing them here makes
+	// the per-agent mcp.json and models.json visible to every automation fire.
+	process.env["PI_CODING_AGENT_DIR"] = path.join(data, "agent");
 	const agentConfig = writeAgentConfig(
 		JSON.parse(readFileSync(specPath, "utf8")) as RawAgentSpec,
 		path.join(data, "agent"),
 	);
 	if (spec.model.compatible.length > 0) {
-		writeJson(
-			path.join(data, "agent", "models.json"),
-			resolveModels(spec, { env: process.env, agentDir: path.join(data, "agent") }),
-		);
+		resolveModels(spec, { env: process.env, agentDir: path.join(data, "agent") });
 	}
 	const config = loadGatewayConfig();
 	for (const conflict of report.conflicts) {

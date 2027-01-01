@@ -1,6 +1,6 @@
 /**
  * Writes the per-agent agent dir's config files at boot (the agent dir lives
- * at `{data}/agent/`, D11). Two files, both consumed by engine children the
+ * at `{data}/agent/`, prepared at boot). Two files, both consumed by engine children the
  * gateway spawns with `PI_CODING_AGENT_DIR` pointed at that dir:
  *
  * - `mcp.json` — the engine's MCP server map (`{"mcpServers": {...}}`, shape

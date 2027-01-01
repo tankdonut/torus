@@ -232,23 +232,38 @@ test("a bridge reply frame reaches delivery through the session reply client", a
 	const { bot, calls } = makeBot();
 	const delivery = startTelegramDelivery({ config: config(), api: bot });
 
-	// A stand-in bridge: one connection, one reply frame, then closed.
+	// A stand-in bridge: one connection, one reply frame, then held open for
+	// the inject round trip (closed in the finally).
+	const received = [];
 	const server = net.createServer((socket) => {
-		socket.end(`${JSON.stringify({ type: "reply", text: "bridged reply" })}\n`);
+		socket.setEncoding("utf8");
+		socket.on("data", (chunk) => {
+			for (const line of chunk.split("\n")) {
+				if (line.length > 0) received.push(line);
+			}
+		});
+		socket.write(`${JSON.stringify({ type: "reply", text: "bridged reply" })}\n`);
 	});
 	await new Promise((resolve) => {
 		server.once("listening", resolve);
 		server.listen(socketPath);
 	});
 
-	// The boot's wiring shape: reply frames hand straight to delivery.
-	const closeClient = connectBridgeReplies(socketPath, (text) => delivery.deliverReply(text));
+	// The boot's wiring shape: reply frames hand straight to delivery, and
+	// the handle's sendInject carries inbound text back to the session.
+	const client = connectBridgeReplies(socketPath, (text) => delivery.deliverReply(text));
 	try {
 		await waitFor("the bridged reply to reach sendMessage", () => calls.length > 0);
 		assert.equal(calls[0].method, "sendMessage");
 		assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "bridged reply" });
+		client.sendInject("gateway inject smoke", "telegram dm from 000");
+		await waitFor("the inject frame to reach the bridge", () =>
+			received.some(
+				(line) => line.includes('"type":"inject"') && line.includes("gateway inject smoke"),
+			),
+		);
 	} finally {
-		closeClient();
+		client.close();
 		server.close();
 	}
 });

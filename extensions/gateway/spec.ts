@@ -18,7 +18,7 @@
  *   not templates: they are validated but never token-resolved.
  * - `if_env`-guarded entries (mcp servers, list fields given as entry objects)
  *   resolve lazily: an unsatisfied guard leaves the entry inert — dropped from
- *   the loaded spec and reported in `warnings` — and its tokens are never
+ *   the loaded spec and reported in `warnings` — and its value tokens are never
  *   resolved. List entries additionally support `split_csv` (comma-split via
  *   the shared splitList; a configured CSV that yields nothing is an error
  *   naming the referenced env variable) and `merge` (union with the entry's

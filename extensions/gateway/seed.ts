@@ -35,6 +35,7 @@ import {
 	copyFileSync,
 	cpSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -201,6 +202,14 @@ function reconcileWorkspace(source: string, dest: string, conflicts: SeedConflic
 	for (const rel of listFiles(source)) {
 		const sourceFile = joinRel(source, rel);
 		const target = joinRel(dest, rel);
+		const planted = lstatSync(target, { throwIfNoEntry: false });
+		if (planted !== undefined && !planted.isFile()) {
+			conflicts.push({
+				path: target,
+				detail: `workspace file ${rel} is not a regular file; seed skipped`,
+			});
+			continue;
+		}
 		if (!existsSync(target)) {
 			mutate(target, "workspace re-sync", () => {
 				mkdirSync(path.dirname(target), { recursive: true });

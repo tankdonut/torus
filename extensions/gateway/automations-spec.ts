@@ -103,7 +103,9 @@ function parseEveryMs(value: string): number | null {
 		pos = (match.index ?? 0) + match[0].length;
 	}
 	if (pos === 0 || pos !== value.length || totalMs <= 0) return null;
-	return Math.round(totalMs);
+	const rounded = Math.round(totalMs);
+	if (rounded < 1) return null;
+	return rounded;
 }
 
 function requireField(fields: Map<string, string>, file: string, key: string): string {

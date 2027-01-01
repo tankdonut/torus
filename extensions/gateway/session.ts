@@ -103,6 +103,12 @@ export interface GatewaySessionHandle {
 	exited: Promise<number>;
 	/** Child stderr so far (capped tail) — spawn, boot, and bind diagnostics. */
 	stderrText: () => string;
+	/**
+	 * Sends an inject frame to the live bridge connection (inbound user text
+	 * from the channel). Drops with a named line when the client is not
+	 * connected; the session's next inject starts the next turn.
+	 */
+	sendInject: (text: string, source?: string) => void;
 	stop: () => Promise<void>;
 }
 
@@ -377,6 +383,23 @@ export async function routeApprovalRequest(
 }
 
 /**
+ * Encode one inject frame as an NDJSON line, mirroring the bridge's fail-fast
+ * sender discipline: an over-cap frame throws instead of shipping something
+ * the session must drop.
+ */
+export function encodeInjectFrame(frame: {
+	type: "inject";
+	text: string;
+	source?: string;
+}): string {
+	const json = JSON.stringify(frame);
+	if (Buffer.byteLength(json, "utf8") > BRIDGE_FRAME_CAP) {
+		throw new Error(`frame exceeds BRIDGE_FRAME_CAP (${BRIDGE_FRAME_CAP} bytes); shorten the text`);
+	}
+	return `${json}\n`;
+}
+
+/**
  * The gateway-side client for the bridge socket: retries the connect while
  * the caller keeps it open (the bridge binds seconds after the child
  * spawns), decodes NDJSON reply and approval frames, and hands each reply
@@ -388,7 +411,7 @@ export function connectBridgeReplies(
 	socketPath: string,
 	onReply: (text: string) => void,
 	handlers: BridgeReplyClientHandlers = {},
-): () => void {
+): { close(): void; sendInject(text: string, source?: string): void } {
 	let closed = false;
 	let socket: net.Socket | undefined;
 	let retry: NodeJS.Timeout | undefined;
@@ -437,10 +460,25 @@ export function connectBridgeReplies(
 	};
 	attempt();
 
-	return () => {
-		closed = true;
-		if (retry !== undefined) clearTimeout(retry);
-		socket?.destroy();
+	const sendInject = (text: string, source?: string): void => {
+		if (socket === undefined) {
+			process.stderr.write("torus gateway: inject dropped (bridge socket not connected)\n");
+			return;
+		}
+		try {
+			socket.write(encodeInjectFrame({ type: "inject", text, source }));
+		} catch (error) {
+			process.stderr.write(`torus gateway: inject frame write failed: ${errorText(error)}\n`);
+		}
+	};
+
+	return {
+		close: () => {
+			closed = true;
+			if (retry !== undefined) clearTimeout(retry);
+			socket?.destroy();
+		},
+		sendInject,
 	};
 }
 
@@ -481,13 +519,13 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 
 	// Reply frames: when the caller routes replies, one bridge-socket client
 	// rides the child's whole lifetime and is torn down with it.
-	const closeReplyClient =
+	const bridgeClient =
 		options.onReply === undefined && options.onApproval === undefined
 			? undefined
 			: connectBridgeReplies(socketPath, options.onReply ?? (() => {}), {
 					onApproval: options.onApproval,
 				});
-	void exited.then(() => closeReplyClient?.());
+	void exited.then(() => bridgeClient?.close());
 
 	// The child's stdout is the RPC event stream this task does not consume
 	// (the bridge socket is the transport); it must be drained or a full pipe
@@ -521,5 +559,21 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 		await exitWithin(graceMs);
 	}
 
-	return { child, socketPath, agentDir, specPath, exited, stderrText: () => stderrText, stop };
+	return {
+		child,
+		socketPath,
+		agentDir,
+		specPath,
+		exited,
+		stderrText: () => stderrText,
+		sendInject:
+			bridgeClient === undefined
+				? (text: string, source?: string) => {
+						process.stderr.write(
+							`torus gateway: inject dropped (no bridge client; text: ${text.length} chars, source: ${source ?? "none"})\n`,
+						);
+					}
+				: bridgeClient.sendInject,
+		stop,
+	};
 }
