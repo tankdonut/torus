@@ -5,12 +5,15 @@
 # tree + its npm dependencies (pinned pi engine included) into /out/torus.
 #
 # runtime stage: node-slim base (via mirror.gcr.io) plus the baked payload at
-# /opt/torus — the
-# launcher resolves TORUS_ROOT and boots without extracting to
-# ~/.torus/runtime or npm-installing over the network — plus the tools the
-# agent needs at runtime: tmux, bubblewrap, socat, git, ripgrep,
-# notify-send, ast-grep (sg), a pinned typescript-language-server, the
-# GitHub CLI gh, openssh-client, procps, jq and tini.
+# /opt/torus —
+# torus on PATH is the launcher source run under node (symlinked below):
+# with TORUS_ROOT set it boots without extracting to ~/.torus/runtime or
+# npm-installing over the network, and subcommand modules import as real
+# files, so Node resolves payload dependencies the compiled bundle never
+# could. The bun-compiled binary ships beside it as torus-bun, the
+# embedded-tree fallback. Runtime tools: tmux, bubblewrap, socat, git,
+# ripgrep, notify-send, ast-grep (sg), a pinned typescript-language-server,
+# the GitHub CLI gh, openssh-client, procps, jq and tini.
 
 # BUN_VERSION has no default: ./make.sh image and CI resolve it from
 # .tool-versions. Every other input is pinned in this file — the node base
@@ -159,7 +162,7 @@ RUN npm i -g typescript-language-server@5.3.0 typescript@7.0.2
 # `id -u` in the container is 1000.
 RUN userdel --remove node \
     && useradd --uid 1000 --create-home --shell /bin/bash torus \
-    && mkdir -p /workspace && chown torus:torus /workspace
+    && mkdir -p /workspace /data && chown torus:torus /workspace /data
 
 # gh auth setup-git's wiring, baked once: git's HTTPS authentication for
 # github.com goes through `gh auth git-credential`, which honors GH_TOKEN,
@@ -169,12 +172,22 @@ RUN git config --file /home/torus/.gitconfig credential.https://github.com.helpe
     && git config --file /home/torus/.gitconfig --add credential.https://github.com.helper "!gh auth git-credential" \
     && chown torus:torus /home/torus/.gitconfig
 
-COPY --from=build --chown=torus:torus /build/dist/torus/bin/torus /usr/local/bin/torus
+# The compiled binary is the embedded-tree fallback, not the PATH entry: a
+# bun bundle's import.meta.url anchors at its virtual filesystem, so
+# dynamically imported extension modules cannot resolve payload
+# dependencies. PATH resolution goes through the node launcher below.
+COPY --from=build --chown=torus:torus /build/dist/torus/bin/torus /usr/local/bin/torus-bun
 
 # Baked payload + node_modules; owned by torus so a degraded bootstrap
 # (engine manually wiped, TORUS_ROOT overridden to a bad root) can still
 # npm-install in place.
 COPY --from=build --chown=torus:torus /out/torus /opt/torus
+
+# The launcher source beside the payload. With TORUS_ROOT=/opt/torus the
+# node launcher resolves the payload without extraction; subcommand
+# modules import from real paths, so payload dependencies resolve by the
+# normal upward node_modules walk.
+COPY --from=build --chown=torus:torus /build/runtime/bin/ /opt/torus/runtime/bin/
 
 # asdf's config: plugins come from the table below by URL, never from the
 # short-name repository, so neither a build nor a session fetches unpinned
@@ -236,6 +249,18 @@ ENV TORUS_TOOLCHAIN=1
 ENV TERM=xterm-256color
 ENV LANG=C.UTF-8
 ENV TORUS_ROOT=/opt/torus
+# torus on PATH is the launcher source under node: type stripping is
+# native on the base node and registerHooks is available, so subcommand
+# boots work without re-exec. The build regenerates payload-assets.mjs
+# with bun file-loader imports node cannot parse; the shipped copy is the
+# empty stub — embedded-payload resolution is unreachable in an
+# uncompiled launcher, and the stub keeps it node-parseable.
+USER root
+RUN set -eux; \
+    printf 'export const PAYLOAD_TREE = null;\nexport const payloadFiles = [];\n' \
+        > /opt/torus/runtime/bin/payload-assets.mjs; \
+    ln -s /opt/torus/runtime/bin/torus.mjs /usr/local/bin/torus
+USER torus
 WORKDIR /workspace
 USER torus
 # Probes the gateway's /health route on the documented default port

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path, { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -147,6 +148,30 @@ test("container: Dockerfile keeps torus entrypoint, non-root user, no build-stag
 	assert.ok(
 		!dockerfile.includes("./make.sh npmrc"),
 		"the build stage must not generate a .npmrc — the payload ships none and its npm ci passes --legacy-peer-deps explicitly",
+	);
+});
+
+test("container: the image runs the launcher under node with the compiled binary as fallback", () => {
+	const runtimeStage = dockerfile.slice(dockerfile.lastIndexOf("FROM "));
+	assert.ok(
+		runtimeStage.includes(
+			"COPY --from=build --chown=torus:torus /build/dist/torus/bin/torus /usr/local/bin/torus-bun",
+		),
+		"the compiled binary must ship as /usr/local/bin/torus-bun — a bun bundle's virtual-filesystem anchor cannot resolve payload dependencies for dynamically imported extension modules",
+	);
+	assert.ok(
+		runtimeStage.includes(
+			"COPY --from=build --chown=torus:torus /build/runtime/bin/ /opt/torus/runtime/bin/",
+		),
+		"the runtime stage must ship the launcher source at /opt/torus/runtime/bin so node resolves subcommand modules as real files",
+	);
+	assert.ok(
+		runtimeStage.includes("ln -s /opt/torus/runtime/bin/torus.mjs /usr/local/bin/torus"),
+		"torus on PATH must be the node launcher — the symlink ships it under the entrypoint's documented name",
+	);
+	assert.ok(
+		!dockerfile.includes("ln -s /opt/torus/node_modules /node_modules"),
+		"the root /node_modules shim must stay retired — node resolution walks upward from real files and never needed it",
 	);
 });
 
@@ -771,6 +796,37 @@ function dockerUp(t) {
 	return true;
 }
 
+// Sandbox runners (a bwrap user namespace around the session) deny every
+// host-to-container bind mount with EACCES even for root, while the same
+// mounts work for a normal rootless podman shell and on CI. The compose
+// legs need them, so probe once and skip with a named reason rather than
+// fail the suite on a runner that cannot mount.
+let mountProbeResult = null;
+function bindMountsWork(t) {
+	if (mountProbeResult === null) {
+		const dir = mkdtempSync(join(tmpdir(), "torus-mount-probe-"));
+		writeFileSync(join(dir, "probe"), "ok");
+		const run = dockerRun(
+			[
+				"run",
+				"--rm",
+				"-v",
+				`${dir}:/probe:ro`,
+				"--entrypoint",
+				"sh",
+				IMAGE,
+				"-c",
+				"cat /probe/probe",
+			],
+			60_000,
+		);
+		rmSync(dir, { recursive: true, force: true });
+		mountProbeResult = run.status === 0 && stdoutOf(run).includes("ok");
+	}
+	if (!mountProbeResult) t.skip("docker-gated: bind mounts unavailable on this runner");
+	return mountProbeResult;
+}
+
 let imageVerified = false;
 function requireImage() {
 	if (imageVerified) return;
@@ -848,13 +904,28 @@ test("container: engine boots fully offline — deps baked, no first-run npm ins
 	assert.equal(run.status, 0, `offline torus --list-models failed: ${describeResult(run)}`);
 });
 
-test("container: binary boots from its embedded tree with the baked root disabled (docker-gated)", (t) => {
+test("container: torus-bun boots from its embedded tree with the baked root disabled (docker-gated)", (t) => {
 	if (!gated(t)) return;
 	requireImage();
-	// TORUS_ROOT set to empty is falsy, so the launcher ignores the baked
-	// /opt/torus and extracts the payload + tree embedded in the binary to
-	// ~/.torus/runtime — proving the in-image binary is self-sufficient.
-	const run = dockerRun(["run", "--rm", "-e", "TORUS_ROOT=", IMAGE, "--version"], 240_000);
+	// torus on PATH is the node launcher, and with TORUS_ROOT emptied it
+	// would resolve the baked /opt/torus through its own source layout.
+	// The compiled binary is the embedded-tree fallback: running it
+	// directly with TORUS_ROOT emptied forces extraction of the payload +
+	// tree embedded in the binary to ~/.torus/runtime — proving
+	// self-sufficiency of the artifact, independent of the bake.
+	const run = dockerRun(
+		[
+			"run",
+			"--rm",
+			"-e",
+			"TORUS_ROOT=",
+			"--entrypoint",
+			"/usr/local/bin/torus-bun",
+			IMAGE,
+			"--version",
+		],
+		240_000,
+	);
 	assert.equal(run.status, 0, `torus --version with TORUS_ROOT= failed: ${describeResult(run)}`);
 	// first run also prints extraction progress lines before the version
 	assert.match(
@@ -1147,4 +1218,83 @@ test("container: the harness image bakes no commit identity (docker-gated)", (t)
 	if (!gatedHarness(t)) return;
 	requireKagentImage();
 	assertBakesNoCommitIdentity(KAGENT_IMAGE);
+});
+
+test("container: the compose example boots the gateway fixture (docker-gated)", (t) => {
+	if (!gated(t) || !dockerUp(t)) return;
+	requireImage();
+	if (!bindMountsWork(t)) return;
+
+	// The compose project copies to a temp dir so the invalid-spec leg can
+	// mutate the fixture without touching the repo's.
+	const project = mkdtempSync(join(tmpdir(), "compose-agent-"));
+	for (const entry of ["compose.agent.yml", "agent"]) {
+		cpSync(join(root, "deploy", "compose", entry), join(project, entry), { recursive: true });
+	}
+	// The image tag reaches the compose file two ways: the shell env (compose
+	// v2 on CI interpolates it) and a .env beside the compose file
+	// (podman-compose, which does not interpolate shell env).
+	writeFileSync(join(project, ".env"), `TORUS_COMPOSE_IMAGE=${IMAGE}\n`);
+	const composeFile = join(project, "compose.agent.yml");
+	const specPath = join(project, "agent", "spec.json");
+	const compose = (args, timeout = 180_000) =>
+		spawnSync("docker", ["compose", "-f", composeFile, "-p", "compose-agent-test", ...args], {
+			timeout,
+			encoding: "utf8",
+			env: { ...process.env, TORUS_COMPOSE_IMAGE: IMAGE },
+		});
+	const execIn = (snippet) =>
+		spawnSync(
+			"docker",
+			[
+				"compose",
+				"-f",
+				composeFile,
+				"-p",
+				"compose-agent-test",
+				"exec",
+				"gateway",
+				"node",
+				"-e",
+				snippet,
+			],
+			{ timeout: 60_000, encoding: "utf8" },
+		);
+	const waitUntil = (label, probe) => {
+		for (let attempt = 0; attempt < 10; attempt += 1) {
+			if (probe().status === 0) return;
+			spawnSync("sleep", ["2"]);
+		}
+		assert.fail(`${label} never became healthy`);
+	};
+
+	// Healthy boot: the fixture's channel is inert (no tokens) and the boot
+	// seeds workspace, skills, and docs into the data volume.
+	const up = compose(["up", "-d", "gateway"]);
+	assert.equal(up.status, 0, `compose up failed: ${describeResult(up)}`);
+	waitUntil("the gateway", () =>
+		execIn(
+			"fetch('http://127.0.0.1:4748/health').then(r=>r.json()).then(j=>{if(!j.ok)throw new Error('not ok');console.log('ok')})",
+		),
+	);
+	const seeded = execIn(
+		"['/data/workspace','/data/skills','/data/docs','/data/agent'].forEach(d=>{if(!require('node:fs').existsSync(d))throw new Error(d+' missing')});console.log('seeded')",
+	);
+	assert.equal(seeded.status, 0, `seeded dirs missing: ${describeResult(seeded)}`);
+
+	// Invalid-spec leg: an unknown key aborts the boot naming the JSON path.
+	const spec = JSON.parse(readFileSync(specPath, "utf8"));
+	spec.channels = {};
+	writeFileSync(specPath, JSON.stringify(spec, null, "\t"));
+	const broken = compose(["run", "--rm", "gateway"]);
+	assert.equal(broken.status, 1, `a broken spec must fail the boot: ${describeResult(broken)}`);
+	assert.match(
+		broken.stdout + broken.stderr,
+		/channels/,
+		"the boot log names the offending JSON path",
+	);
+
+	const down = compose(["down"]);
+	assert.equal(down.status, 0, `compose down failed: ${describeResult(down)}`);
+	rmSync(project, { recursive: true, force: true });
 });
