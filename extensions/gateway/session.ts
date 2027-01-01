@@ -21,6 +21,15 @@
  * (gateway boot, tests) keep the path short; the socket binds mode 0600
  * inside a 0700 parent dir (created here), which is the bridge's access
  * gate — there is no frame-level auth.
+ *
+ * Approval frames ride the same client: the session's gated tool calls
+ * arrive as `approval` frames, `routeApprovalRequest` ships each card
+ * through the Telegram callback transport and the approval store, and the
+ * decision returns as a `decision` frame over the connection that carried
+ * the request. The frame shapes are hand-kept mirrors of
+ * `extensions/gateway-agent/index.ts` (cross-entry imports are barred):
+ * same shapes, same cap, and a change there is a change here.
+ *
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -29,6 +38,13 @@ import net from "node:net";
 import path from "node:path";
 import { childExtensionArgs, resolveEngineBin } from "../engine-child.ts";
 import { repoRoot } from "../registry.ts";
+import {
+	type ApprovalDecision,
+	type ApprovalRecord,
+	type ApprovalStore,
+	TIMEOUT_REASON,
+} from "./approvals.ts";
+import type { CallbackButton, TelegramDeliveryHandle } from "./delivery.ts";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -68,6 +84,13 @@ export interface GatewaySessionOptions {
 	 * or dropped, never fatal to the session.
 	 */
 	onReply?: (text: string) => void;
+	/**
+	 * Sink for the approval frames the in-session approval gate posts over
+	 * the bridge socket. Each frame arrives with `respond` bound to the
+	 * connection that carried it; the boot routes the pair through
+	 * `routeApprovalRequest`.
+	 */
+	onApproval?: (frame: ApprovalRequestFrame, respond: (frame: DecisionFrame) => void) => void;
 }
 
 /** A live gateway session: the child, its paths, the exit signal, and `stop()`. */
@@ -87,8 +110,7 @@ export interface GatewaySessionHandle {
  * Decode one NDJSON line as the bridge's reply frame: the reply text, or
  * undefined for anything that is not a well-formed reply within the frame
  * cap (the cap check runs before the parse, mirroring the bridge's decode
- * discipline). Only the reply direction exists on this client — it never
- * writes frames back.
+ * discipline).
  */
 export function decodeReplyFrame(line: string): string | undefined {
 	const trimmed = line.replace(/\r?\n$/, "");
@@ -106,15 +128,266 @@ export function decodeReplyFrame(line: string): string | undefined {
 }
 
 /**
+ * The bridge frames this client side mirrors from
+ * `extensions/gateway-agent/index.ts` (cross-entry imports are barred):
+ * the same frame shapes and the same BRIDGE_FRAME_CAP, hand-kept in
+ * lockstep — a change there is a change here. The client receives `reply`
+ * and `approval` frames and writes `decision` frames back.
+ */
+export interface ApprovalRequestFrame {
+	type: "approval";
+	card: { title: string; description: string; severity: string };
+	toolCallId: string;
+	timeoutMs: number;
+	topicEnv?: string;
+}
+
+export interface DecisionFrame {
+	type: "decision";
+	correlationId: string;
+	decision: ApprovalDecision;
+	reason?: string;
+}
+
+/** Approval-frame handlers for `connectBridgeReplies`. */
+export interface BridgeReplyClientHandlers {
+	/**
+	 * One approval frame arrived from the session. `respond` writes the
+	 * decision frame back over the connection that carried it; calling it
+	 * is the routing's terminal act (see `routeApprovalRequest`).
+	 */
+	onApproval?: (frame: ApprovalRequestFrame, respond: (frame: DecisionFrame) => void) => void;
+}
+
+/**
+ * Decode one NDJSON line as the bridge's approval frame, mirroring the
+ * strict decoder in `extensions/gateway-agent/index.ts`: the cap check
+ * runs before the parse, and anything that is not a well-formed approval
+ * frame within the cap returns undefined (the connection survives a bad
+ * frame; only its content is dropped).
+ */
+export function decodeApprovalFrame(line: string): ApprovalRequestFrame | undefined {
+	const trimmed = line.replace(/\r?\n$/, "");
+	if (Buffer.byteLength(trimmed, "utf8") > BRIDGE_FRAME_CAP) return undefined;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(trimmed);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+	const frame = parsed as Record<string, unknown>;
+	if (frame["type"] !== "approval") return undefined;
+	const toolCallId = frame["toolCallId"];
+	if (typeof toolCallId !== "string" || toolCallId === "") return undefined;
+	const timeoutMs = frame["timeoutMs"];
+	if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+		return undefined;
+	}
+	const card = frame["card"];
+	if (typeof card !== "object" || card === null || Array.isArray(card)) return undefined;
+	const fields = card as Record<string, unknown>;
+	const title = fields["title"];
+	const description = fields["description"];
+	const severity = fields["severity"];
+	if (
+		typeof title !== "string" ||
+		title === "" ||
+		typeof description !== "string" ||
+		description === "" ||
+		typeof severity !== "string" ||
+		severity === ""
+	) {
+		return undefined;
+	}
+	const topicEnv = frame["topicEnv"];
+	if (topicEnv !== undefined && typeof topicEnv !== "string") return undefined;
+	return {
+		type: "approval",
+		card: { title, description, severity },
+		toolCallId,
+		timeoutMs,
+		...(topicEnv === undefined ? {} : { topicEnv }),
+	};
+}
+
+/**
+ * Encode one decision frame as an NDJSON line, mirroring the bridge's
+ * fail-fast sender discipline: an over-cap frame throws instead of
+ * shipping something the session must drop.
+ */
+export function encodeDecisionFrame(frame: DecisionFrame): string {
+	const json = JSON.stringify(frame);
+	if (Buffer.byteLength(json, "utf8") > BRIDGE_FRAME_CAP) {
+		throw new Error(
+			`frame exceeds BRIDGE_FRAME_CAP (${BRIDGE_FRAME_CAP} bytes); shorten the reason`,
+		);
+	}
+	return `${json}\n`;
+}
+
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/** The button rows every approval card ships with. */
+const APPROVAL_BUTTONS: CallbackButton[][] = [
+	[
+		{ label: "Allow once", value: "allow-once" },
+		{ label: "Deny", value: "deny" },
+	],
+];
+
+/**
+ * Block reason carried on explicit operator denies; kept in lockstep with
+ * DEFAULT_DENY_REASON in extensions/gateway-agent/approvals.ts, the
+ * session-side fallback for a deny frame without a reason.
+ */
+const OPERATOR_DENY_REASON = "denied by the approver";
+
+/** RouteApprovalRequest's injected environment. */
+export interface ApprovalRouteDeps {
+	/** The Telegram callback transport the cards ship through. */
+	delivery: Pick<TelegramDeliveryHandle, "sendWithButtons" | "waitForCallback">;
+	/** The pending-approval store: the single deadline owner. */
+	store: Pick<ApprovalStore, "create" | "resolve" | "expireDue" | "get">;
+	/** Writes the decision frame back to the session over the bridge. */
+	respond: (frame: DecisionFrame) => void;
+}
+
+/**
+ * Retire a pending record after a terminal transport failure: the card
+ * will not be granted, so the store records the denial (a record left
+ * pending would only produce a stale restart denial for a decision
+ * already made). A record that already left pending stays as it is.
+ */
+function retireDenied(store: Pick<ApprovalRouteDeps["store"], "resolve">, id: string): void {
+	try {
+		store.resolve(id, "deny");
+	} catch {}
+}
+
+/**
+ * Route one approval frame from the session to the Telegram callback
+ * transport and the approval store, and answer with the decision frame.
+ * Fail-closed at every step: a missing topic env, a store rejection, or a
+ * skipped send denies the card with the reason the failure produced —
+ * never a silent allow. The store is the single deadline owner: the
+ * pending record persists before the card ships, and a waiter that sees
+ * the transport age out reaps the store and defers to its denial reason.
+ */
+export async function routeApprovalRequest(
+	frame: ApprovalRequestFrame,
+	deps: ApprovalRouteDeps,
+): Promise<void> {
+	const { delivery, store, respond } = deps;
+	const decide = (decision: ApprovalDecision, reason?: string): void => {
+		respond({
+			type: "decision",
+			correlationId: frame.toolCallId,
+			decision,
+			...(reason === undefined ? {} : { reason }),
+		});
+	};
+	const deny = (reason: string): void => decide("deny", reason);
+
+	// Topic target: the frame names an env variable whose value is the
+	// numeric topic id. No configured or unset variable means the card has
+	// nowhere to go — deny fail-closed, nothing shipped, nothing pending.
+	const envName = frame.topicEnv;
+	const target = envName === undefined ? undefined : process.env[envName];
+	if (envName === undefined || target === undefined || target === "") {
+		deny(
+			envName === undefined
+				? "approval topic is not configured (no topicEnv); the card was not delivered"
+				: `approval topic env ${envName} is not set; the card was not delivered`,
+		);
+		return;
+	}
+
+	// The store is the single deadline owner: the pending record persists
+	// before the card ships, so a crash or restart denies it (never grants).
+	let record: ApprovalRecord;
+	try {
+		record = store.create({
+			card: frame.card,
+			toolCallId: frame.toolCallId,
+			target,
+			timeoutMs: frame.timeoutMs,
+		});
+	} catch (error) {
+		deny(`approval store rejected the card: ${errorText(error)}`);
+		return;
+	}
+
+	const sent = delivery.sendWithButtons(frame.card.title, target, APPROVAL_BUTTONS, {
+		deadlineMs: frame.timeoutMs,
+	});
+	if (sent === undefined) {
+		retireDenied(store, record.id);
+		deny("the approval card could not be delivered (the transport skipped the send)");
+		return;
+	}
+	const outcome = await delivery.waitForCallback(sent.correlationId, frame.timeoutMs);
+	if (outcome === undefined) {
+		retireDenied(store, record.id);
+		deny("the approval callback interaction is missing (transport failure)");
+		return;
+	}
+
+	// Store-deferred expiry: the transport aged out (or the store refused a
+	// decision racing its deadline), so reap the deadline owner and defer
+	// to whatever it decided — its denial reason is authoritative.
+	const sweepDecision = (): { decision: ApprovalDecision; reason?: string } | undefined => {
+		const swept = store.expireDue().find((entry) => entry.id === record.id);
+		const final = swept ?? store.get(record.id);
+		if (final === undefined) return undefined;
+		if (final.decision === "allow-once") return { decision: "allow-once" };
+		return { decision: "deny", reason: final.reason ?? TIMEOUT_REASON };
+	};
+
+	if (outcome.kind === "timeout") {
+		const swept = sweepDecision();
+		if (swept?.decision === "allow-once") decide("allow-once");
+		else deny(swept?.reason ?? TIMEOUT_REASON);
+		return;
+	}
+	if (outcome.value !== "allow-once" && outcome.value !== "deny") {
+		retireDenied(store, record.id);
+		deny(`unexpected callback value "${outcome.value}"; denied fail-closed`);
+		return;
+	}
+	try {
+		store.resolve(record.id, outcome.value);
+	} catch (error) {
+		const swept = sweepDecision();
+		if (swept !== undefined) {
+			if (swept.decision === "allow-once") decide("allow-once");
+			else deny(swept.reason ?? TIMEOUT_REASON);
+			return;
+		}
+		deny(`approval store rejected the decision: ${errorText(error)}`);
+		return;
+	}
+	if (outcome.value === "allow-once") {
+		decide("allow-once");
+	} else {
+		decide("deny", OPERATOR_DENY_REASON);
+	}
+}
+
+/**
  * The gateway-side client for the bridge socket: retries the connect while
  * the caller keeps it open (the bridge binds seconds after the child
- * spawns), decodes NDJSON reply frames, and hands each reply text to
- * `onReply`. Returns the closer, which tears the client down (wired to the
- * child's exit).
+ * spawns), decodes NDJSON reply and approval frames, and hands each reply
+ * text to `onReply` and each approval request to `onApproval` with a
+ * `respond` bound to the connection that carried it. Returns the closer,
+ * which tears the client down (wired to the child's exit).
  */
 export function connectBridgeReplies(
 	socketPath: string,
 	onReply: (text: string) => void,
+	handlers: BridgeReplyClientHandlers = {},
 ): () => void {
 	let closed = false;
 	let socket: net.Socket | undefined;
@@ -129,10 +402,26 @@ export function connectBridgeReplies(
 			buffer += chunk.toString("utf8");
 			let index = buffer.indexOf("\n");
 			while (index !== -1) {
-				const text = decodeReplyFrame(buffer.slice(0, index));
+				const line = buffer.slice(0, index);
 				buffer = buffer.slice(index + 1);
 				index = buffer.indexOf("\n");
-				if (text !== undefined) onReply(text);
+				const replyText = decodeReplyFrame(line);
+				if (replyText !== undefined) onReply(replyText);
+				const approval = decodeApprovalFrame(line);
+				if (approval !== undefined) {
+					handlers.onApproval?.(approval, (decision) => {
+						try {
+							next.write(encodeDecisionFrame(decision));
+						} catch (error) {
+							// The decision cannot ride this connection; the
+							// session's transport-level safety caps the wait
+							// and blocks the call fail-closed.
+							process.stderr.write(
+								`torus gateway: decision frame write failed: ${errorText(error)}\n`,
+							);
+						}
+					});
+				}
 			}
 			// A pending line already past the cap can never become a frame.
 			if (buffer.length > BRIDGE_FRAME_CAP) next.destroy();
@@ -193,7 +482,11 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 	// Reply frames: when the caller routes replies, one bridge-socket client
 	// rides the child's whole lifetime and is torn down with it.
 	const closeReplyClient =
-		options.onReply === undefined ? undefined : connectBridgeReplies(socketPath, options.onReply);
+		options.onReply === undefined && options.onApproval === undefined
+			? undefined
+			: connectBridgeReplies(socketPath, options.onReply ?? (() => {}), {
+					onApproval: options.onApproval,
+				});
 	void exited.then(() => closeReplyClient?.());
 
 	// The child's stdout is the RPC event stream this task does not consume

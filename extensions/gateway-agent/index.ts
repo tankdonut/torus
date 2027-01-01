@@ -17,11 +17,20 @@
  * (`tests/no-cross-entry-imports.test.mjs`); the bridge suite pins the
  * mirrored constants and behavior equal to the mesh protocol.
  *
+ * Approval gating rides the same socket: a gated tool call ships an
+ * `approval` frame (card, tool call id, timeout, topic env) and the call
+ * blocks until the gateway answers with a `decision` frame correlated by
+ * the tool call id; an unreachable gateway blocks fail-closed with the
+ * connection reason. The gate itself lives in `approvals.ts`; this file
+ * owns the frame union both sides mirror and the listener wiring that
+ * carries the frames.
+ *
  * There is no frame-level auth: the socket is mode 0600 inside a 0700 dir
  * under the gateway data root, so the filesystem gate is the auth. A
- * malformed, over-size, or non-inject frame closes that connection and the
- * listener keeps serving (one bad stream must not take down the session's
- * bridge). Bind failures surface on stderr; they never crash the session.
+ * malformed, over-size, or wrong-direction frame closes that connection
+ * and the listener keeps serving (one bad stream must not take down the
+ * session's bridge). Bind failures surface on stderr; they never crash
+ * the session.
  *
  * Delivery and concurrency: with the default `sendUserMessage` delivery an
  * inject on an idle session starts a turn; an inject arriving while a turn
@@ -34,8 +43,19 @@
 
 import { chmodSync, unlinkSync } from "node:fs";
 import net from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { gateExtension, type PlatformSupport } from "../platform.ts";
+import {
+	type ApprovalCard,
+	type ApprovalDecisionValue,
+	type ApprovalGateHandle,
+	type ApprovalsGateConfig,
+	type ApprovalTransportRequest,
+	readApprovalsGateConfig,
+	registerApprovalGate,
+} from "./approvals.ts";
 
 export const PLATFORM_SUPPORT: PlatformSupport = {
 	platforms: ["linux", "darwin"],
@@ -47,11 +67,40 @@ export const SIZE_CAP = 32768;
 
 /**
  * The gateway bridge's wire frames. Inbound (gateway → session): `inject`
- * with the user text and the channel source label. Outbound (session →
- * gateway): `reply` with the settled assistant text.
+ * with the user text and the channel source label, and `decision` with an
+ * approval verdict whose `correlationId` echoes the toolCallId the session
+ * sent (the session holds no other correlation handle; the gateway's
+ * internal store and callback ids never cross the bridge). Outbound
+ * (session → gateway): `reply` with the settled assistant text, and
+ * `approval` asking the gateway to post one approval card.
+ *
+ * This union is mirrored by the gateway-side bridge client in
+ * `extensions/gateway/session.ts` — cross-entry imports are barred, so the
+ * two decoders exist as hand-kept mirrors: same frame shapes, same size
+ * cap, and a change here is a change there.
  */
 export type GatewayFrame =
-	{ type: "inject"; text: string; source?: string } | { type: "reply"; text: string };
+	| { type: "inject"; text: string; source?: string }
+	| { type: "reply"; text: string }
+	| {
+			type: "approval";
+			card: ApprovalCard;
+			toolCallId: string;
+			timeoutMs: number;
+			topicEnv?: string;
+	  }
+	| {
+			type: "decision";
+			correlationId: string;
+			decision: ApprovalDecisionValue;
+			reason?: string;
+	  };
+
+/** One approval request the session ships to the gateway. */
+export type ApprovalFrame = Extract<GatewayFrame, { type: "approval" }>;
+
+/** One approval verdict the gateway ships back to the session. */
+export type DecisionFrame = Extract<GatewayFrame, { type: "decision" }>;
 
 /**
  * Encode one frame as an NDJSON line (JSON + newline). Throws when the
@@ -110,6 +159,61 @@ function validateFrame(parsed: unknown): GatewayFrame {
 			if (typeof text !== "string") throw new Error("reply frame requires text");
 			return { type: "reply", text };
 		}
+		case "approval": {
+			const card = parsed["card"];
+			if (!isRecord(card)) throw new Error("approval frame requires a card object");
+			const title = card["title"];
+			if (typeof title !== "string" || title.length === 0) {
+				throw new Error("approval frame card.title must be a non-empty string");
+			}
+			const description = card["description"];
+			if (typeof description !== "string" || description.length === 0) {
+				throw new Error("approval frame card.description must be a non-empty string");
+			}
+			const severity = card["severity"];
+			if (typeof severity !== "string" || severity.length === 0) {
+				throw new Error("approval frame card.severity must be a non-empty string");
+			}
+			const toolCallId = parsed["toolCallId"];
+			if (typeof toolCallId !== "string" || toolCallId.length === 0) {
+				throw new Error("approval frame requires a non-empty toolCallId");
+			}
+			const timeoutMs = parsed["timeoutMs"];
+			if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+				throw new Error("approval frame timeoutMs must be a positive finite number");
+			}
+			const topicEnv = parsed["topicEnv"];
+			if (topicEnv !== undefined && typeof topicEnv !== "string") {
+				throw new Error("approval frame topicEnv must be a string");
+			}
+			return {
+				type: "approval",
+				card: { title, description, severity },
+				toolCallId,
+				timeoutMs,
+				...(topicEnv === undefined ? {} : { topicEnv }),
+			};
+		}
+		case "decision": {
+			const correlationId = parsed["correlationId"];
+			if (typeof correlationId !== "string" || correlationId.length === 0) {
+				throw new Error("decision frame requires a non-empty correlationId");
+			}
+			const decision = parsed["decision"];
+			if (decision !== "allow-once" && decision !== "deny") {
+				throw new Error('decision frame decision must be "allow-once" or "deny"');
+			}
+			const reason = parsed["reason"];
+			if (reason !== undefined && typeof reason !== "string") {
+				throw new Error("decision frame reason must be a string");
+			}
+			return {
+				type: "decision",
+				correlationId,
+				decision,
+				...(reason === undefined ? {} : { reason }),
+			};
+		}
 		default:
 			throw new Error(`unknown frame type: ${String(type)}`);
 	}
@@ -124,6 +228,8 @@ export interface GatewayAgentListenerDeps {
 	socketPath: string;
 	/** Sink for a validated inject: the socket that carried it plus the text. */
 	onInject: (socket: net.Socket, text: string) => void;
+	/** Sink for a validated decision frame arriving from the gateway. */
+	onDecision?: (frame: DecisionFrame) => void;
 }
 
 /** A bound bridge listener: the path it bound, the ready signal, and `close()`. */
@@ -132,6 +238,12 @@ export interface GatewayAgentListenerHandle {
 	/** Resolves when the socket is bound (mode 0600); rejects if the bind fails. */
 	ready: Promise<void>;
 	close: () => void;
+	/**
+	 * Write one approval frame to every live gateway connection. Throws when
+	 * no client is connected or nothing accepted the write — the approval
+	 * gate turns the failure into a fail-closed block with the thrown reason.
+	 */
+	sendApprovalFrame: (frame: ApprovalFrame) => void;
 }
 
 /**
@@ -180,6 +292,33 @@ export function startGatewayAgentListener(
 		socket.destroy();
 	}
 
+	/**
+	 * Ship one approval frame to every live gateway connection: the gateway
+	 * holds one persistent client, so a connected socket is the route out.
+	 * Throws when nothing is connected or nothing accepted the write.
+	 */
+	const sendApprovalFrame = (frame: ApprovalFrame): void => {
+		if (sockets.size === 0) {
+			throw new Error("the gateway bridge has no connected client");
+		}
+		const line = encodeFrame(frame);
+		let delivered = 0;
+		for (const socket of sockets) {
+			if (socket.destroyed || !socket.writable) continue;
+			try {
+				socket.write(line);
+				delivered += 1;
+			} catch (error) {
+				process.stderr.write(
+					`[torus: gateway-agent] approval frame write failed: ${String(error)}\n`,
+				);
+			}
+		}
+		if (delivered === 0) {
+			throw new Error("the gateway bridge connection is not writable");
+		}
+	};
+
 	function handleLine(socket: net.Socket, line: Buffer): void {
 		let frame: GatewayFrame;
 		try {
@@ -188,8 +327,12 @@ export function startGatewayAgentListener(
 			refuse(socket, error instanceof Error ? error.message : "malformed frame");
 			return;
 		}
+		if (frame.type === "decision") {
+			deps.onDecision?.(frame);
+			return;
+		}
 		if (frame.type !== "inject") {
-			refuse(socket, "only inject frames are accepted from the gateway");
+			refuse(socket, "only inject and decision frames are accepted from the gateway");
 			return;
 		}
 		deps.onInject(socket, frame.text);
@@ -231,7 +374,7 @@ export function startGatewayAgentListener(
 		} catch {}
 	}
 
-	return { socketPath, ready, close };
+	return { socketPath, ready, close, sendApprovalFrame };
 }
 
 /** Injected environment for `registerGatewayAgentBridge`; every field has a real default. */
@@ -281,6 +424,37 @@ export function registerGatewayAgentBridge(
 	 */
 	let pending: { socket: net.Socket; text: string } | null = null;
 	let live: GatewayAgentListenerHandle | null = null;
+
+	// The approval gate reads the same per-agent config file the
+	// workspace-memory extension reads, with the same inert posture: a
+	// missing file or empty gatedTools registers nothing. A malformed file
+	// warns once and the gate stays off — every call passes through.
+	let gate: ApprovalGateHandle | undefined;
+	let approvalsConfig: ApprovalsGateConfig | null = null;
+	const agentDir = process.env["PI_CODING_AGENT_DIR"] ?? join(homedir(), ".pi", "agent");
+	try {
+		approvalsConfig = readApprovalsGateConfig(agentDir);
+	} catch (error) {
+		process.stderr.write(`[torus: gateway-agent] approval gate disabled: ${String(error)}\n`);
+	}
+	if (approvalsConfig !== null) {
+		const transport = {
+			sendApproval: (request: ApprovalTransportRequest): void => {
+				const listener = live;
+				if (listener === null) {
+					throw new Error("the gateway bridge socket is not bound");
+				}
+				listener.sendApprovalFrame({
+					type: "approval",
+					card: request.card,
+					toolCallId: request.toolCallId,
+					timeoutMs: request.timeoutMs,
+					...(request.topicEnv === undefined ? {} : { topicEnv: request.topicEnv }),
+				});
+			},
+		};
+		gate = registerApprovalGate(pi, { config: approvalsConfig, transport });
+	}
 
 	const postReply = (): void => {
 		if (!pending) return;
@@ -335,7 +509,11 @@ export function registerGatewayAgentBridge(
 			live = null;
 		}
 		pending = null;
-		live = startGatewayAgentListener({ socketPath, onInject: deliver });
+		live = startGatewayAgentListener({
+			socketPath,
+			onInject: deliver,
+			onDecision: (frame) => gate?.handleDecision(frame),
+		});
 		live.ready.catch((error) => {
 			process.stderr.write(`[torus: gateway-agent] socket bind failed: ${String(error)}\n`);
 		});

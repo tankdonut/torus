@@ -21,8 +21,11 @@
  * 6. Start the spec's Telegram channel behind the inert check (`telegram.ts`
  *    poller, `delivery.ts` sink): a live channel replaces the scheduler's
  *    log sink with the delivery sink and routes the agent session's bridge
- *    reply frames through delivery; an inert channel (no bot token) or an
- *    absent channel section keeps everything on the log sink.
+ *    reply frames through delivery, and routes its approval frames through
+ *    `session.ts` routeApprovalRequest — the Telegram callback transport
+ *    plus the approval store (approvals.json under the data root), denying
+ *    fail-closed at every failure path; an inert channel (no bot token) or
+ *    an absent channel section keeps everything on the log sink.
  * 7. Read the unified config's `gateway` section (port, bind, drain budget)
  *    with defaults (4748 on 127.0.0.1, drain budget 30000ms; serve owns
  *    4747), once per boot, never per request.
@@ -41,12 +44,13 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readSection } from "../config/loader.ts";
 import { type RawAgentSpec, writeAgentConfig } from "./agent-config.ts";
+import { ApprovalStore } from "./approvals.ts";
 import { parseAutomationsDir } from "./automations-spec.ts";
 import { startTelegramDelivery, type TelegramDeliveryHandle } from "./delivery.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
 import { type DeliverySink, type SchedulerHandle, startScheduler } from "./scheduler.ts";
 import { seedContent } from "./seed.ts";
-import { type GatewaySessionHandle, spawnGatewaySession } from "./session.ts";
+import { type GatewaySessionHandle, routeApprovalRequest, spawnGatewaySession } from "./session.ts";
 import { type AgentSpec, type AutomationsSpec, loadAgentSpec } from "./spec.ts";
 import { startTelegram, type TelegramHandle } from "./telegram.ts";
 
@@ -145,6 +149,16 @@ interface ChannelWiring {
 function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelWiring | undefined {
 	const config = spec.channel;
 	if (config === undefined) return undefined;
+	// The approval store: the single deadline owner for approval cards.
+	// Pending records from a previous run are denied at boot (crash
+	// recovery), so an undecided card never silently survives a restart.
+	const approvals = new ApprovalStore(path.join(data, "approvals.json"));
+	const recovered = approvals.recoverOnBoot();
+	if (recovered.length > 0) {
+		process.stdout.write(
+			`torus gateway: approval recovery denied ${recovered.length} pending approval${recovered.length === 1 ? "" : "s"}\n`,
+		);
+	}
 	const telegram = startTelegram({
 		config,
 		onInbound: (update) => {
@@ -163,11 +177,26 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	// to the gateway socket; the spawner's `onReply` hands each settled reply
 	// text to delivery. MINIMAL VIABLE route: every reply lands on the
 	// default chat target — conversation-to-peer mapping is a later task.
+	// The same client carries the session's approval frames; every failure
+	// path denies fail-closed inside routeApprovalRequest, and a routing
+	// throw still answers the session with a deny decision.
 	const session = spawnGatewaySession({
 		data,
 		specPath,
 		socketPath: path.join(data, "bridge.sock"),
 		onReply: (text) => delivery.deliverReply(text),
+		onApproval: (frame, respond) => {
+			void routeApprovalRequest(frame, { delivery, store: approvals, respond }).catch((error) => {
+				const reason = error instanceof Error ? error.message : String(error);
+				process.stderr.write(`torus gateway: approval routing failed: ${reason}\n`);
+				respond({
+					type: "decision",
+					correlationId: frame.toolCallId,
+					decision: "deny",
+					reason: `approval routing failed: ${reason}`,
+				});
+			});
+		},
 	});
 	process.stdout.write("torus gateway: telegram channel live (delivery + reply route active)\n");
 	return { telegram, delivery, session };
