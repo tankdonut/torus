@@ -88,6 +88,15 @@ Grouping rules:
 - Never hide failing or unrelated changes inside a broad commit.
 - Park non-target files when a stash-based hook runs. Stashes skip untracked files, so staging a large refactor in parts vets a chimera tree: new untracked files sit in the worktree while the old importers are reverted. Commit a complete clean tree, and keep lockfiles at HEAD until the commit that introduces the new imports.
 
+Shared-checkout rules:
+
+- Sibling sessions can share one checkout. Before staging anything, check `git status --short` for dirty or staged files you did not create and, on torus, `torus_peers` for live co-tenants; foreign staged files are claimed work, not litter.
+- Settle ownership explicitly before either side commits: agree on the file lists each side avoids (a peer message or the user's word both count), and re-check `git diff --staged --name-only` immediately before every `git commit`; the index is shared mutable state and a long pre-commit hook is a window for a peer's sweep.
+- When peers hold staged work, commit by pathspec (`git commit --only <paths>`), which records the named paths alone and leaves the rest of the index untouched; a bare `git commit` records every staged file, including a peer's.
+- After an aborted or failed commit, audit `git show --stat HEAD` before anything else: a foreign file inside the last commit means your staging was swept into it; surface it and repair the split, never bury it under a follow-up.
+- Never `git restore --staged` paths you do not own: unstaging is the mirror sweep, destroying a peer's preparation exactly as a foreign commit destroys yours.
+- A history rewrite on a shared checkout, including a soft reset to re-split a mixed commit, waits until no peer is mid-task on that tip and the commit is confirmed unpushed.
+
 Final report: list commit hashes, messages, and any remaining uncommitted files.
 
 ## Rebase Mode
