@@ -64,6 +64,7 @@ after(() => {
 
 const bridge = await import("../extensions/gateway-agent/index.ts");
 const gatewaySession = await import("../extensions/gateway/session.ts");
+const { ApprovalStore } = await import("../extensions/gateway/approvals.ts");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -176,10 +177,21 @@ const captureSpawnerStderr = (fn) => {
 // ---------------------------------------------------------------------------
 
 let providerPort = 0;
+// The supervisor tests hold a turn open across a child kill or a deliberate
+// restart: the provider honors a response delay (each such test resets it in
+// its finally) and records every request body as inject-landed evidence.
+let providerDelayMs = 0;
+const providerRequests = [];
+
 const provider = http.createServer((req, res) => {
 	let body = "";
 	req.on("data", (chunk) => (body += chunk));
-	req.on("end", () => {
+	req.on("end", async () => {
+		providerRequests.push(body);
+		if (providerDelayMs > 0) await sleep(providerDelayMs);
+		// The child may have died while the response was held open; a write
+		// to the destroyed socket must not throw.
+		if (res.destroyed) return;
 		const chunks = [
 			JSON.stringify({
 				id: "c1",
@@ -455,6 +467,490 @@ test("live engine: an unloadable latest session falls back to a fresh session wi
 			"this is not a session transcript\n",
 			"the corrupt file is left untouched",
 		);
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${handle.stderrText().slice(-600)}`);
+	} finally {
+		await handle.stop();
+	}
+});
+
+// ---------------------------------------------------------------------------
+// Session supervisor: a dead engine child respawns with backoff
+// ---------------------------------------------------------------------------
+
+/** A minimal valid structured inject source; the supervisor tests inject through the gateway client with it. */
+const TG_SOURCE = {
+	channel: "telegram",
+	chatId: "42",
+	chatKind: "dm",
+	senderId: "7",
+	senderName: "Ada",
+};
+
+/**
+ * Captures (and swallows) the gateway's own stderr lines while `run`
+ * executes — the async counterpart of captureSpawnerStderr, for the
+ * supervisor's named lines that land long after the spawn call returns.
+ */
+const captureGatewayStderr = async (run) => {
+	const lines = [];
+	const original = process.stderr.write.bind(process.stderr);
+	process.stderr.write = (chunk) => {
+		const text = String(chunk);
+		if (text.startsWith("torus gateway")) {
+			lines.push(text);
+			return true;
+		}
+		return original(chunk);
+	};
+	try {
+		await run();
+	} finally {
+		process.stderr.write = original;
+	}
+	return lines.join("");
+};
+
+/** Non-throwing probe: resolves false at the deadline instead of failing. */
+const probe = async (fn, timeoutMs) => {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (fn()) return true;
+		await sleep(10);
+	}
+	return fn();
+};
+
+/**
+ * Injects through the supervised handle until the engine's provider request
+ * proves the turn started. A send can drop while the gateway client is still
+ * inside its connect-retry cadence or the child is mid-boot, so the probe
+ * retries on windows wider than the retry loop; once the client is connected
+ * the first send wins and later sends would park, so the probe stops at the
+ * first new provider request.
+ */
+const injectThroughClient = async (handle, text, timeoutMs = 20_000) => {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		handle.sendInject(text, TG_SOURCE);
+		const before = providerRequests.length;
+		if (await probe(() => providerRequests.length > before, 1500)) return;
+	}
+	assert.fail(`the inject "${text}" never reached the engine within ${timeoutMs}ms`);
+};
+
+/**
+ * Spawns a supervised session with the supervisor's clock seams captured: the
+ * fake timers record every respawn schedule/cancel as calls (never sleeps —
+ * each scheduled entry carries its delay and its fire function), and now() is
+ * a test-controlled counter for the stable-uptime rule. Uses the default
+ * storage layout (the production shape), so the respawn's resume scan sees
+ * the child's own session file. Bridge-client replies ride back in `replies`.
+ */
+const spawnSupervised = (fixture, extra = {}) => {
+	const prev = process.env["PI_CODING_AGENT_SESSION_DIR"];
+	delete process.env["PI_CODING_AGENT_SESSION_DIR"];
+	const replies = [];
+	const timers = { now: 0, scheduled: [], cancelled: [] };
+	try {
+		const { value, lines } = captureSpawnerStderr(() =>
+			gatewaySession.spawnGatewaySession({
+				data: fixture.data,
+				specPath: path.join(fixture.data, "agent-spec.json"),
+				socketPath: fixture.socketPath,
+				model: "gsrpin/fake-1",
+				graceMs: 3000,
+				onReply: (text, target) => replies.push({ text, target }),
+				...extra,
+				now: () => timers.now,
+				setTimeout: (fn, ms) => {
+					const entry = { fn, ms };
+					timers.scheduled.push(entry);
+					return entry;
+				},
+				clearTimeout: (timer) => {
+					timers.cancelled.push(timer);
+				},
+			}),
+		);
+		return { handle: value, spawnerLines: lines, replies, timers };
+	} finally {
+		if (prev === undefined) delete process.env["PI_CODING_AGENT_SESSION_DIR"];
+		else process.env["PI_CODING_AGENT_SESSION_DIR"] = prev;
+	}
+};
+
+const supervisorApprovals = (fixture, title) => {
+	const store = new ApprovalStore(path.join(fixture.data, "approvals.json"));
+	// create mints the record id (toolCallId rides along); the denial is
+	// asserted through the returned id.
+	const record = store.create({
+		card: { title, description: "supervisor QA", severity: "high" },
+		toolCallId: "supervisor-qa",
+		target: "11",
+		timeoutMs: 60_000,
+	});
+	return { store, id: record.id };
+};
+
+test("supervisor: a killed child respawns after a one-second backoff and the respawned child serves an inject into the resumed session", async () => {
+	const fixture = makeFixture("respawn");
+	const TWO = `GSR-RESPAWN-TWO-${process.pid}`;
+	const storage = path.join(fixture.data, "agent", "sessions");
+	const { handle, replies, timers } = spawnSupervised(fixture);
+	const firstChild = handle.child;
+	try {
+		await injectThroughClient(handle, `GSR-RESPAWN-ONE-${process.pid}`);
+		await waitFor("the pre-crash reply", () => replies.length === 1, 20_000);
+
+		const output = await captureGatewayStderr(async () => {
+			handle.child.kill("SIGKILL");
+			await waitFor("the crash to schedule the respawn", () => timers.scheduled.length === 1);
+		});
+		assert.match(
+			output,
+			/engine session exited \(code \d+\); respawn in 1s/,
+			"the crash names its exit code and the one-second backoff",
+		);
+
+		timers.scheduled[0].fn();
+		assert.notEqual(handle.child, firstChild, "the respawn replaces the child on the same handle");
+		assert.ok(handle.child.spawnargs.includes("--session"), "the respawn reuses the resume path");
+		const resumeFile = handle.child.spawnargs[handle.child.spawnargs.indexOf("--session") + 1];
+		assert.ok(
+			listSessionFiles(storage).includes(resumeFile),
+			"the resume reference is the agent dir's newest session file",
+		);
+
+		await injectThroughClient(handle, TWO);
+		await waitFor("the post-respawn reply", () => replies.length === 2, 20_000);
+		await handle.stop();
+		assert.ok(
+			userEntryWith([resumeFile], TWO),
+			"the post-respawn message injects into the resumed session",
+		);
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${handle.stderrText().slice(-600)}`);
+	} finally {
+		await handle.stop();
+	}
+});
+
+test("supervisor: consecutive crashes back off one, two, four seconds up to the thirty-second cap with exactly one schedule per crash", async () => {
+	const fixture = makeFixture("backoff");
+	const { handle, timers } = spawnSupervised(fixture);
+	try {
+		// The settled design's independent schedule: one second doubling per
+		// consecutive crash, capped at thirty.
+		const expected = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+		let previous = handle.child;
+		for (let i = 0; i < expected.length; i++) {
+			handle.child.kill("SIGKILL");
+			await waitFor(
+				`crash ${i + 1} to schedule its respawn`,
+				() => timers.scheduled.length === i + 1,
+			);
+			assert.equal(timers.scheduled[i].ms, expected[i]);
+			timers.scheduled[i].fn();
+			await waitFor(`respawn ${i + 1} to replace the child`, () => handle.child !== previous);
+			previous = handle.child;
+		}
+		assert.equal(
+			timers.scheduled.length,
+			expected.length,
+			"no hot loop: exactly one schedule per crash, nothing extra",
+		);
+		assert.equal(timers.cancelled.length, 0, "a crash loop never cancels its own schedule");
+	} finally {
+		await handle.stop();
+	}
+});
+
+test("supervisor: five minutes of stable uptime resets the backoff to one second", async () => {
+	const fixture = makeFixture("stable");
+	const { handle, timers } = spawnSupervised(fixture);
+	try {
+		handle.child.kill("SIGKILL");
+		await waitFor("the first crash to schedule", () => timers.scheduled.length === 1);
+		assert.equal(timers.scheduled[0].ms, 1000, "the first crash backs off one second");
+		timers.scheduled[0].fn();
+
+		handle.child.kill("SIGKILL");
+		await waitFor("the second crash to schedule", () => timers.scheduled.length === 2);
+		assert.equal(timers.scheduled[1].ms, 2000, "the consecutive crash backs off two seconds");
+		timers.scheduled[1].fn();
+
+		// The third child runs stably: advance the fake clock past the
+		// stable-uptime window before crashing it.
+		timers.now += 5 * 60_000;
+		handle.child.kill("SIGKILL");
+		await waitFor("the third crash to schedule", () => timers.scheduled.length === 3);
+		assert.equal(timers.scheduled[2].ms, 1000, "stable uptime reset the backoff to one second");
+	} finally {
+		await handle.stop();
+	}
+});
+
+test("supervisor: a respawn denies pending approvals with the restart reason before the new child starts", async () => {
+	const fixture = makeFixture("supervisor-approvals");
+	const { store, id } = supervisorApprovals(fixture, "Run the deploy script");
+	const recoverPids = [];
+	const { handle, timers } = spawnSupervised(fixture, {
+		recoverApprovals: () => {
+			recoverPids.push(handle.child.pid);
+			return store.recoverOnBoot().length;
+		},
+	});
+	try {
+		handle.child.kill("SIGKILL");
+		await waitFor("the crash to schedule", () => timers.scheduled.length === 1);
+		const deadPid = handle.child.pid;
+		timers.scheduled[0].fn();
+		await waitFor("the respawn", () => handle.child.pid !== deadPid);
+
+		assert.deepEqual(
+			recoverPids,
+			[deadPid],
+			"recovery ran once, while the dead child was still current",
+		);
+		const record = store.get(id);
+		assert.equal(record.decision, "deny", "the pending record denied fail-closed");
+		assert.equal(record.reason, "gateway restarted with approvals pending");
+	} finally {
+		await handle.stop();
+	}
+});
+
+test("supervisor: inbound during the respawn window parks and dispatches into the respawned session", async () => {
+	const fixture = makeFixture("park");
+	const PARKED = `GSR-PARK-TWO-${process.pid}`;
+	const { handle, replies, timers } = spawnSupervised(fixture);
+	try {
+		providerDelayMs = 3000;
+		const requestsBefore = providerRequests.length;
+		await injectThroughClient(handle, `GSR-PARK-ONE-${process.pid}`);
+		await waitFor(
+			"the slow turn to reach the provider",
+			() => providerRequests.length === requestsBefore + 1,
+			20_000,
+		);
+
+		// Crash mid-turn: the gateway client still holds the turn open, so
+		// the window's inbound parks behind it (the existing busy path —
+		// nothing can reconnect before the respawn fires).
+		handle.child.kill("SIGKILL");
+		await waitFor("the crash to schedule", () => timers.scheduled.length === 1);
+		handle.sendInject(PARKED, TG_SOURCE);
+		timers.scheduled[0].fn();
+		providerDelayMs = 0;
+
+		// The client reconnects to the respawned child's bridge, settles the
+		// dead turn, and dispatches the parked message under followUp.
+		await waitFor("the parked dispatch's reply", () => replies.length === 1, 20_000);
+		assert.equal(
+			providerRequests.length,
+			requestsBefore + 2,
+			"the parked message ran as its own turn in the new child",
+		);
+		const resumeFile = handle.child.spawnargs[handle.child.spawnargs.indexOf("--session") + 1];
+		await handle.stop();
+		assert.ok(
+			userEntryWith([resumeFile], PARKED),
+			"the parked message's turn landed in the resumed session",
+		);
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${handle.stderrText().slice(-600)}`);
+	} finally {
+		providerDelayMs = 0;
+		await handle.stop();
+	}
+});
+
+test("supervisor: drain is terminal — an exit during the drain never schedules and a pending respawn is cancelled", async () => {
+	// An exit during the drain (the stop ladder ends the child) schedules nothing.
+	const live = spawnSupervised(makeFixture("drain-live"));
+	await live.handle.stop();
+	assert.equal(live.timers.scheduled.length, 0, "an exit during the drain never schedules");
+
+	// A scheduled respawn is cancelled by the drain.
+	const { handle, timers } = spawnSupervised(makeFixture("drain-cancel"));
+	handle.child.kill("SIGKILL");
+	await waitFor("the crash to schedule", () => timers.scheduled.length === 1);
+	await handle.stop();
+	assert.equal(timers.scheduled.length, 1, "the drain schedules nothing new");
+	assert.ok(
+		timers.cancelled.includes(timers.scheduled[0]),
+		"the drain cancels the scheduled respawn timer",
+	);
+});
+
+test("supervisor: restart with fresh spawns a new child without the resume reference; the parked window survives and approvals deny", async () => {
+	const fixture = makeFixture("restart-fresh");
+	const ONE = `GSR-RESTART-A-${process.pid}`;
+	const SLOW = `GSR-RESTART-SLOW-${process.pid}`;
+	const PARKED = `GSR-RESTART-PARKED-${process.pid}`;
+	const storage = path.join(fixture.data, "agent", "sessions");
+
+	// A graceful predecessor leaves a loadable session file, so the fresh
+	// restart's resume skip is observable against a real resume candidate.
+	const seed = spawnScoped(fixture, undefined);
+	try {
+		await injectAndAwaitReply(fixture, ONE);
+		await seed.handle.stop();
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${seed.handle.stderrText().slice(-600)}`);
+	} finally {
+		await seed.handle.stop();
+	}
+	const priorFiles = listSessionFiles(storage);
+	assert.equal(priorFiles.length, 1, "the seed boot leaves exactly one session file");
+	const priorFile = priorFiles[0];
+
+	const { store, id } = supervisorApprovals(fixture, "Restart the gateway");
+	const recoverPids = [];
+	const { handle, replies } = spawnSupervised(fixture, {
+		recoverApprovals: () => {
+			recoverPids.push(handle.child.pid);
+			return store.recoverOnBoot().length;
+		},
+	});
+	try {
+		assert.ok(
+			handle.child.spawnargs.includes(priorFile),
+			"the supervised boot resumes the prior session",
+		);
+		providerDelayMs = 3000;
+		const requestsBefore = providerRequests.length;
+		await injectThroughClient(handle, SLOW);
+		await waitFor(
+			"the slow turn to reach the provider",
+			() => providerRequests.length === requestsBefore + 1,
+			20_000,
+		);
+
+		const oldPid = handle.child.pid;
+		await handle.restart({ fresh: true });
+		providerDelayMs = 0;
+		assert.notEqual(handle.child.pid, oldPid, "the restart replaced the child");
+		assert.ok(
+			!handle.child.spawnargs.includes("--session"),
+			"a fresh restart must not carry the resume reference",
+		);
+		assert.deepEqual(recoverPids, [oldPid], "the recovery ran before the new child started");
+		const record = store.get(id);
+		assert.equal(record.decision, "deny", "the pending record denied fail-closed");
+		assert.equal(record.reason, "gateway restarted with approvals pending");
+
+		// The turn the restart interrupted never settled, so the window's
+		// inbound parks and dispatches into the fresh session.
+		handle.sendInject(PARKED, TG_SOURCE);
+		await waitFor("the parked dispatch's reply", () => replies.length === 1, 20_000);
+		assert.equal(
+			providerRequests.length,
+			requestsBefore + 2,
+			"the parked message ran as its own turn in the fresh child",
+		);
+		await handle.stop();
+
+		const files = listSessionFiles(storage);
+		assert.equal(files.length, 2, "the fresh restart started a new session file");
+		const freshFile = files.find((file) => file !== priorFile);
+		assert.ok(userEntryWith([priorFile], ONE), "the prior session is untouched");
+		assert.ok(
+			userEntryWith([freshFile], PARKED),
+			"the parked message dispatched into the fresh session",
+		);
+		assert.ok(
+			!userEntryWith([priorFile], PARKED),
+			"the fresh child does not append to the prior file",
+		);
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${handle.stderrText().slice(-600)}`);
+	} finally {
+		providerDelayMs = 0;
+		await handle.stop();
+	}
+});
+
+test("supervisor: a plain restart resumes the prior session and the parked window dispatches into it", async () => {
+	const fixture = makeFixture("restart-resume");
+	const ONE = `GSR-RESUME-A-${process.pid}`;
+	const SLOW = `GSR-RESUME-SLOW-${process.pid}`;
+	const PARKED = `GSR-RESUME-PARKED-${process.pid}`;
+	const storage = path.join(fixture.data, "agent", "sessions");
+
+	const seed = spawnScoped(fixture, undefined);
+	try {
+		await injectAndAwaitReply(fixture, ONE);
+		await seed.handle.stop();
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${seed.handle.stderrText().slice(-600)}`);
+	} finally {
+		await seed.handle.stop();
+	}
+	const priorFile = listSessionFiles(storage)[0];
+
+	const { handle, replies } = spawnSupervised(fixture);
+	try {
+		assert.ok(
+			handle.child.spawnargs.includes(priorFile),
+			"the supervised boot resumes the prior session",
+		);
+		providerDelayMs = 3000;
+		const requestsBefore = providerRequests.length;
+		await injectThroughClient(handle, SLOW);
+		await waitFor(
+			"the slow turn to reach the provider",
+			() => providerRequests.length === requestsBefore + 1,
+			20_000,
+		);
+
+		const oldPid = handle.child.pid;
+		await handle.restart();
+		providerDelayMs = 0;
+		assert.notEqual(handle.child.pid, oldPid, "the restart replaced the child");
+		const resumeFile = handle.child.spawnargs[handle.child.spawnargs.indexOf("--session") + 1];
+		assert.equal(resumeFile, priorFile, "the default restart resumes the prior session");
+
+		handle.sendInject(PARKED, TG_SOURCE);
+		await waitFor("the parked dispatch's reply", () => replies.length === 1, 20_000);
+		await handle.stop();
+		assert.equal(
+			listSessionFiles(storage).length,
+			1,
+			"the resumed session grows in place — no new session file",
+		);
+		assert.ok(userEntryWith([priorFile], ONE), "the first turn is still in the continued session");
+		assert.ok(
+			userEntryWith([priorFile], PARKED),
+			"the parked message dispatched into the resumed session",
+		);
+	} catch (error) {
+		throw new Error(`${error.message}; stderr: ${handle.stderrText().slice(-600)}`);
+	} finally {
+		providerDelayMs = 0;
+		await handle.stop();
+	}
+});
+
+test("supervisor: a clean exit still respawns — the session stays live unless drained", async () => {
+	const fixture = makeFixture("clean-exit");
+	const { handle, replies, timers } = spawnSupervised(fixture);
+	try {
+		await injectThroughClient(handle, `GSR-CLEAN-ONE-${process.pid}`);
+		await waitFor("the pre-exit reply", () => replies.length === 1, 20_000);
+
+		// RPC-mode engines exit 0 on stdin EOF — a clean exit, not a crash,
+		// and the supervisor treats it like any other exit while live.
+		const output = await captureGatewayStderr(async () => {
+			handle.child.stdin?.end();
+			await waitFor("the clean exit to schedule", () => timers.scheduled.length === 1);
+		});
+		assert.match(output, /engine session exited \(code 0\); respawn in 1s/);
+
+		timers.scheduled[0].fn();
+		await injectThroughClient(handle, `GSR-CLEAN-TWO-${process.pid}`);
+		await waitFor("the post-respawn reply", () => replies.length === 2, 20_000);
 	} catch (error) {
 		throw new Error(`${error.message}; stderr: ${handle.stderrText().slice(-600)}`);
 	} finally {

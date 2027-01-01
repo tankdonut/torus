@@ -14,6 +14,21 @@
  * across boots. `specPath` still rides the handle for the boot's
  * bookkeeping; resume resolves from session storage, not the spec.
  *
+ * The session is supervised: one bridge-socket client outlives any one
+ * child, and a child exit (any code or signal, while the session is live)
+ * schedules a respawn with exponential backoff — one second doubling per
+ * consecutive crash, capped at thirty seconds, the count reset by five
+ * minutes of stable uptime. The respawn spawns a fresh child through the
+ * same resume path (the newest loadable session, re-resolved at spawn
+ * time), pending approvals are denied fail-closed first (the boot's
+ * `recoverOnBoot`, wired as `recoverApprovals`), and the standing client
+ * reconnects to the respawned child's bridge, so inbound that parked
+ * during the window dispatches under followUp. The explicit drain stays
+ * terminal: no respawn after it, and a crash during the drain schedules
+ * nothing. `restart()` is the deliberate variant of the same cycle for
+ * operator-facing commands — same client survival and approval denial,
+ * minus the backoff, optionally without the resume.
+ *
  * Child lifetime rules inherited from the delegation/team spawn paths:
  * RPC-mode engine children EXIT when stdin EOFs, so the child's stdin stays
  * open for its whole lifetime; `stop()` ends it through stdin.end, then
@@ -65,6 +80,13 @@ const BRIDGE_FRAME_CAP = 32768;
 /** Pause between connect attempts while the child has not bound the socket yet. */
 const REPLY_CONNECT_RETRY_MS = 250;
 
+/** Respawn backoff: the first crash waits one second; the cap bounds the wait. */
+const RESPAWN_BASE_DELAY_MS = 1_000;
+const RESPAWN_MAX_DELAY_MS = 30_000;
+
+/** Stable uptime that resets the consecutive-crash count to zero. */
+const RESPAWN_STABLE_UPTIME_MS = 5 * 60_000;
+
 /** Options for `spawnGatewaySession`; `data`, `specPath`, and `socketPath` are required. */
 export interface GatewaySessionOptions {
 	/** Gateway data root: the child's cwd, with its agent dir at `{data}/agent`. */
@@ -115,6 +137,18 @@ export interface GatewaySessionOptions {
 	 * decoded at all.
 	 */
 	progress?: ProgressController;
+	/**
+	 * Called before each supervisor respawn and each deliberate restart so
+	 * the boot's approval store denies pending records fail-closed (the
+	 * boot's `recoverOnBoot`, wired at composition); returns the number of
+	 * denied records for the caller's log line. Absent, respawn and restart
+	 * skip the recovery step.
+	 */
+	recoverApprovals?: () => number;
+	/** Injectable clock seams for the respawn supervisor; production defaults to the globals. */
+	now?: () => number;
+	setTimeout?: (fn: () => void, ms: number) => object;
+	clearTimeout?: (timer: object) => void;
 }
 
 /** A live gateway session: the child, its paths, the exit signal, and `stop()`. */
@@ -135,6 +169,15 @@ export interface GatewaySessionHandle {
 	 */
 	sendInject: (text: string, source?: InjectSource) => void;
 	stop: () => Promise<void>;
+	/**
+	 * Deliberate restart: stops the current child through the stop ladder
+	 * without the drain (parked messages survive and dispatch into the new
+	 * session), denies pending approvals, then spawns a new child — `fresh`
+	 * skips the resume path (a new session file), the default resumes.
+	 * Resolves once the new child is spawned; `child`, `exited`, and
+	 * `stderrText` reflect it. A no-op after the drain.
+	 */
+	restart: (options?: { fresh?: boolean }) => Promise<void>;
 }
 
 /**
@@ -892,49 +935,78 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 	// access gate; recursive on an existing dir changes nothing.
 	mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
 
-	// Resume the deployed agent's persistent session so a gateway restart
-	// continues one conversation instead of starting a new one. Fail-visible,
-	// not fail-closed: continuity is best-effort and availability wins, so an
-	// unloadable latest session (corrupt file) spawns fresh with a named
-	// stderr line — a lost conversation must not prevent the gateway from
-	// booting, and the engine itself would exit rather than load the file.
-	const latest = findLatestSessionFile(agentDir);
-	const resumeArgs =
-		latest !== undefined && isLoadableSessionFile(latest) ? ["--session", latest] : [];
-	if (latest !== undefined && resumeArgs.length === 0) {
-		process.stderr.write(
-			`torus gateway: resume skipped; the latest session file is unloadable (${latest}); starting a fresh session\n`,
-		);
-	}
-
 	const root = repoRoot();
-	const args = [
-		"--mode",
-		"rpc",
-		...resumeArgs,
-		...(model === undefined ? [] : ["--model", model]),
-		...childExtensionArgs(root),
-		"--extension",
-		path.join(root, "extensions", "gateway-agent", "index.ts"),
-	];
-	const child = spawn(resolveEngineBin(), args, {
-		cwd: data,
-		shell: false,
-		stdio: ["pipe", "pipe", "pipe"],
-		env: {
-			...process.env,
-			PI_CODING_AGENT_DIR: agentDir,
-			GATEWAY_BRIDGE_SOCKET: socketPath,
-		},
-	});
+	const now = options.now ?? ((): number => Date.now());
+	const setTimer = options.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+	const clearTimer =
+		options.clearTimeout ?? ((timer: object) => clearTimeout(timer as NodeJS.Timeout));
 
-	const exited = new Promise<number>((resolve) => {
-		child.on("error", () => resolve(1));
-		child.on("close", (code) => resolve(code ?? 0));
-	});
+	// The supervisor state: one bridge client outlives any one child, child
+	// exits schedule a respawn with exponential backoff, and the drain stays
+	// terminal.
+	const supervisor = {
+		/** Consecutive crashes since the last five minutes of stable uptime. */
+		attempt: 0,
+		/** When the current child was spawned, on the injected clock. */
+		startedAt: now(),
+		/** The pending respawn timer; undefined when none is armed. */
+		timer: undefined as object | undefined,
+		/** Terminal once the drain ran: no respawn, the client drain-closes. */
+		draining: false,
+		/** A deliberate restart owns the next spawn; exits stay unscheduled. */
+		restarting: false,
+	};
+
+	const cancelRespawn = (): void => {
+		if (supervisor.timer === undefined) return;
+		clearTimer(supervisor.timer);
+		supervisor.timer = undefined;
+	};
+
+	/**
+	 * Fail-closed before every respawn and deliberate restart: the boot's
+	 * approval recovery denies pending records (never grants), so an
+	 * undecided card cannot silently survive into the new child. A store
+	 * that cannot persist the denials must not prevent the session from
+	 * coming back — the failure is named and the records stay pending for
+	 * the next recovery.
+	 */
+	const denyPendingApprovals = (): void => {
+		if (options.recoverApprovals === undefined) return;
+		try {
+			options.recoverApprovals();
+		} catch (error) {
+			process.stderr.write(`torus gateway: approval recovery failed: ${errorText(error)}\n`);
+		}
+	};
+
+	/**
+	 * The resume args for one child spawn: the newest loadable session in
+	 * the agent dir's session storage, resolved fresh at every spawn so a
+	 * respawn continues the conversation the crashed child left behind.
+	 * Fail-visible, not fail-closed: continuity is best-effort and
+	 * availability wins, so an unloadable latest session (corrupt file)
+	 * spawns fresh with a named stderr line — a lost conversation must not
+	 * prevent the gateway from booting, and the engine itself would exit
+	 * rather than load the file.
+	 */
+	const computeResumeArgs = (): string[] => {
+		const latest = findLatestSessionFile(agentDir);
+		if (latest === undefined) return [];
+		if (!isLoadableSessionFile(latest)) {
+			process.stderr.write(
+				`torus gateway: resume skipped; the latest session file is unloadable (${latest}); starting a fresh session\n`,
+			);
+			return [];
+		}
+		return ["--session", latest];
+	};
 
 	// Reply frames: when the caller routes replies, one bridge-socket client
-	// rides the child's whole lifetime and is torn down with it.
+	// rides the whole supervised lifetime and is torn down only by the
+	// drain. A respawned child binds the same socket path and the standing
+	// client reconnects to it, so parked messages survive the respawn
+	// window and dispatch under followUp.
 	const bridgeClient =
 		options.onReply === undefined && options.onApproval === undefined
 			? undefined
@@ -945,46 +1017,162 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 					options.notifier,
 					options.progress,
 				);
-	void exited.then(() => bridgeClient?.close());
 
-	// The child's stdout is the RPC event stream this task does not consume
-	// (the bridge socket is the transport); it must be drained or a full pipe
-	// buffer backpressures the engine mid-turn. Stderr is kept, capped, for
-	// diagnostics (same cap as rpc.ts's child).
-	child.stdout?.resume();
+	let currentChild: ChildProcess;
+	let exited: Promise<number>;
 	let stderrText = "";
-	child.stderr?.on("data", (chunk: Buffer) => {
-		stderrText = (stderrText + chunk.toString("utf8")).slice(-STDERR_CAP);
-	});
+
+	const spawnChild = (resume: boolean): void => {
+		const args = [
+			"--mode",
+			"rpc",
+			...(resume ? computeResumeArgs() : []),
+			...(model === undefined ? [] : ["--model", model]),
+			...childExtensionArgs(root),
+			"--extension",
+			path.join(root, "extensions", "gateway-agent", "index.ts"),
+		];
+		const child = spawn(resolveEngineBin(), args, {
+			cwd: data,
+			shell: false,
+			stdio: ["pipe", "pipe", "pipe"],
+			env: {
+				...process.env,
+				PI_CODING_AGENT_DIR: agentDir,
+				GATEWAY_BRIDGE_SOCKET: socketPath,
+			},
+		});
+		currentChild = child;
+		supervisor.startedAt = now();
+		stderrText = "";
+		const exitedForChild = new Promise<number>((resolve) => {
+			child.on("error", () => resolve(1));
+			child.on("close", (code) => resolve(code ?? 0));
+		});
+		exited = exitedForChild;
+		// The child's stdout is the RPC event stream this task does not consume
+		// (the bridge socket is the transport); it must be drained or a full pipe
+		// buffer backpressures the engine mid-turn. Stderr is kept, capped, for
+		// diagnostics (same cap as rpc.ts's child).
+		child.stdout?.resume();
+		child.stderr?.on("data", (chunk: Buffer) => {
+			stderrText = (stderrText + chunk.toString("utf8")).slice(-STDERR_CAP);
+		});
+		void exitedForChild.then((code) => {
+			if (supervisor.draining) {
+				// The drain tears the client down with the child: parked
+				// messages drop with their named line, a held notice ref
+				// deletes, and nothing respawns after it.
+				bridgeClient?.close();
+				return;
+			}
+			if (supervisor.restarting) {
+				// The deliberate restart owns the next spawn; the client
+				// stays open so parked messages survive into the new child.
+				return;
+			}
+			// Five minutes of stable uptime resets the consecutive-crash
+			// count; a crash loop keeps doubling toward the cap.
+			if (now() - supervisor.startedAt >= RESPAWN_STABLE_UPTIME_MS) {
+				supervisor.attempt = 0;
+			}
+			supervisor.attempt += 1;
+			const respawnDelay = Math.min(
+				RESPAWN_MAX_DELAY_MS,
+				RESPAWN_BASE_DELAY_MS * 2 ** (supervisor.attempt - 1),
+			);
+			process.stderr.write(
+				`torus gateway: engine session exited (code ${code}); respawn in ${respawnDelay / 1000}s\n`,
+			);
+			const fire = (): void => {
+				if (supervisor.draining || supervisor.timer === undefined) return;
+				supervisor.timer = undefined;
+				denyPendingApprovals();
+				spawnChild(true);
+				process.stderr.write(
+					`torus gateway: engine session respawned (attempt ${supervisor.attempt})\n`,
+				);
+			};
+			const timer = setTimer(fire, respawnDelay);
+			// A pending respawn must not hold the process open; injected
+			// seams may return handles without unref.
+			const unref = (timer as { unref?: () => void }).unref;
+			if (typeof unref === "function") unref.call(timer);
+			supervisor.timer = timer;
+		});
+	};
+
+	spawnChild(true);
 
 	const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-	const exitWithin = (ms: number): Promise<boolean> =>
-		Promise.race([exited.then(() => true), delay(ms).then(() => false)]);
+	const exitWithin = (target: Promise<number>, ms: number): Promise<boolean> =>
+		Promise.race([target.then(() => true), delay(ms).then(() => false)]);
 
 	async function stop(): Promise<void> {
-		if (child.exitCode !== null || child.signalCode !== null) {
+		// The drain is terminal: the pending respawn cancels, an exit during
+		// the ladder never schedules, and the client drain-closes with the
+		// child (or right here, when the child is already dead).
+		supervisor.draining = true;
+		cancelRespawn();
+		if (currentChild.exitCode !== null || currentChild.signalCode !== null) {
 			await exited;
+			bridgeClient?.close();
 			return;
 		}
 		// stdin EOF: the RPC-mode engine exits on its own when stdin closes.
-		child.stdin?.end();
-		if (await exitWithin(graceMs)) return;
+		currentChild.stdin?.end();
+		if (await exitWithin(exited, graceMs)) return;
 		try {
-			child.kill("SIGTERM");
+			currentChild.kill("SIGTERM");
 		} catch {}
-		if (await exitWithin(graceMs)) return;
+		if (await exitWithin(exited, graceMs)) return;
 		try {
-			child.kill("SIGKILL");
+			currentChild.kill("SIGKILL");
 		} catch {}
-		await exitWithin(graceMs);
+		await exitWithin(exited, graceMs);
+	}
+
+	async function restart(restartOptions?: { fresh?: boolean }): Promise<void> {
+		if (supervisor.draining) return;
+		cancelRespawn();
+		supervisor.restarting = true;
+		try {
+			if (currentChild.exitCode !== null || currentChild.signalCode !== null) {
+				await exited;
+			} else {
+				// The stop ladder without the drain: parked messages never
+				// drop, and the client stays open for the new child.
+				currentChild.stdin?.end();
+				if (!(await exitWithin(exited, graceMs))) {
+					try {
+						currentChild.kill("SIGTERM");
+					} catch {}
+					if (!(await exitWithin(exited, graceMs))) {
+						try {
+							currentChild.kill("SIGKILL");
+						} catch {}
+						await exitWithin(exited, graceMs);
+					}
+				}
+			}
+			// Pending approvals never survive into the new child.
+			denyPendingApprovals();
+			spawnChild(restartOptions?.fresh !== true);
+		} finally {
+			supervisor.restarting = false;
+		}
 	}
 
 	return {
-		child,
+		get child(): ChildProcess {
+			return currentChild;
+		},
 		socketPath,
 		agentDir,
 		specPath,
-		exited,
+		get exited(): Promise<number> {
+			return exited;
+		},
 		stderrText: () => stderrText,
 		sendInject:
 			bridgeClient === undefined
@@ -997,5 +1185,6 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 					}
 				: bridgeClient.sendInject,
 		stop,
+		restart,
 	};
 }

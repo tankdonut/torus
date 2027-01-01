@@ -158,14 +158,20 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	if (config === undefined) return undefined;
 	// The approval store: the single deadline owner for approval cards.
 	// Pending records from a previous run are denied at boot (crash
-	// recovery), so an undecided card never silently survives a restart.
+	// recovery), so an undecided card never silently survives a restart;
+	// the same recovery denies them before each supervisor respawn and
+	// deliberate restart, wired to the session below.
 	const approvals = new ApprovalStore(path.join(data, "approvals.json"));
-	const recovered = approvals.recoverOnBoot();
-	if (recovered.length > 0) {
-		process.stdout.write(
-			`torus gateway: approval recovery denied ${recovered.length} pending approval${recovered.length === 1 ? "" : "s"}\n`,
-		);
-	}
+	const recoverApprovals = (): number => {
+		const denied = approvals.recoverOnBoot();
+		if (denied.length > 0) {
+			process.stdout.write(
+				`torus gateway: approval recovery denied ${denied.length} pending approval${denied.length === 1 ? "" : "s"}\n`,
+			);
+		}
+		return denied.length;
+	};
+	recoverApprovals();
 	let session: GatewaySessionHandle | undefined;
 	const telegram = startTelegram({
 		config,
@@ -216,6 +222,7 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 				});
 			});
 		},
+		recoverApprovals,
 	});
 	process.stdout.write("torus gateway: telegram channel live (delivery + reply route active)\n");
 	return { telegram, delivery, session };
