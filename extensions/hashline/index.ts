@@ -317,7 +317,7 @@ function enhanceReadResult(
 	if (!isReadToolResult(event)) return undefined;
 	const offsetRaw = event.input?.["offset"];
 	const floored = typeof offsetRaw === "number" ? Math.floor(offsetRaw) : 1;
-	const offset = floored >= 1 ? floored : 1;
+	const offset = Math.max(floored, 1);
 	let changed = false;
 	const content = event.content.map((block) => {
 		if (block.type !== "text") return block;

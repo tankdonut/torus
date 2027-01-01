@@ -114,14 +114,14 @@ a {
 		text-underline-offset 0.15s ease;
 }
 
-a:hover {
-	text-decoration-color: currentColor;
-	text-underline-offset: 0.25em;
-}
-
 header a,
 footer a {
 	text-decoration: none;
+}
+
+a:hover {
+	text-decoration-color: currentColor;
+	text-underline-offset: 0.25em;
 }
 
 header a:hover,
