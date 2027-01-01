@@ -175,18 +175,19 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	});
 	if (telegram.inert) return { telegram };
 	const delivery = startTelegramDelivery({ config, topics: telegram.topics });
-	// Reply frames: the session's bridge posts `{type:"reply", text}` frames
-	// to the gateway socket; the spawner's `onReply` hands each settled reply
-	// text to delivery. MINIMAL VIABLE route: every reply lands on the
-	// default chat target — conversation-to-peer mapping is a later task.
-	// The same client carries the session's approval frames; every failure
-	// path denies fail-closed inside routeApprovalRequest, and a routing
-	// throw still answers the session with a deny decision.
+	// Reply frames: the session's bridge posts `{type:"reply", text, target?}`
+	// frames to the gateway socket; the spawner's `onReply` hands each
+	// settled reply to delivery, whose source routing lands it in the chat
+	// and forum topic the conversation came from — the default target only
+	// when the source does not resolve. The same client carries the
+	// session's approval frames; every failure path denies fail-closed
+	// inside routeApprovalRequest, and a routing throw still answers the
+	// session with a deny decision.
 	session = spawnGatewaySession({
 		data,
 		specPath,
 		socketPath: path.join(data, "bridge.sock"),
-		onReply: (text) => delivery.deliverReply(text),
+		onReply: (text, target) => delivery.deliverReply(text, target),
 		notifier: delivery,
 		onApproval: (frame, respond) => {
 			void routeApprovalRequest(frame, { delivery, store: approvals, respond }).catch((error) => {

@@ -7,7 +7,10 @@
  * structured source and are delivered through `pi.sendUserMessage` with the
  * default delivery (an idle session starts a turn); when the turn settles,
  * the captured final assistant text is posted back to the injecting
- * connection as a `reply` frame. `GATEWAY_BRIDGE_SOCKET` names the socket:
+ * connection as a `reply` frame whose target echoes the inject's source —
+ * the chat, and forum topic when present, the conversation came from — so
+ * the gateway routes the reply home; an inject without a source posts a
+ * reply without a target. `GATEWAY_BRIDGE_SOCKET` names the socket:
  * absent, this is not a gateway child and nothing registers at all.
  *
  * Framing is NDJSON over the socket with the same size cap and decode
@@ -469,7 +472,12 @@ export interface GatewayAgentListenerDeps {
 	 * the frame's optional delivery hint (steer queues the turn into a run,
 	 * followUp queues it after one).
 	 */
-	onInject: (socket: net.Socket, text: string, deliverAs?: "steer" | "followUp") => void;
+	onInject: (
+		socket: net.Socket,
+		text: string,
+		source?: InjectSource,
+		deliverAs?: "steer" | "followUp",
+	) => void;
 	/** Sink for a validated decision frame arriving from the gateway. */
 	onDecision?: (frame: DecisionFrame) => void;
 }
@@ -583,7 +591,7 @@ export function startGatewayAgentListener(
 			refuse(socket, "only inject and decision frames are accepted from the gateway");
 			return;
 		}
-		deps.onInject(socket, frame.text, frame.deliverAs);
+		deps.onInject(socket, frame.text, frame.source, frame.deliverAs);
 	}
 
 	function serveConnection(socket: net.Socket): void {
@@ -665,12 +673,13 @@ export function registerGatewayAgentBridge(
 	if (socketPath.length === 0) return;
 
 	/**
-	 * The inject whose turn is being captured: the socket to answer and the
-	 * last assistant text seen since delivery. Null while idle. A rejected
-	 * inject (engine busy, default delivery) never sets it; a newer inject
-	 * after a settle replaces it.
+	 * The inject whose turn is being captured: the socket to answer, the
+	 * last assistant text seen since delivery, and the routing target the
+	 * reply frame echoes (the inject's source; absent without one). Null
+	 * while idle. A rejected inject (engine busy, default delivery) never
+	 * sets it; a newer inject after a settle replaces it.
 	 */
-	let pending: { socket: net.Socket; text: string } | null = null;
+	let pending: { socket: net.Socket; text: string; target?: FrameTarget } | null = null;
 	let live: GatewayAgentListenerHandle | null = null;
 
 	// The approval gate reads the same per-agent config file the
@@ -708,13 +717,15 @@ export function registerGatewayAgentBridge(
 
 	const postReply = (): void => {
 		if (!pending) return;
-		const { socket, text } = pending;
+		const { socket, text, target } = pending;
 		pending = null;
 		// A reply with no connected client is dropped; the next inject gets
 		// the next reply.
 		if (socket.destroyed || !socket.writable) return;
 		try {
-			socket.write(encodeFrame({ type: "reply", text }));
+			socket.write(
+				encodeFrame({ type: "reply", text, ...(target === undefined ? {} : { target }) }),
+			);
 		} catch {}
 	};
 
@@ -734,7 +745,22 @@ export function registerGatewayAgentBridge(
 		postReply();
 	});
 
-	const deliver = (socket: net.Socket, text: string, deliverAs?: "steer" | "followUp"): void => {
+	const deliver = (
+		socket: net.Socket,
+		text: string,
+		source?: InjectSource,
+		deliverAs?: "steer" | "followUp",
+	): void => {
+		// The turn's source is the reply's route home: remembered here, the
+		// reply frame echoes it so the gateway routes by where the message
+		// came from, not a pinned default.
+		const target: FrameTarget | undefined =
+			source === undefined
+				? undefined
+				: {
+						chatId: source.chatId,
+						...(source.topicId === undefined ? {} : { topicId: source.topicId }),
+					};
 		void (async () => {
 			try {
 				// A delivery hint (the gateway's turn queue dispatches parked
@@ -750,7 +776,7 @@ export function registerGatewayAgentBridge(
 				);
 				return;
 			}
-			pending = { socket, text: "" };
+			pending = target === undefined ? { socket, text: "" } : { socket, text: "", target };
 		})();
 	};
 

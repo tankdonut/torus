@@ -32,6 +32,8 @@ after(() => {
 });
 
 const gatewaySession = await import("../extensions/gateway/session.ts");
+const { startTelegramDelivery } = await import("../extensions/gateway/delivery.ts");
+const { Bot } = await import("grammy");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -214,12 +216,87 @@ test("an inject while busy parks once and the burst sends exactly one notice wit
 		);
 		assert.deepEqual(
 			q.notifier.sends.map((s) => s.target),
-			[undefined],
-			"the notice rides the default target, like replies",
+			[{ chatId: "42" }],
+			"the notice routes to the first parked message's source chat",
 		);
 		assert.equal(q.peer.frames.length, 1, "parks dispatch nothing");
 	} finally {
 		await q.teardown();
+	}
+});
+
+test("the queued notice carries the first parked message's source as its target", async () => {
+	const q = await startQueue();
+	try {
+		q.client.sendInject("A", TG_SOURCE);
+		await waitFor("the peer to see the inject frame", () => q.peer.frames.length === 1);
+		// The first park of the burst carries a forum topic; a later park
+		// with a different chat must not move the notice.
+		q.client.sendInject("B", { ...TG_SOURCE, chatKind: "group", topicId: "9" });
+		q.client.sendInject("C", { ...TG_SOURCE, chatId: "99" });
+		await flush();
+		assert.equal(q.notifier.sends.length, 1, "the first park sends the queued notice");
+		assert.deepEqual(q.notifier.sends[0], {
+			text: NOTICE,
+			target: { chatId: "42", topicId: "9" },
+		});
+	} finally {
+		await q.teardown();
+	}
+});
+
+test("a parked message without a source sends the notice with no target", async () => {
+	const q = await startQueue();
+	try {
+		q.client.sendInject("A", TG_SOURCE);
+		await waitFor("the peer to see the inject frame", () => q.peer.frames.length === 1);
+		q.client.sendInject("B");
+		await flush();
+		assert.equal(q.notifier.sends.length, 1);
+		assert.deepEqual(q.notifier.sends[0], { text: NOTICE, target: undefined });
+	} finally {
+		await q.teardown();
+	}
+});
+
+test("an unresolvable parked source routes the notice to the default target with the fallback line", async () => {
+	const events = [];
+	const sockPath = path.join(HOME, `q-${++sockSeq}.sock`);
+	const peer = startPeer(sockPath, events);
+	await peer.ready;
+	// The real delivery handle as notifier: the resolution (and its named
+	// fallback line) is what this QA observes end to end.
+	const bot = new Bot("12345:fixture-token", {
+		botInfo: { id: 42, is_bot: true, first_name: "GatewayBot", username: "gateway_test_bot" },
+	});
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		return { ok: true, result: { message_id: 7, date: 0, chat: { id: 111, type: "private" } } };
+	});
+	const delivery = startTelegramDelivery({
+		config: { botToken: "12345:fixture-token", dmAllowlist: ["111"], groups: {}, topics: {} },
+		api: bot,
+	});
+	const client = gatewaySession.connectBridgeReplies(sockPath, () => {}, {}, delivery);
+	await waitFor("the queue client to connect", () => peer.hasClient());
+	try {
+		client.sendInject("A", TG_SOURCE);
+		await waitFor("the peer to see the inject frame", () => peer.frames.length === 1);
+		const output = await captureStderr(async () => {
+			client.sendInject("B", { ...TG_SOURCE, chatKind: "group", topicId: "abc" });
+			await flush();
+		});
+		assert.deepEqual(calls[0]?.payload, { chat_id: "111", text: NOTICE });
+		assert.ok(
+			output.includes(
+				"torus gateway delivery: reply target unresolved for chat 42, using default target\n",
+			),
+			`expected the exact fallback line, got: ${output}`,
+		);
+	} finally {
+		client.close();
+		await peer.close();
 	}
 });
 

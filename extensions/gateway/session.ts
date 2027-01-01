@@ -81,15 +81,17 @@ export interface GatewaySessionOptions {
 	graceMs?: number;
 	/**
 	 * Sink for the reply frames the in-session bridge posts back over the
-	 * bridge socket (`{type:"reply", text}` after a settled inject turn).
-	 * When set, the spawner holds one client connection to the bridge socket
-	 * for the child's lifetime: the connect retries while the child is alive
-	 * (the bridge binds at `session_start`, seconds after spawn), NDJSON
-	 * reply frames decode with the bridge's framing discipline, and each
-	 * reply text invokes `onReply`. Frame and connection faults are retried
-	 * or dropped, never fatal to the session.
+	 * bridge socket (`{type:"reply", text, target?}` after a settled inject
+	 * turn; the target is the conversation's source when the inject carried
+	 * one). When set, the spawner holds one client connection to the bridge
+	 * socket for the child's lifetime: the connect retries while the child
+	 * is alive (the bridge binds at `session_start`, seconds after spawn),
+	 * NDJSON reply frames decode with the bridge's framing discipline, and
+	 * each reply invokes `onReply` with its text and optional target. Frame
+	 * and connection faults are retried or dropped, never fatal to the
+	 * session.
 	 */
-	onReply?: (text: string) => void;
+	onReply?: (text: string, target?: ReplyFrameTarget) => void;
 	/**
 	 * Sink for the approval frames the in-session approval gate posts over
 	 * the bridge socket. Each frame arrives with `respond` bound to the
@@ -127,12 +129,26 @@ export interface GatewaySessionHandle {
 }
 
 /**
- * Decode one NDJSON line as the bridge's reply frame: the reply text, or
- * undefined for anything that is not a well-formed reply within the frame
- * cap (the cap check runs before the parse, mirroring the bridge's decode
- * discipline).
+ * The reply frame's routing target, mirrored from
+ * `extensions/gateway-agent/index.ts` (cross-entry imports are barred):
+ * the chat — and forum topic, when present — the conversation came from.
  */
-export function decodeReplyFrame(line: string): string | undefined {
+export interface ReplyFrameTarget {
+	chatId: string;
+	topicId?: string;
+}
+
+/**
+ * Decode one NDJSON line as the bridge's reply frame: the reply text with
+ * its optional routing target, or undefined for anything that is not a
+ * well-formed reply within the frame cap (the cap check runs before the
+ * parse, mirroring the bridge's decode discipline). A mistyped target
+ * rejects the whole frame: a reply with an unusable route must not read as
+ * one the default target can silently absorb.
+ */
+export function decodeReplyFrame(
+	line: string,
+): { text: string; target?: ReplyFrameTarget } | undefined {
 	const trimmed = line.replace(/\r?\n$/, "");
 	if (Buffer.byteLength(trimmed, "utf8") > BRIDGE_FRAME_CAP) return undefined;
 	let parsed: unknown;
@@ -143,8 +159,17 @@ export function decodeReplyFrame(line: string): string | undefined {
 	}
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
 	const frame = parsed as Record<string, unknown>;
-	if (frame["type"] !== "reply" || typeof frame["text"] !== "string") return undefined;
-	return frame["text"];
+	const text = frame["text"];
+	if (frame["type"] !== "reply" || typeof text !== "string") return undefined;
+	const target = frame["target"];
+	if (target === undefined) return { text };
+	if (typeof target !== "object" || target === null || Array.isArray(target)) return undefined;
+	const fields = target as Record<string, unknown>;
+	const chatId = fields["chatId"];
+	if (typeof chatId !== "string" || chatId === "") return undefined;
+	const topicId = fields["topicId"];
+	if (topicId !== undefined && typeof topicId !== "string") return undefined;
+	return { text, target: { chatId, ...(topicId === undefined ? {} : { topicId }) } };
 }
 
 /**
@@ -459,16 +484,20 @@ function laneKey(source?: InjectSource): string {
  * The gateway-side client for the bridge socket: retries the connect while
  * the caller keeps it open (the bridge binds seconds after the child
  * spawns), decodes NDJSON reply and approval frames, and hands each reply
- * text to `onReply` and each approval request to `onApproval` with a
- * `respond` bound to the connection that carried it. Returns the closer,
- * which tears the client down (wired to the child's exit).
+ * to `onReply` with its text and the source target it carries (undefined
+ * when the frame names none), and each approval request to `onApproval`
+ * with a `respond` bound to the connection that carried it. Returns the
+ * closer, which tears the client down (wired to the child's exit).
  *
  * Injects queue here, where busy state is observable: an idle client sends
  * the frame bare and holds the turn open until the reply frame settles it;
  * injects arriving while busy park in a FIFO, and the first park of each
  * burst sends the queued notice through `notifier` — the delivery handle's
- * ref-returning send, so the notice is deleted right after the first
- * parked message dispatches (the moment its turn starts). Each parked
+ * ref-returning send, addressed to the first parked message's source (the
+ * same route replies take; the default target when it does not resolve),
+ * so the notice lands where the queued conversation lives and is deleted
+ * right after the first parked message dispatches (the moment its turn
+ * starts). Each parked
  * message dispatches with the followUp delivery hint (the engine queues
  * the frame even under a race) when the reply frame settles the turn
  * before it, and so on down the queue; a notice send that fails parks
@@ -478,7 +507,7 @@ function laneKey(source?: InjectSource): string {
  */
 export function connectBridgeReplies(
 	socketPath: string,
-	onReply: (text: string) => void,
+	onReply: (text: string, target?: ReplyFrameTarget) => void,
 	handlers: BridgeReplyClientHandlers = {},
 	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">,
 ): { close(): void; sendInject(text: string, source?: InjectSource): void } {
@@ -507,9 +536,9 @@ export function connectBridgeReplies(
 				const line = buffer.slice(0, index);
 				buffer = buffer.slice(index + 1);
 				index = buffer.indexOf("\n");
-				const replyText = decodeReplyFrame(line);
-				if (replyText !== undefined) {
-					onReply(replyText);
+				const reply = decodeReplyFrame(line);
+				if (reply !== undefined) {
+					onReply(reply.text, reply.target);
 					handleSettle();
 				}
 				const approval = decodeApprovalFrame(line);
@@ -608,8 +637,17 @@ export function connectBridgeReplies(
 		if (noticeRef !== undefined || notifier === undefined || notifiedBurst === burst) return;
 		notifiedBurst = burst;
 		const token = burst;
+		const source = item.source;
 		void notifier
-			.send(QUEUED_NOTICE)
+			.send(
+				QUEUED_NOTICE,
+				source === undefined
+					? undefined
+					: {
+							chatId: source.chatId,
+							...(source.topicId === undefined ? {} : { topicId: source.topicId }),
+						},
+			)
 			.then((result) => {
 				// A resolution landing after the burst ended (the queue drained
 				// between the send and its ref) attaches to nothing: no orphaned

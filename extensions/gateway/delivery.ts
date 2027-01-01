@@ -14,11 +14,12 @@
  * chat. `no-deliver` jobs never reach this module: the scheduler gates them
  * out and pushes nothing.
  *
- * Reply frames: `deliverReply` is the minimal-viable conversation route —
- * the settled reply text goes to the default chat target, the first entry
- * of `dmAllowlist` (a DM chat id equals the user id).
- * Conversation-to-peer mapping (replies following the chat they came from)
- * is a later task.
+ * Reply frames: `deliverReply` routes the settled reply to the chat — and
+ * forum topic, when the conversation carries one — it came from, using the
+ * frame's source target; only a source that does not resolve (missing or
+ * empty chat id, non-numeric topic id) falls back to the default chat
+ * target, the first entry of `dmAllowlist` (a DM chat id equals the user
+ * id), with one named line per fallback.
  *
  * Media cap: this sink is text-only — it never sends documents, photos, or
  * any other media (media rides a later task's surface). The one cap that
@@ -138,6 +139,16 @@ export interface MessageRef {
 }
 
 /**
+ * A send target: the string form keeps the sink path's resolution (a
+ * numeric topic id or a configured topic name, delivered in the first
+ * configured group chat — the announce/alert semantics); the object form is
+ * a reply's source — the chat, and forum topic when present, the
+ * conversation came from — resolved directly, with no group-chat
+ * indirection.
+ */
+export type SendTarget = string | { chatId: string; topicId?: string };
+
+/**
  * One ref-returning send's outcome: the delivered message's ref — what a
  * later `deleteMessage` call needs — or a named skip (unresolvable
  * destination, inert channel). Send failures are not skips: they keep the
@@ -151,8 +162,12 @@ export type SendResult =
  * over Telegram plus the route bridge reply frames take.
  */
 export interface TelegramDeliveryHandle extends DeliverySink {
-	/** Deliver one bridge reply frame to the default chat target. */
-	deliverReply(text: string): void;
+	/**
+	 * Deliver one bridge reply frame: with the conversation's source it
+	 * lands in that chat and forum topic; without one, on the default chat
+	 * target.
+	 */
+	deliverReply(text: string, target?: SendTarget): void;
 	/**
 	 * Post one message with inline keyboard rows and register a pending
 	 * interaction for its buttons. Returns the correlation id to await with
@@ -173,12 +188,13 @@ export interface TelegramDeliveryHandle extends DeliverySink {
 	 */
 	waitForCallback(correlationId: string, timeoutMs?: number): Promise<CallbackOutcome> | undefined;
 	/**
-	 * Send one message to a target (same resolution as the sink path) and
-	 * resolve the delivered message's ref, so a later step can delete it.
-	 * A skip resolves with a named reason; a send failure keeps the sink's
-	 * failure surfaces — one scrubbed stderr line, then rejection.
+	 * Send one message to a target (a string resolves as the sink path
+	 * does; a source object routes directly) and resolve the delivered
+	 * message's ref, so a later step can delete it. A skip resolves with a
+	 * named reason; a send failure keeps the sink's failure surfaces — one
+	 * scrubbed stderr line, then rejection.
 	 */
-	send(text: string, target?: string): Promise<SendResult>;
+	send(text: string, target?: SendTarget): Promise<SendResult>;
 	/**
 	 * Delete one previously delivered message by ref. Never throws: a
 	 * Telegram-side failure (the message already gone, an unknown message)
@@ -284,7 +300,7 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	 * failure keeps the sink's surfaces — one scrubbed stderr line, then
 	 * the rejection carries.
 	 */
-	async function sendRef(text: string, target?: string): Promise<SendResult> {
+	async function sendRef(text: string, target?: SendTarget): Promise<SendResult> {
 		const destination = resolveDestination(target);
 		if (destination === undefined) {
 			return { kind: "skipped", reason: "unresolvable destination" };
@@ -314,12 +330,33 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	}
 
 	/**
-	 * Resolve one sink target: numeric → topic in the first configured
-	 * group; a configured topic name → its resolved id, same path; empty or
-	 * missing → the default chat target. Unresolvable destinations surface
-	 * as a named line instead of a pretended send.
+	 * Resolve one send target. A source object routes directly: the chat it
+	 * names, with the numeric topic id as the thread when one is present; a
+	 * missing or empty chat id, or a non-numeric topic id, is unresolvable
+	 * and falls back to the default chat target with one named line. A
+	 * string target keeps the sink path's resolution: numeric → topic in
+	 * the first configured group; a configured topic name → its resolved
+	 * id, same path; empty or missing → the default chat target.
+	 * Unresolvable destinations surface as a named line instead of a
+	 * pretended send.
 	 */
-	function resolveDestination(target: string | undefined): Destination | undefined {
+	function resolveDestination(target: SendTarget | undefined): Destination | undefined {
+		if (typeof target === "object") {
+			const chatId = typeof target.chatId === "string" ? target.chatId : "";
+			const topicId = target.topicId;
+			if (chatId !== "" && (topicId === undefined || NUMERIC_TARGET.test(topicId))) {
+				return { chatId, ...(topicId === undefined ? {} : { threadId: Number(topicId) }) };
+			}
+			log(
+				`reply target unresolved for chat ${chatId === "" ? "unknown" : chatId}, using default target`,
+			);
+			const fallback = defaultDestination(config);
+			if (fallback === undefined) {
+				log("send skipped: no target and no default DM peer configured");
+				return undefined;
+			}
+			return fallback;
+		}
 		const name = target ?? "";
 		if (name !== "" && NUMERIC_TARGET.test(name)) {
 			const host = firstGroupChat(config);
@@ -352,7 +389,7 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		return destination;
 	}
 
-	function deliverTo(target: string | undefined, text: string): void {
+	function deliverTo(target: SendTarget | undefined, text: string): void {
 		const destination = resolveDestination(target);
 		if (destination === undefined) return;
 		send(destination, text);
@@ -402,10 +439,10 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		timeoutMs?: number,
 	): Promise<CallbackOutcome> | undefined => callbacks?.wait(correlationId, timeoutMs);
 
-	// MINIMAL VIABLE conversation route: every settled reply lands on the
-	// default chat target — the first `dmAllowlist` entry. Replies following
-	// the chat they came from is a later task's mapping.
-	const deliverReply = (text: string): void => deliverTo(undefined, text);
+	// The conversation route: a reply lands in the chat — and forum topic —
+	// its turn's source names; only an unresolvable source falls back to
+	// the default chat target, the first `dmAllowlist` entry.
+	const deliverReply = (text: string, target?: SendTarget): void => deliverTo(target, text);
 
 	return {
 		announce: (text, target) => deliverTo(target, text),

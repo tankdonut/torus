@@ -174,6 +174,10 @@ _Avoid_: backlog, pending queue, message buffer
 The FIFO key one conversation parks under: account and chat id, plus the forum topic id when present; distinct from the initiative-planning **lane**.
 _Avoid_: chat key, conversation bucket
 
+**reply routing**:
+The **gateway**'s delivery of a reply to the **channel** chat and forum topic the conversation came from; a **turn queue** notice follows its parked message's source the same way, and only a source that does not resolve falls back to the default target.
+_Avoid_: default-target replies, chat mapping
+
 ### Specs and work
 
 **spec**:

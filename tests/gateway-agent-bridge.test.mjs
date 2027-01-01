@@ -453,7 +453,11 @@ test("inject delivers through sendUserMessage; the settled assistant text return
 	});
 	mock.fire("agent_settled", { aborted: false });
 	const [reply] = await readFrames(client, 1);
-	assert.deepEqual(reply, { type: "reply", text: "SETTLED-REPLY" });
+	assert.deepEqual(reply, {
+		type: "reply",
+		text: "SETTLED-REPLY",
+		target: { chatId: "42" },
+	});
 
 	// Clean teardown: the client is ended and the socket file is unlinked.
 	const closed = waitClosed(client);
@@ -461,6 +465,36 @@ test("inject delivers through sendUserMessage; the settled assistant text return
 	await closed;
 	await waitFor("the socket file to unlink", () => !existsSync(socketPath));
 	mock.shutdown(); // idempotent
+});
+
+test("a turn whose inject carried a forum topic echoes chat and topic into the reply frame's target", async () => {
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-t.sock`);
+	const mock = startMockBridge(socketPath);
+	await mock.sessionStart();
+	try {
+		const client = await connect(socketPath);
+		client.write(
+			bridge.encodeFrame({
+				type: "inject",
+				text: "TOPIC-INJECT",
+				source: { ...TG_SOURCE, chatKind: "group", topicId: "9" },
+			}),
+		);
+		await waitFor("the inject to deliver", () => mock.sent.length > 0);
+		mock.fire("message_end", {
+			message: { role: "assistant", content: [{ type: "text", text: "TOPIC-REPLY" }] },
+		});
+		mock.fire("agent_settled", { aborted: false });
+		const [reply] = await readFrames(client, 1);
+		assert.deepEqual(reply, {
+			type: "reply",
+			text: "TOPIC-REPLY",
+			target: { chatId: "42", topicId: "9" },
+		});
+		client.destroy();
+	} finally {
+		mock.shutdown();
+	}
 });
 
 test("an inject rejected by a busy session posts no reply; the next inject after settle works", async () => {
@@ -752,7 +786,7 @@ test("live engine: inject reaches the transcript as a user message and the settl
 		const client = await connect(socketPath);
 		client.write(bridge.encodeFrame({ type: "inject", text: MARKER, source: TG_SOURCE }));
 		const [reply] = await readFrames(client, 1, 20_000);
-		assert.deepEqual(reply, { type: "reply", text: "ok" });
+		assert.deepEqual(reply, { type: "reply", text: "ok", target: { chatId: "42" } });
 		client.destroy();
 
 		// Graceful stop first: RPC-mode transcripts flush user entries at

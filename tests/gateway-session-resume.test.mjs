@@ -275,7 +275,7 @@ const injectAndAwaitReply = async (fixture, text) => {
 		}),
 	);
 	const [reply] = await readFrames(client, 1, 20_000);
-	assert.deepEqual(reply, { type: "reply", text: "ok" });
+	assert.deepEqual(reply, { type: "reply", text: "ok", target: { chatId: "42" } });
 	client.destroy();
 };
 

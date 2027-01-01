@@ -227,6 +227,72 @@ test("a reply frame routes through delivery to the default chat target", async (
 	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "settled answer" });
 });
 
+test("a reply frame with a source target lands in that chat and forum topic", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	delivery.deliverReply("settled answer", { chatId: HOST_CHAT, topicId: TOPIC_ID });
+	await flush();
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, "sendMessage");
+	assert.deepEqual(calls[0].payload, {
+		chat_id: HOST_CHAT,
+		text: "settled answer",
+		message_thread_id: 777,
+	});
+});
+
+test("a source target with a non-numeric topicId falls back to the default target with the named line", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		delivery.deliverReply("settled answer", { chatId: HOST_CHAT, topicId: "not-a-topic" });
+		await flush();
+	});
+	assert.equal(calls.length, 1);
+	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "settled answer" });
+	assert.ok(
+		output.includes(
+			"torus gateway delivery: reply target unresolved for chat -100123, using default target\n",
+		),
+		`expected the exact fallback line, got: ${output}`,
+	);
+});
+
+test("a source target with a missing or empty chatId falls back the same way", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		delivery.deliverReply("no chat", { topicId: TOPIC_ID });
+		delivery.deliverReply("empty chat", { chatId: "", topicId: TOPIC_ID });
+		await flush();
+	});
+	assert.equal(calls.length, 2);
+	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "no chat" });
+	assert.deepEqual(calls[1].payload, { chat_id: DM_CHAT, text: "empty chat" });
+	const line =
+		"torus gateway delivery: reply target unresolved for chat unknown, using default target\n";
+	assert.equal(
+		output.split(line).length - 1,
+		2,
+		`expected the fallback line once per unresolvable send, got: ${output}`,
+	);
+});
+
+test("a reply frame without a target keeps the default-target route silently", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		delivery.deliverReply("settled answer", undefined);
+		await flush();
+	});
+	assert.equal(calls.length, 1);
+	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "settled answer" });
+	assert.ok(
+		!output.includes("reply target unresolved"),
+		`expected no fallback line for a targetless frame, got: ${output}`,
+	);
+});
+
 test("a bridge reply frame reaches delivery through the session reply client", async () => {
 	const dir = newTempDir("reply-socket");
 	const socketPath = join(dir, "bridge.sock");
@@ -278,9 +344,66 @@ test("a bridge reply frame reaches delivery through the session reply client", a
 	}
 });
 
+test("a bridge reply frame with a target routes to its source chat and topic", async () => {
+	const dir = newTempDir("reply-target-socket");
+	const socketPath = join(dir, "bridge.sock");
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+
+	// A stand-in bridge: one connection, one reply frame carrying its source
+	// target, then held open (closed in the finally).
+	const server = net.createServer((socket) => {
+		socket.setEncoding("utf8");
+		socket.on("data", () => {});
+		socket.write(
+			`${JSON.stringify({
+				type: "reply",
+				text: "bridged reply",
+				target: { chatId: HOST_CHAT, topicId: TOPIC_ID },
+			})}\n`,
+		);
+	});
+	await new Promise((resolve) => {
+		server.once("listening", resolve);
+		server.listen(socketPath);
+	});
+
+	// The boot's wiring shape: the reply frame's target rides delivery's
+	// source path; a frame without one keeps the default-target route.
+	const client = connectBridgeReplies(socketPath, (text, target) =>
+		delivery.deliverReply(text, target),
+	);
+	try {
+		await waitFor("the targeted reply to reach sendMessage", () => calls.length > 0);
+		assert.equal(calls[0].method, "sendMessage");
+		assert.deepEqual(calls[0].payload, {
+			chat_id: HOST_CHAT,
+			text: "bridged reply",
+			message_thread_id: 777,
+		});
+	} finally {
+		client.close();
+		server.close();
+	}
+});
+
 test("reply frame decoding mirrors the bridge's discipline", () => {
-	assert.equal(decodeReplyFrame('{"type":"reply","text":"hi"}'), "hi");
-	assert.equal(decodeReplyFrame('{"type":"reply","text":"hi"}\n'), "hi");
+	assert.deepEqual(decodeReplyFrame('{"type":"reply","text":"hi"}'), { text: "hi" });
+	assert.deepEqual(decodeReplyFrame('{"type":"reply","text":"hi"}\n'), { text: "hi" });
+	assert.deepEqual(
+		decodeReplyFrame('{"type":"reply","text":"hi","target":{"chatId":"5","topicId":"7"}}'),
+		{ text: "hi", target: { chatId: "5", topicId: "7" } },
+	);
+	assert.deepEqual(decodeReplyFrame('{"type":"reply","text":"hi","target":{"chatId":"5"}}'), {
+		text: "hi",
+		target: { chatId: "5" },
+	});
+	assert.equal(decodeReplyFrame('{"type":"reply","text":"hi","target":"nope"}'), undefined);
+	assert.equal(decodeReplyFrame('{"type":"reply","text":"hi","target":{"chatId":""}}'), undefined);
+	assert.equal(
+		decodeReplyFrame('{"type":"reply","text":"hi","target":{"chatId":"5","topicId":7}}'),
+		undefined,
+	);
 	assert.equal(decodeReplyFrame('{"type":"inject","text":"hi"}'), undefined);
 	assert.equal(decodeReplyFrame('{"type":"reply"}'), undefined);
 	assert.equal(decodeReplyFrame("{nope"), undefined);
@@ -351,6 +474,37 @@ test("a ref-returning send to an unresolvable target resolves skipped with today
 		),
 		`expected today's exact skip line, got: ${output}`,
 	);
+});
+
+test("an object-target send resolves the source path directly, with no group-chat indirection", async () => {
+	const { bot, calls } = makeBot({
+		message_id: 4242,
+		date: 0,
+		chat: { id: 555, type: "supergroup" },
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const ref = await delivery.send("notice", { chatId: "555", topicId: "42" });
+	assert.deepEqual(ref, { kind: "sent", chatId: "555", messageId: 4242 });
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, "sendMessage");
+	assert.deepEqual(calls[0].payload, {
+		chat_id: "555",
+		text: "notice",
+		message_thread_id: 42,
+	});
+});
+
+test("a string target on the widened send keeps the announce/alert resolution", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	await delivery.send("summary", TOPIC_ID);
+	await flush();
+	assert.equal(calls.length, 1);
+	assert.deepEqual(calls[0].payload, {
+		chat_id: HOST_CHAT,
+		text: "summary",
+		message_thread_id: 777,
+	});
 });
 
 test("a failed ref-returning send logs one scrubbed line and still rejects", async () => {
