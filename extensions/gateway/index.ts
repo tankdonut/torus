@@ -23,14 +23,18 @@
  *    log sink with the delivery sink and routes the agent session's bridge
  *    reply frames through delivery; an inert channel (no bot token) or an
  *    absent channel section keeps everything on the log sink.
- * 7. Read the unified config's `gateway` section (port, bind) with defaults
- *    (4748 on 127.0.0.1; serve owns 4747), once per boot, never per request.
+ * 7. Read the unified config's `gateway` section (port, bind, drain budget)
+ *    with defaults (4748 on 127.0.0.1, drain budget 30000ms; serve owns
+ *    4747), once per boot, never per request.
  * 8. Bind the HTTP listener (`http.ts`): GET `/health`.
  *
  * The listener keeps the process alive; the launcher's SIGINT/SIGTERM
- * handlers call `close()` on the returned handle, which settles the
- * scheduler, the Telegram poller, and the agent session before closing the
- * listener.
+ * handlers call `close()` on the returned handle, which runs the bounded
+ * drain: the listener closes first (ingress stops before anything else),
+ * the scheduler's timers clear and its in-flight delegations get the
+ * `gateway.drainBudgetMs` budget to settle (leftovers are abandoned and
+ * named at the budget), then the Telegram poller and the agent session
+ * close.
  */
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -48,10 +52,12 @@ import { startTelegram, type TelegramHandle } from "./telegram.ts";
 
 const DEFAULT_GATEWAY_PORT = 4748;
 const DEFAULT_GATEWAY_BIND = "127.0.0.1";
+const DEFAULT_DRAIN_BUDGET_MS = 30_000;
 
 interface GatewayConfig {
 	port: number;
 	bind: string;
+	drainBudgetMs: number;
 }
 
 /**
@@ -72,6 +78,12 @@ function loadGatewayConfig(): GatewayConfig {
 				? raw.port
 				: DEFAULT_GATEWAY_PORT,
 		bind: typeof raw.bind === "string" && raw.bind.length > 0 ? raw.bind : DEFAULT_GATEWAY_BIND,
+		drainBudgetMs:
+			typeof raw.drainBudgetMs === "number" &&
+			Number.isFinite(raw.drainBudgetMs) &&
+			raw.drainBudgetMs >= 0
+				? raw.drainBudgetMs
+				: DEFAULT_DRAIN_BUDGET_MS,
 	};
 }
 
@@ -85,6 +97,7 @@ function loadGatewayConfig(): GatewayConfig {
 function startAutomationScheduler(
 	automations: AutomationsSpec,
 	data: string,
+	drainBudgetMs: number,
 	sink?: DeliverySink,
 ): SchedulerHandle | undefined {
 	const dir = automations.dir;
@@ -102,6 +115,9 @@ function startAutomationScheduler(
 		cwd: data,
 		statePath: path.join(data, "scheduler-state.json"),
 		defaults: { model: automations.model, tools: automations.defaultTools },
+		// The drain budget is the scheduler's close grace: in-flight fires
+		// get the budget to settle, leftovers are abandoned.
+		closeGraceMs: drainBudgetMs,
 	});
 	process.stdout.write(
 		`torus gateway: scheduler started (${jobs.length} automation job${jobs.length === 1 ? "" : "s"})\n`,
@@ -168,6 +184,66 @@ export interface StartGatewayOptions {
 	bind?: string;
 }
 
+/** The surfaces shutdown closes, in drain order: listener, scheduler, channel. */
+export interface GatewayCloseSurfaces {
+	/** The HTTP listener; closed first so ingress stops before the drain. */
+	listener: { close(): Promise<void> };
+	/** The scheduler handle, when the spec declared automations. */
+	scheduler?: Pick<SchedulerHandle, "close" | "inFlight">;
+	/** The Telegram poller, when the spec declared a channel. */
+	telegram?: { close(): Promise<void> };
+	/** The agent session, when the channel is live. */
+	session?: { stop(): Promise<void> };
+}
+
+/**
+ * The bounded drain: log the budget, settle the scheduler (timers cleared,
+ * in-flight fires awaited up to the budget, which is the close grace the
+ * boot wired), then log the outcome. A fire still in flight at the budget
+ * is abandoned and named; the exit never hangs on one.
+ */
+async function drainScheduler(
+	scheduler: Pick<SchedulerHandle, "close" | "inFlight"> | undefined,
+	drainBudgetMs: number,
+): Promise<void> {
+	process.stdout.write(`torus gateway: drain started (budget ${drainBudgetMs}ms)\n`);
+	try {
+		if (scheduler !== undefined) await scheduler.close();
+	} finally {
+		const abandoned = scheduler?.inFlight() ?? 0;
+		process.stdout.write(
+			abandoned > 0
+				? `torus gateway: abandoned ${abandoned} in-flight delegation${abandoned === 1 ? "" : "s"} at budget ${drainBudgetMs}ms\n`
+				: `torus gateway: drained in time (budget ${drainBudgetMs}ms)\n`,
+		);
+	}
+}
+
+/**
+ * The SIGTERM path: stop accepting first (the listener closes before
+ * anything else), then drain the scheduler within the budget, then tear
+ * down the channel surfaces. Every later step runs even when an earlier
+ * one throws.
+ */
+export async function closeGateway(
+	surfaces: GatewayCloseSurfaces,
+	drainBudgetMs: number,
+): Promise<void> {
+	try {
+		await surfaces.listener.close();
+	} finally {
+		try {
+			await drainScheduler(surfaces.scheduler, drainBudgetMs);
+		} finally {
+			try {
+				await surfaces.telegram?.close();
+			} finally {
+				await surfaces.session?.stop();
+			}
+		}
+	}
+}
+
 /**
  * Boot one gateway and bind its HTTP surface. Resolves with the listener
  * handle once listening; the bound port is on the handle, so callers can
@@ -203,7 +279,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 	const scheduler =
 		spec.automations === undefined
 			? undefined
-			: startAutomationScheduler(spec.automations, data, channel?.delivery);
+			: startAutomationScheduler(spec.automations, data, config.drainBudgetMs, channel?.delivery);
 	const handle = await listenGateway({
 		port: options.port ?? config.port,
 		bind: options.bind ?? config.bind,
@@ -212,20 +288,10 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 	return {
 		port: handle.port,
 		bind: handle.bind,
-		close: async () => {
-			try {
-				await scheduler?.close();
-			} finally {
-				try {
-					await channel?.telegram.close();
-				} finally {
-					try {
-						await channel?.session?.stop();
-					} finally {
-						await handle.close();
-					}
-				}
-			}
-		},
+		close: () =>
+			closeGateway(
+				{ listener: handle, scheduler, telegram: channel?.telegram, session: channel?.session },
+				config.drainBudgetMs,
+			),
 	};
 }

@@ -117,6 +117,8 @@ export interface SchedulerHandle {
 	 * cannot be written (no unrecorded fires).
 	 */
 	forceFire(name: string): Promise<void>;
+	/** Fires still in flight (the skip-while-active set's size). */
+	inFlight(): number;
 }
 
 interface SchedulerState {
@@ -465,5 +467,6 @@ export function startScheduler(options: StartSchedulerOptions): SchedulerHandle 
 			if (job === undefined) throw new Error(`unknown automation job "${name}"`);
 			return runJob(job);
 		},
+		inFlight: () => activeFires.size,
 	};
 }

@@ -63,7 +63,8 @@ export const CONFIG_SECTIONS: readonly SectionSpec[] = [
 	{
 		name: "gateway",
 		description:
-			"Deployment gateway HTTP listener: port (default 4748) and bind (default 127.0.0.1)",
+			"Deployment gateway HTTP listener: port (default 4748), bind (default 127.0.0.1), " +
+			"and drainBudgetMs, the SIGTERM drain budget (default 30000)",
 	},
 	{
 		name: "keywords",

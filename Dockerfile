@@ -238,6 +238,10 @@ ENV LANG=C.UTF-8
 ENV TORUS_ROOT=/opt/torus
 WORKDIR /workspace
 USER torus
+# Probes the gateway's /health route on the documented default port
+# (4748). A container that overrides --port needs a matching override;
+# non-gateway containers stay unhealthy since nothing serves the route.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD node -e "fetch('http://127.0.0.1:4748/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # tini is PID 1: it reaps the grandchildren a session's process tree leaves
 # behind. node as PID 1 does not (verified: ten orphans, ten zombies).
 ENTRYPOINT ["tini", "--", "torus"]
