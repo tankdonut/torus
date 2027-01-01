@@ -1026,13 +1026,18 @@ export async function runDelegation(
 	 * last one), so tool surfaces can show the fallback live and durably.
 	 * `meshKind` labels the engine child's mesh peer record (team members pass
 	 * "member", serve-fired runs "serve"); when absent the child defaults to
-	 * "delegation". Older call sites (memory background runs) pass announce
+	 * "delegation". `tools` is a per-job allowlist: when present it replaces
+	 * the agent's own `tools` for this run — the engine's `--tools` whitelist
+	 * and the pack selection derived from it — so a job can grant a tool (an
+	 * `mcp__server__*` glob, `web_search`, an `lsp_*` grant) the roster agent
+	 * doesn't carry. Older call sites (memory background runs) pass announce
 	 * positionally, so the bag trails.
 	 */
 	options?: {
 		model?: string | null;
 		onFallback?: (event: FallbackEvent) => void;
 		meshKind?: string;
+		tools?: string[];
 	},
 ): Promise<DelegationOutcome> {
 	// ACP agents from acp.json run their own models and win over same-named
@@ -1073,6 +1078,21 @@ export async function runDelegation(
 	}
 	const requestedModel = options?.model?.trim() || null;
 	const meshKind = options?.meshKind || "delegation";
+	// Per-job allowlist: options.tools replaces agent.tools for this run at
+	// both consumption sites below (pack selection and the --tools push).
+	// Malformed lists throw here, before any spawn or delegation record.
+	const jobTools = options?.tools;
+	if (
+		jobTools !== undefined &&
+		(!Array.isArray(jobTools) ||
+			jobTools.length === 0 ||
+			jobTools.some((tool) => typeof tool !== "string" || tool.length === 0))
+	) {
+		throw new Error(
+			`options.tools must be a non-empty array of non-empty tool name strings, got ${JSON.stringify(jobTools)}`,
+		);
+	}
+	const effectiveTools = jobTools ?? agent.tools;
 	let firstModel = chainHead;
 	if (requestedModel) {
 		const resolved = resolveRequestedModel(requestedModel);
@@ -1118,11 +1138,11 @@ export async function runDelegation(
 	const root = repoRoot();
 	const commonArgs: string[] = [
 		...childExtensionArgs(root, {
-			webAccess: needsWebAccess(agent.tools),
-			lspClient: needsLspClient(agent.tools),
+			webAccess: needsWebAccess(effectiveTools),
+			lspClient: needsLspClient(effectiveTools),
 		}),
 	];
-	if (agent.tools?.length) commonArgs.push("--tools", agent.tools.join(","));
+	if (effectiveTools?.length) commonArgs.push("--tools", effectiveTools.join(","));
 	for (const skillPath of resolvedSkills.paths) commonArgs.push("--skill", skillPath);
 
 	const promptBody = systemPromptFor(agent);
