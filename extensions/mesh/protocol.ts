@@ -6,7 +6,7 @@
  *
  * Frame flow between two peers: the connecting side sends `auth` with the
  * mesh secret, the receiving side answers `ready`; `message` carries a
- * user-visible text with optional summary/notice hints and the sender
+ * user-visible text with an optional notice hint and the sender
  * identity the receiver renders as a `[torus mesh] from` header;
  * `subscribe-idle` registers the sender for the receiver's idle
  * transitions, carrying the requester identity (id + socket path) the
@@ -50,7 +50,7 @@ export interface MeshMessageSender {
 export type MeshFrame =
 	| { type: "auth"; token: string }
 	| { type: "ready" }
-	| { type: "message"; text: string; summary?: string; notice?: boolean; from?: MeshMessageSender }
+	| { type: "message"; text: string; notice?: boolean; from?: MeshMessageSender }
 	| { type: "subscribe-idle"; requester: { id: string; sock: string } }
 	| { type: "ack"; status: "delivered" | "refused"; reason?: string };
 
@@ -154,10 +154,6 @@ function validateFrame(parsed: unknown): MeshFrame {
 			if (typeof text !== "string" || text.length === 0) {
 				throw new Error("message frame requires non-empty text");
 			}
-			const summary = parsed["summary"];
-			if (summary !== undefined && typeof summary !== "string") {
-				throw new Error("message frame summary must be a string");
-			}
 			const notice = parsed["notice"];
 			if (notice !== undefined && typeof notice !== "boolean") {
 				throw new Error("message frame notice must be a boolean");
@@ -165,14 +161,12 @@ function validateFrame(parsed: unknown): MeshFrame {
 			const frame: {
 				type: "message";
 				text: string;
-				summary?: string;
 				notice?: boolean;
 				from?: MeshMessageSender;
 			} = {
 				type: "message",
 				text,
 			};
-			if (summary !== undefined) frame.summary = summary;
 			if (notice !== undefined) frame.notice = notice;
 			const from = validateSender(parsed["from"]);
 			if (from !== undefined) frame.from = from;

@@ -23,7 +23,7 @@ test("every frame type round-trips through the NDJSON codec", () => {
 	const frames = [
 		{ type: "auth", token: "abc123" },
 		{ type: "ready" },
-		{ type: "message", text: "hello", summary: "a greeting", notice: true },
+		{ type: "message", text: "hello", notice: true },
 		{
 			type: "message",
 			text: "attributed",
@@ -83,7 +83,12 @@ test("decode refuses frames that violate the schema", () => {
 	assert.throws(() => decodeFrame('{"type":"message"}'), /text/);
 	assert.throws(() => decodeFrame('{"type":"message","text":""}'), /text/);
 	assert.throws(() => decodeFrame('{"type":"message","text":"ok","notice":"yes"}'), /notice/);
-	assert.throws(() => decodeFrame('{"type":"message","text":"ok","summary":7}'), /summary/);
+	// A retired frame field falls through the unknown-field drop: an older
+	// sender's summary rides along harmlessly instead of refusing the frame.
+	assert.deepEqual(decodeFrame('{"type":"message","text":"ok","summary":"legacy"}'), {
+		type: "message",
+		text: "ok",
+	});
 	assert.throws(() => decodeFrame('{"type":"message","text":"ok","from":"peer-a"}'), /from/);
 	assert.throws(() => decodeFrame('{"type":"message","text":"ok","from":{}}'), /from/);
 	assert.throws(() => decodeFrame('{"type":"message","text":"ok","from":{"id":""}}'), /from/);
