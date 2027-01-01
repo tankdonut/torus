@@ -201,6 +201,9 @@ const argv = process.argv.slice(2);
  * status. `flag` marks the re-executed child so the second pass skips this.
  */
 function reexecStripTypes(flag) {
+	// Bun runs TypeScript natively and does not take Node's strip-types flag:
+	// the re-exec is a no-op there, and imports resolve without hooks.
+	if (typeof Bun !== "undefined") return;
 	const reexec = spawnSync(
 		process.execPath,
 		["--experimental-strip-types", "--no-warnings", process.argv[1], ...argv],
@@ -212,6 +215,9 @@ function reexecStripTypes(flag) {
 /** Rewrite non-node_modules .js specifiers to their .ts sources on import. */
 async function enableTsResolveHook() {
 	const { registerHooks } = await import("node:module");
+	// Bun runs TypeScript natively and has no module-customization API: its
+	// imports already resolve .ts sources, so no hook is registered.
+	if (typeof registerHooks !== "function") return;
 	registerHooks({
 		resolve(specifier, context, nextResolve) {
 			if (specifier.endsWith(".js") && !specifier.includes("node_modules") && context.parentURL) {
