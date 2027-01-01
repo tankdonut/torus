@@ -9,22 +9,28 @@
  * 2. Seed content into the data root (`seed.ts`); a `SeedError` names the
  *    offending path. Missing seed sources are a boot error, never a skip.
  * 3. Prepare the per-agent agent dir at `{data}/agent/` (mkdir -p,
- *    idempotent); its contents are managed by later boot steps.
- * 4. Parse the spec's automations directory and start the scheduler
+ *    idempotent).
+ * 4. Write the agent dir's config files (`agent-config.ts`): the engine's
+ *    `mcp.json` from the spec's `mcp` section (if_env-unsatisfied servers
+ *    dropped, env references kept as `${NAME}` placeholders, never resolved
+ *    values) and `gateway-agent.json` for the session-side consumers. A spec
+ *    without an `mcp` section writes no `mcp.json`.
+ * 5. Parse the spec's automations directory and start the scheduler
  *    (`scheduler.ts`); a missing directory or an unparsable job file aborts
  *    the boot. A spec without an automations section skips this step.
- * 5. Read the unified config's `gateway` section (port, bind) with defaults
+ * 6. Read the unified config's `gateway` section (port, bind) with defaults
  *    (4748 on 127.0.0.1; serve owns 4747), once per boot, never per request.
- * 6. Bind the HTTP listener (`http.ts`): GET `/health`.
+ * 7. Bind the HTTP listener (`http.ts`): GET `/health`.
  *
  * The listener keeps the process alive; the launcher's SIGINT/SIGTERM
  * handlers call `close()` on the returned handle, which settles the
  * scheduler before closing the listener.
  */
 
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readSection } from "../config/loader.ts";
+import { type RawAgentSpec, writeAgentConfig } from "./agent-config.ts";
 import { parseAutomationsDir } from "./automations-spec.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
 import { type SchedulerHandle, startScheduler } from "./scheduler.ts";
@@ -116,16 +122,23 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 	}
 	const report = seedContent({ data, spec, specDir: path.dirname(path.resolve(specPath)) });
 	mkdirSync(path.join(data, "agent"), { recursive: true });
+	const agentConfig = writeAgentConfig(
+		JSON.parse(readFileSync(specPath, "utf8")) as RawAgentSpec,
+		path.join(data, "agent"),
+	);
 	const config = loadGatewayConfig();
 	for (const conflict of report.conflicts) {
 		process.stderr.write(`torus gateway: ${conflict.path}: ${conflict.detail}\n`);
 	}
-	const seedSummary = [
+	const mcpCount =
+		agentConfig.mcp === undefined ? null : Object.keys(agentConfig.mcp.mcpServers).length;
+	const bootSummary = [
 		report.seeded.length > 0 ? `seeded ${report.seeded.length}` : null,
 		report.replaced.length > 0 ? `replaced ${report.replaced.length}` : null,
+		mcpCount !== null ? `mcp ${mcpCount} server${mcpCount === 1 ? "" : "s"}` : null,
 	].filter((part) => part !== null);
 	process.stdout.write(
-		`torus gateway: agent ${spec.agent.name} booted (${seedSummary.length > 0 ? seedSummary.join(", ") : "no seed content"})\n`,
+		`torus gateway: agent ${spec.agent.name} booted (${bootSummary.length > 0 ? bootSummary.join(", ") : "no seed content"})\n`,
 	);
 	const scheduler =
 		spec.automations === undefined ? undefined : startAutomationScheduler(spec.automations, data);
