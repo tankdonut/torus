@@ -57,6 +57,16 @@ writeFileSync(
 );
 chmodSync(ARGS_ENGINE, 0o755);
 
+// Same spawn contract as ARGS_ENGINE, plus one capture of the child's own
+// PI_CODING_AGENT_DIR — the env assertion tests need.
+const ENV_ENGINE = path.join(ENGINE_DIR, "env-engine.sh");
+writeFileSync(
+	ENV_ENGINE,
+	'#!/bin/sh\nprintf \'%s\\n\' "$@" > "$TORUS_ARGS_DIR/spawn-$$.txt"\nprintf \'%s\' "$PI_CODING_AGENT_DIR" > "$TORUS_ARGS_DIR/agent-dir-$$.txt"\necho \'{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"usage":{"input":10,"output":20}}}\'\nexit 0\n',
+	"utf8",
+);
+chmodSync(ENV_ENGINE, 0o755);
+
 const registry = await import("../extensions/registry.ts");
 const roster = await import("../extensions/roster/index.ts");
 
@@ -89,8 +99,8 @@ function freshArgsDir(name) {
 	return dir;
 }
 
-async function withEngine(fn) {
-	process.env.TORUS_ENGINE_BIN = ARGS_ENGINE;
+async function withEngine(fn, engineBin = ARGS_ENGINE) {
+	process.env.TORUS_ENGINE_BIN = engineBin;
 	try {
 		return await fn();
 	} finally {
@@ -267,6 +277,38 @@ test("empty allowlist rejects at the option boundary naming the field", async ()
 		"the boundary rejection must not spawn the engine",
 	);
 	assert.deepEqual(customs, [], "no run started, so no start/result markers");
+});
+
+test("delegation children inherit PI_CODING_AGENT_DIR from the parent env", async () => {
+	registry.resetRegistryForTesting();
+	const dir = freshArgsDir("agent-dir");
+	registry.setCustomSender(() => {});
+	const fixtureAgentDir = path.join(ROOT, "fixture-agent-dir");
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fixtureAgentDir;
+	try {
+		await withEngine(async () => {
+			const outcome = await delegateWorker({ tools: ["read"] });
+			assert.equal(outcome.ok, true, "delegation must succeed under the fake engine");
+		}, ENV_ENGINE);
+	} finally {
+		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+	}
+
+	const batches = spawnBatches(dir);
+	assert.ok(batches.length > 0, "engine must have been spawned");
+	const envCaptures = readdirSync(dir)
+		.filter((f) => f.startsWith("agent-dir-"))
+		.sort();
+	assert.equal(envCaptures.length, batches.length, "one env capture per engine spawn");
+	for (const file of envCaptures) {
+		assert.equal(
+			readFileSync(path.join(dir, file), "utf8"),
+			fixtureAgentDir,
+			"the assembled child env must carry PI_CODING_AGENT_DIR, not just argv",
+		);
+	}
 });
 
 test("malformed allowlist entries reject at the option boundary naming the field", async () => {

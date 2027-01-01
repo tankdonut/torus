@@ -24,6 +24,11 @@ function newData() {
 	return join(tmpRoot, `data-${dataCounter}`);
 }
 
+/** `${NAME}` built so the source never carries the literal sequence. */
+function dollarRef(name) {
+	return `$\{${name}}`;
+}
+
 test("boot seeds fixture siblings, prepares the agent dir, and serves /health", async () => {
 	const data = newData();
 	const handle = await startGateway({
@@ -94,4 +99,34 @@ test("a missing seed source aborts the boot naming the path", async () => {
 		(err) => err instanceof SeedError && err.path === join(data, "missing-seed"),
 	);
 	assert.equal(existsSync(join(data, "agent")), false);
+});
+
+test("boot writes a spec {env:NAME} mcp header as an engine env reference with no secret at rest", async () => {
+	const data = newData();
+	const dummy = "boot-test-dummy-token";
+	const prev = process.env.TEST_MCP_TOKEN;
+	process.env.TEST_MCP_TOKEN = dummy;
+	let handle;
+	try {
+		handle = await startGateway({
+			specPath: join(FIXTURES, "boot-token-ref.json"),
+			data,
+			port: 0,
+			bind: "127.0.0.1",
+		});
+		const res = await fetch(`http://127.0.0.1:${handle.port}/health`);
+		assert.equal(res.status, 200);
+		const onDisk = readFileSync(join(data, "agent", "mcp.json"), "utf8");
+		assert.equal(
+			JSON.parse(onDisk).mcpServers.search.headers.Authorization,
+			`Bearer ${dollarRef("TEST_MCP_TOKEN")}`,
+			"the agent-dir writer must rewrite the spec token into the engine's reference form",
+		);
+		assert.ok(onDisk.includes(dollarRef("TEST_MCP_TOKEN")), "the reference form reaches disk");
+		assert.ok(!onDisk.includes(dummy), "the resolved secret must appear nowhere in the file");
+	} finally {
+		if (prev === undefined) delete process.env.TEST_MCP_TOKEN;
+		else process.env.TEST_MCP_TOKEN = prev;
+		if (handle !== undefined) await handle.close();
+	}
 });

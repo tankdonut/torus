@@ -1,0 +1,12 @@
+{
+	"specVersion": 1,
+	"agent": { "name": "boot-token-agent" },
+	"model": { "primary": "glm-5.3-flash" },
+	"mcp": [
+		{
+			"name": "search",
+			"url": "https://search.example.invalid/mcp",
+			"headers": { "Authorization": "Bearer {env:TEST_MCP_TOKEN}" }
+		}
+	]
+}

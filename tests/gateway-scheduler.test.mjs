@@ -208,6 +208,30 @@ test("persisted lastFired survives a restart and a missed job catches up exactly
 	rmSync(dir, { force: true, recursive: true });
 });
 
+test("a job exactly one interval back is not counted missed on start", async () => {
+	const dir = newTempDir("boundary");
+	const statePath = join(dir, "state.json");
+	const clock = fakeClock();
+	writeState(statePath, { edge: clock.now() });
+	clock.advance(EVERY_MS); // the missed-window edge: lastFired exactly one interval back
+	const fire = recordingFire();
+	const handle = startScheduler({
+		jobs: [makeJob({ name: "edge" })],
+		sink: recordingSink(),
+		fire,
+		now: clock.now,
+		statePath,
+	});
+	// Close in the same synchronous turn: the boundary job anchors its next due
+	// on now, arming a delay-0 tick that close() must clear before it can run —
+	// a catch-up fire would already be visible by the time close resolves.
+	await handle.close();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(fire.calls.length, 0, "exactly one interval back is not a missed window");
+	assert.deepEqual(JSON.parse(readFileSync(statePath, "utf8")), { lastFired: { edge: BASE_MS } });
+	rmSync(dir, { force: true, recursive: true });
+});
+
 test("a cron job that missed its 9am window catches up exactly once, an in-window one does not", async () => {
 	const dir = newTempDir("cron-catchup");
 	// Mid-morning local start: a 26h window always contains exactly one 9am,
@@ -399,6 +423,97 @@ test("close() flushes state and stops the scheduled loop", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 30));
 	assert.equal(fire.calls.length, 1);
 	rmSync(dir, { force: true, recursive: true });
+});
+
+test("close() resolves only after an in-flight fire that settles within the grace", async () => {
+	const dir = newTempDir("drain-release");
+	const clock = fakeClock();
+	const statePath = join(dir, "state.json");
+	// Seed a fire five intervals back so the catch-up path opens the gated
+	// fire at start without the test awaiting it.
+	writeState(statePath, { held: clock.now() - 5 * EVERY_MS });
+	const events = [];
+	let releaseFire;
+	const fire = async () => {
+		await new Promise((resolve) => {
+			releaseFire = resolve;
+		});
+		events.push("fire-released");
+		return { ok: true, text: "ran held" };
+	};
+	const handle = startScheduler({
+		jobs: [makeJob({ name: "held" })],
+		sink: recordingSink(),
+		fire,
+		now: clock.now,
+		statePath,
+		closeGraceMs: 500,
+	});
+	try {
+		assert.equal(handle.inFlight(), 1, "the gated fire must be in flight at start");
+		const closePromise = handle.close().then(() => {
+			events.push("close-resolved");
+		});
+		// One macrotask hop: a close that stopped waiting on the in-flight
+		// fires would resolve here, before the release below.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert.deepEqual(events, [], "close must still be waiting on the in-flight fire");
+		releaseFire();
+		await closePromise;
+		assert.deepEqual(events, ["fire-released", "close-resolved"]);
+	} finally {
+		rmSync(dir, { force: true, recursive: true });
+	}
+});
+
+test("close() abandons an in-flight fire still running at the grace and resolves anyway", async () => {
+	const dir = newTempDir("drain-abandon");
+	const clock = fakeClock();
+	const statePath = join(dir, "state.json");
+	writeState(statePath, { stuck: clock.now() - 5 * EVERY_MS });
+	const events = [];
+	const fire = async () => {
+		await new Promise(() => {}); // never releases
+		events.push("fire-released");
+		return { ok: true, text: "ran stuck" };
+	};
+	const handle = startScheduler({
+		jobs: [makeJob({ name: "stuck" })],
+		sink: recordingSink(),
+		fire,
+		now: clock.now,
+		statePath,
+		closeGraceMs: 50,
+	});
+	try {
+		assert.equal(handle.inFlight(), 1, "the gated fire must be in flight at start");
+		const closePromise = handle.close().then(() => {
+			events.push("close-resolved");
+		});
+		// The drain is bounded: if close() ever waits on the unfinished fire
+		// past the grace, the watchdog fails the test instead of hanging it.
+		let watchdog;
+		const started = Date.now();
+		try {
+			await Promise.race([
+				closePromise,
+				new Promise((_, reject) => {
+					watchdog = setTimeout(
+						() => reject(new Error("close() never resolved past the grace")),
+						2_000,
+					);
+				}),
+			]);
+		} finally {
+			clearTimeout(watchdog);
+		}
+		assert.ok(Date.now() - started < 1_000, "close must resolve within the grace");
+		// closeResolved is recorded with the fire still gated: the drain
+		// abandons what the grace cannot settle instead of waiting forever.
+		assert.deepEqual(events, ["close-resolved"]);
+	} finally {
+		rmSync(dir, { force: true, recursive: true });
+	}
 });
 
 test("a state write failure surfaces instead of silently dropping the record", async () => {

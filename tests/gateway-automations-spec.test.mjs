@@ -216,6 +216,16 @@ test("invalid durations and invalid cron expressions throw", () => {
 	);
 });
 
+test("a sub-millisecond duration throws after rounding below the 1ms floor", () => {
+	// 0.0000001h = 0.36ms: the parsed value survives the positive check but
+	// rounds to 0, and the loader rejects a duration that rounds below one
+	// millisecond instead of arming a zero-interval job.
+	assert.throws(
+		() => parseInline(["name: loop", "every: 0.0000001h", "deliver: no-deliver"], "Run."),
+		fixtureError("inline.md", "every", /invalid duration "0\.0000001h"/),
+	);
+});
+
 test("invalid deliver mode throws", () => {
 	assert.throws(
 		() => parseInline(["name: loop", "every: 1h", "deliver: broadcast"], "Run."),
