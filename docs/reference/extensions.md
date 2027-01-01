@@ -856,6 +856,14 @@ The session mesh: the session advertises itself in the project's mesh registry, 
 
 A connection authenticates with the project's mesh secret on its first line; a refused connection ends with a reason ack and never reaches injection. On the sending side, a send that does not resolve to a live peer reports `offline` without a connect, an ambiguous target refuses and lists the candidates, and an over-size message is refused locally before any connect (the receiver keeps burst enforcement; the sender keeps no burst state). A send connects once per target: first-line auth, then the payload frames (message, then subscribe-idle when asked); a refused ack ends the connection and the outcome carries the listener's reason.
 
+### `gateway-agent`
+
+The gateway channel bridge inside a gateway-spawned agent session: the session owns a Unix-socket listener that the gateway process holds one persistent client connection to. Inbound `inject` frames carry user text plus its source label and are delivered through the engine's user-message injection with the default delivery; when the turn settles, the captured final assistant text returns to the injecting connection as a `reply` frame. Windows is unsupported (no Unix-domain sockets).
+
+- **Hooks:** `session_start`: bind the socket named by `GATEWAY_BRIDGE_SOCKET` (mode 0600 in a 0700 dir under the gateway data root); `session_shutdown`: close connections, unlink the socket. Without `GATEWAY_BRIDGE_SOCKET` nothing registers at all
+- **Env:** `GATEWAY_BRIDGE_SOCKET`: bridge socket path the gateway spawner passes at spawn time (sun_path caps it at 108 bytes)
+- **Interactions:** there is no frame-level auth (the filesystem permissions gate access); frames are NDJSON with the mesh size cap; a malformed, over-size, or non-inject frame closes that connection and the listener keeps serving; a reply whose client disconnected mid-turn is dropped and the session stays usable; an inject sent while a turn is active is rejected by the engine's default user-message delivery, so no reply frame is posted for it and the next inject after the settle starts the next turn
+
 ## Platform support
 
 Every torus extension declares its platforms and external binaries in an exported `PLATFORM_SUPPORT` descriptor. The default export gates on it before registering anything: on an unsupported platform the extension registers nothing, records the decision, and prints one stderr notice like `[torus: platform] interactive skipped on darwin`.

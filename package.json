@@ -54,7 +54,8 @@
 			"./extensions/sandbox",
 			"./extensions/compact",
 			"./extensions/automode",
-			"./extensions/mesh"
+			"./extensions/mesh",
+			"./extensions/gateway-agent"
 		],
 		"skills": [
 			"./skills"
