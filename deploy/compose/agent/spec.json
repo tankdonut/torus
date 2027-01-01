@@ -1,0 +1,23 @@
+{
+  "specVersion": 1,
+  "agent": { "name": "Gateway" },
+  "model": { "primary": "glm-5.3-flash" },
+  "channel": {
+    "botToken": "{env:TELEGRAM_GATEWAY_BOT_TOKEN}",
+    "dmAllowlist": ["000000000000"],
+    "mediaMaxMb": 20
+  },
+  "memory": { "search": { "enabled": true } },
+  "mcp": [
+    {
+      "name": "gateway-example",
+      "url": "https://mcp.example.org/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_GATEWAY_TOKEN}" },
+      "if_env": ["MCP_GATEWAY_TOKEN"],
+      "timeout": 30
+    }
+  ],
+  "approvals": { "gatedTools": [], "timeoutMs": 120000, "topicEnv": "TELEGRAM_GATEWAY_TOPIC_APPROVALS", "severity": "warning" },
+  "automations": { "dir": "/opt/agent/automations", "model": "litellm/gateway-model" },
+  "seed": { "workspace": "/opt/agent/workspace", "skills": ["/opt/agent/skills"], "docs": ["/opt/agent/docs"] }
+}

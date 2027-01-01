@@ -1,0 +1,50 @@
+# A deployed gateway agent: stock torus image, content-only mounts.
+# Pin the image tag to a release (X.Y tags are immutable); never `latest`.
+# The litellm sidecar is optional (profile `litellm`) — without it, remove
+# the spec's `model` section and the gateway runs on the engine's default chain.
+services:
+  gateway:
+    image: ghcr.io/tankdonut/torus:0.28.0
+    command: ["gateway", "--spec", "/opt/agent/spec.json", "--data", "/data"]
+    volumes:
+      - ./agent/spec.json:/opt/agent/spec.json:ro
+      - ./agent/automations:/opt/agent/automations:ro
+      - ./agent/skills:/opt/agent/skills:ro
+      - ./agent/docs:/opt/agent/docs:ro
+      - ./agent/workspace:/opt/agent/workspace:ro
+      - gateway-data:/data
+    environment:
+      # Telegram: both unset keeps the channel inert (botToken presence
+      # exception) and the gateway healthy. Set them to go live.
+      TELEGRAM_GATEWAY_BOT_TOKEN: ${TELEGRAM_GATEWAY_BOT_TOKEN:-}
+      TELEGRAM_GATEWAY_ALLOWLIST_ID: ${TELEGRAM_GATEWAY_ALLOWLIST_ID:-}
+      # Model layer: the fixture boots on the engine's default chain with no
+      # environment. Adding the litellm model section to the spec (see README)
+      # requires this key at boot (fail-loud when missing).
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      # MCP: the fixture's guarded mcp entry stays dropped while this is
+      # unset, and ships with the spec's other headers when set.
+      MCP_GATEWAY_TOKEN: ${MCP_GATEWAY_TOKEN:-}
+    healthcheck:
+      # Mirrors the image's Dockerfile HEALTHCHECK. If you override --port,
+      # override this probe's port to match.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4748/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    # Pin by digest for production. Point LITELLM_API_KEY at your upstream
+    # (the sidecar owns failover between upstream providers).
+    profiles: ["litellm"]
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+    restart: unless-stopped
+
+volumes:
+  gateway-data:

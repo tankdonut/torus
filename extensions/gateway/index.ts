@@ -43,11 +43,13 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readSection } from "../config/loader.ts";
+import { writeJson } from "../fsutil.ts";
 import { type RawAgentSpec, writeAgentConfig } from "./agent-config.ts";
 import { ApprovalStore } from "./approvals.ts";
 import { parseAutomationsDir } from "./automations-spec.ts";
 import { startTelegramDelivery, type TelegramDeliveryHandle } from "./delivery.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
+import { resolveModels } from "./models.ts";
 import { type DeliverySink, type SchedulerHandle, startScheduler } from "./scheduler.ts";
 import { seedContent } from "./seed.ts";
 import { type GatewaySessionHandle, routeApprovalRequest, spawnGatewaySession } from "./session.ts";
@@ -290,6 +292,12 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 		JSON.parse(readFileSync(specPath, "utf8")) as RawAgentSpec,
 		path.join(data, "agent"),
 	);
+	if (spec.model.compatible.length > 0) {
+		writeJson(
+			path.join(data, "agent", "models.json"),
+			resolveModels(spec, { env: process.env, agentDir: path.join(data, "agent") }),
+		);
+	}
 	const config = loadGatewayConfig();
 	for (const conflict of report.conflicts) {
 		process.stderr.write(`torus gateway: ${conflict.path}: ${conflict.detail}\n`);
