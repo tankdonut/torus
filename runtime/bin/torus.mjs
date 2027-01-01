@@ -189,6 +189,22 @@ const pin =
 	pkg.devDependencies?.["@earendil-works/pi-coding-agent"];
 const argv = process.argv.slice(2);
 
+/**
+ * Loads a process-per-surface subcommand module. In the source tree the
+ * relative specifier resolves beside this launcher; in a compiled bundle
+ * `import.meta.url` is the virtual filesystem, so the same module tree is
+ * taken from the payload root instead.
+ */
+async function importLauncherModule(relative) {
+	try {
+		return await import(new URL(relative, import.meta.url).href);
+	} catch {
+		return import(
+			new URL(relative.replace(/^(\.\.\/)+/, ""), pathToFileURL(path.join(root, "/")).href).href
+		);
+	}
+}
+
 // torus serve / torus acp-agent / torus config — process-per-surface subcommands, never pi
 // manifest extensions. Intercepted before the pi passthrough: the process IS
 // the surface, not an extension inside an engine session. Their modules are
@@ -410,7 +426,7 @@ if (argv[0] === "serve") {
 	await enableTsResolveHook();
 	process.env["TORUS_ROOT"] = root;
 	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
-	const serve = await import(new URL("../../extensions/serve/index.ts", import.meta.url).href);
+	const serve = await importLauncherModule("../../extensions/serve/index.ts");
 	try {
 		const handle = await serve.startServe();
 		const shutdown = () => {
@@ -457,7 +473,7 @@ if (argv[0] === "gateway") {
 	await enableTsResolveHook();
 	process.env["TORUS_ROOT"] = root;
 	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
-	const gateway = await import(new URL("../../extensions/gateway/index.ts", import.meta.url).href);
+	const gateway = await importLauncherModule("../../extensions/gateway/index.ts");
 	try {
 		const handle = await gateway.startGateway({
 			specPath: path.resolve(parsed.flags.spec),
@@ -496,7 +512,7 @@ if (argv[0] === "auto") {
 	await enableTsResolveHook();
 	process.env["TORUS_ROOT"] = root;
 	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
-	const auto = await import(new URL("../../extensions/auto/index.ts", import.meta.url).href);
+	const auto = await importLauncherModule("../../extensions/auto/index.ts");
 	let status = 1;
 	try {
 		status = await auto.runAutoCli(argv.slice(1));
@@ -521,7 +537,7 @@ if (argv[0] === "acp-agent") {
 	await enableTsResolveHook();
 	process.env["TORUS_ROOT"] = root;
 	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
-	const acp = await import(new URL("../../extensions/acp/index.ts", import.meta.url).href);
+	const acp = await importLauncherModule("../../extensions/acp/index.ts");
 	try {
 		await acp.runAcpAgentRole();
 	} catch (err) {
@@ -546,7 +562,7 @@ if (argv[0] === "config") {
 	await enableTsResolveHook();
 	process.env["TORUS_ROOT"] = root;
 	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
-	const configCli = await import(new URL("../../extensions/config/cli.ts", import.meta.url).href);
+	const configCli = await importLauncherModule("../../extensions/config/cli.ts");
 	let status = 1;
 	try {
 		status = await configCli.runConfigCli(argv.slice(1));
@@ -569,7 +585,7 @@ if (argv[0] === "message") {
 	await enableTsResolveHook();
 	process.env["TORUS_ROOT"] = root;
 	if (!process.env["TORUS_ENGINE_BIN"]) process.env["TORUS_ENGINE_BIN"] = resolveBinary();
-	const meshCli = await import(new URL("../../extensions/mesh/cli.ts", import.meta.url).href);
+	const meshCli = await importLauncherModule("../../extensions/mesh/cli.ts");
 	let status = 1;
 	try {
 		status = await meshCli.runMeshCli(argv.slice(1));
