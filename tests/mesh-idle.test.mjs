@@ -40,7 +40,20 @@ const MESH_STATE = path.join(HOME, "state", projectKeyFor(process.cwd()), "mesh"
 const SUBS_DIR = path.join(MESH_STATE, "subscriptions");
 const { secret: TOKEN } = state.loadOrMintSecret();
 
-after(() => {
+after(async () => {
+	// A failed assertion must not leave listeners or capture servers holding
+	// the event loop: the suite closes every tracked fixture before the env
+	// restore, so a broken test fails fast instead of stalling the runner.
+	for (const session of liveSessions) {
+		try {
+			await session.handlers.get("session_shutdown")({ reason: "quit" }, session.ctx);
+		} catch {}
+	}
+	for (const capture of openCaptures) {
+		try {
+			capture.close();
+		} catch {}
+	}
 	for (const [key, value] of Object.entries(PREV)) {
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
@@ -63,24 +76,30 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const fakePi = (handlers, title = "mesh test session") => {
 	const injections = [];
+	let name = title;
 	const pi = {
 		on: (event, handler) => handlers.set(event, handler),
 		sendUserMessage: (text, options) => injections.push({ text, options }),
-		getSessionName: () => title,
+		getSessionName: () => name,
+		setSessionName: (next) => {
+			name = next;
+		},
 		registerTool() {},
 		registerCommand() {},
 	};
 	return { pi, injections };
 };
 
-/** The watched session, driven through the real extension hooks. */
+const liveSessions = [];
 const startWatchedSession = (sessionId, { title = "watched session", deps = {} } = {}) => {
 	const handlers = new Map();
 	const { pi, injections } = fakePi(handlers, title);
 	meshIndex.registerMesh(pi, deps);
 	const ctx = fakeCtx(sessionId);
 	handlers.get("session_start")({ reason: "startup" }, ctx);
-	return { handlers, ctx, injections };
+	const session = { pi, handlers, ctx, injections };
+	liveSessions.push(session);
+	return session;
 };
 
 const shutDownWatchedSession = ({ handlers, ctx }) =>
@@ -141,6 +160,7 @@ const waitServerClose = (socket) =>
 		socket.once("close", done);
 	});
 
+const openCaptures = [];
 /**
  * A raw-line capture listener standing in for a requester's own listener at
  * the v1 wire: auth gets no response, message is acked delivered,
@@ -185,7 +205,7 @@ const startCaptureListener = (sockPath) => {
 		server.once("error", reject);
 		server.listen(sockPath, () => resolve());
 	});
-	return {
+	const capture = {
 		frames,
 		sockPath,
 		ready,
@@ -195,6 +215,8 @@ const startCaptureListener = (sockPath) => {
 			rmSync(sockPath, { force: true });
 		},
 	};
+	openCaptures.push(capture);
+	return capture;
 };
 
 /** A requester peer record that looks alive: the test process's own pid. */
@@ -450,19 +472,11 @@ test("a malformed subscribe-idle is refused and stores nothing", async () => {
 
 test("end to end: the subscribing session's own listener receives the steer notice", async () => {
 	// Session A, driven through the real extension hooks with a capture pi.
-	const aHandlers = new Map();
-	const a = fakePi(aHandlers, "watcher A");
-	meshIndex.registerMesh(a.pi);
-	const aCtx = fakeCtx("e2e-a");
-	aHandlers.get("session_start")({ reason: "startup" }, aCtx);
+	const a = startWatchedSession("e2e-a", { title: "watcher A" });
 	await waitFor(() => existsSync(state.meshSocketPath("e2e-a")));
 
 	// Session B, watched by A.
-	const bHandlers = new Map();
-	const b = fakePi(bHandlers, "watched B");
-	meshIndex.registerMesh(b.pi);
-	const bCtx = fakeCtx("e2e-b");
-	bHandlers.get("session_start")({ reason: "startup" }, bCtx);
+	const b = startWatchedSession("e2e-b", { title: "watched B" });
 	await waitFor(() => existsSync(state.meshSocketPath("e2e-b")));
 
 	// A subscribes to B through the real client path.
@@ -475,7 +489,7 @@ test("end to end: the subscribing session's own listener receives the steer noti
 	assert.equal(state.readSubscriptions("e2e-b").length, 1);
 
 	// B settles; A's listener delivers the notice as a steered user message.
-	bHandlers.get("agent_settled")({ type: "agent_settled", aborted: false }, bCtx);
+	b.handlers.get("agent_settled")({ type: "agent_settled", aborted: false }, b.ctx);
 	await waitFor(() => a.injections.length === 1);
 	assert.equal(a.injections.length, 1, "exactly one notice injected");
 	assert.match(
@@ -486,8 +500,32 @@ test("end to end: the subscribing session's own listener receives the steer noti
 	assert.deepEqual(state.readSubscriptions("e2e-b"), []);
 
 	// B quits: the subscription was consumed by the idle fire, so the exit
-	// transition fires nothing further.
-	await bHandlers.get("session_shutdown")({ reason: "quit" }, bCtx);
+	// transition fires nothing further. A's shutdown rides the after() net.
+	await b.handlers.get("session_shutdown")({ reason: "quit" }, b.ctx);
 	assert.equal(a.injections.length, 1, "no second notice");
-	aHandlers.get("session_shutdown")({ reason: "quit" }, aCtx);
+});
+
+test("a settle refreshes the registry record's title after a rename", () => {
+	const watched = startWatchedSession("rename-watched", { title: "before rename" });
+	try {
+		assert.equal(
+			state.readRegistry().find((peer) => peer.id === "rename-watched")?.title,
+			"before rename",
+		);
+		// A settle without a rename keeps the record untouched.
+		watched.handlers.get("agent_settled")({ type: "agent_settled", aborted: false }, watched.ctx);
+		assert.equal(
+			state.readRegistry().find((peer) => peer.id === "rename-watched")?.title,
+			"before rename",
+		);
+		// The auto-title (or a manual /name) lands mid-session: the next settle publishes it.
+		watched.pi.setSessionName("after rename");
+		watched.handlers.get("agent_settled")({ type: "agent_settled", aborted: false }, watched.ctx);
+		assert.equal(
+			state.readRegistry().find((peer) => peer.id === "rename-watched")?.title,
+			"after rename",
+		);
+	} finally {
+		shutDownWatchedSession(watched);
+	}
 });

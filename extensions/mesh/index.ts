@@ -73,6 +73,19 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 	};
 
 	/**
+	 * The registry snapshots the session name at session_start, but the name
+	 * can arrive later (the background auto-title after the first turn, or a
+	 * manual /name): each settle refreshes the own record's title so peers
+	 * see the rename within one transition, and the notice text built right
+	 * after it carries the fresh name too.
+	 */
+	const refreshOwnTitle = (sessionId: string): void => {
+		const record = readRegistry().find((peer) => peer.id === sessionId);
+		const title = pi.getSessionName() ?? "";
+		if (record && record.title !== title) upsertPeer({ ...record, title });
+	};
+
+	/**
 	 * Fire this session's pending idle/exit notices to every subscriber.
 	 * Exactly-once by construction: each sidecar entry is removed
 	 * synchronously at fire time, before any send completes, so a second
@@ -150,6 +163,7 @@ export function registerMesh(pi: ExtensionAPI, deps: MeshExtensionDeps = {}): vo
 	// The engine's final-idle signal: every settle is this session's next idle
 	// transition. The sends do not hold the settle boundary.
 	pi.on("agent_settled", (event, ctx) => {
+		refreshOwnTitle(ctx.sessionManager.getSessionId());
 		void Promise.allSettled(fireNotices(ctx.sessionManager.getSessionId(), "idle", event.aborted));
 	});
 
