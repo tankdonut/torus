@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 // Gateway outbound delivery: the DeliverySink over Telegram (topic-aware
-// sendMessage, inert-channel log fallback, reply routing, truncation) plus
+// sendMessage, inert-channel log fallback, reply routing, truncation,
+// message refs via the ref-returning send + deleteMessage) plus
 // the bridge reply-frame client on the session spawner. The transport is the
 // same injected-Bot pattern the telegram poller suite uses: a Bot whose API
 // is intercepted via bot.api.config.use, so every assert reads the exact
@@ -51,12 +52,12 @@ function config(overrides = {}) {
 }
 
 /** Bot whose API is intercepted in-process; records every call's method + payload. */
-function makeBot() {
+function makeBot(sendResult) {
 	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
 	const calls = [];
 	bot.api.config.use(async (_prev, method, payload) => {
 		calls.push({ method, payload });
-		return { ok: true, result: true };
+		return { ok: true, result: sendResult ?? true };
 	});
 	return { bot, calls };
 }
@@ -256,10 +257,19 @@ test("a bridge reply frame reaches delivery through the session reply client", a
 		await waitFor("the bridged reply to reach sendMessage", () => calls.length > 0);
 		assert.equal(calls[0].method, "sendMessage");
 		assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "bridged reply" });
-		client.sendInject("gateway inject smoke", "telegram dm from 000");
-		await waitFor("the inject frame to reach the bridge", () =>
+		client.sendInject("gateway inject smoke", {
+			channel: "telegram",
+			chatId: "000",
+			chatKind: "dm",
+			senderId: "000",
+			senderName: "operator",
+		});
+		await waitFor("the structured inject frame to reach the bridge", () =>
 			received.some(
-				(line) => line.includes('"type":"inject"') && line.includes("gateway inject smoke"),
+				(line) =>
+					line.includes('"type":"inject"') &&
+					line.includes("gateway inject smoke") &&
+					line.includes('"chatId":"000"'),
 			),
 		);
 	} finally {
@@ -311,4 +321,110 @@ test("an unresolvable target is skipped with a named line, never silently", asyn
 	});
 	assert.deepEqual(calls, []);
 	assert.match(output, /send skipped: target "not-a-topic"/);
+});
+
+test("a ref-returning send resolves the sent message ref the api reports", async () => {
+	const { bot, calls } = makeBot({
+		message_id: 4242,
+		date: 0,
+		chat: { id: Number(DM_CHAT), type: "private" },
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const ref = await delivery.send("queued notice");
+	assert.deepEqual(ref, { kind: "sent", chatId: DM_CHAT, messageId: 4242 });
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, "sendMessage");
+	assert.deepEqual(calls[0].payload, { chat_id: DM_CHAT, text: "queued notice" });
+});
+
+test("a ref-returning send to an unresolvable target resolves skipped with today's named line", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		const result = await delivery.send("summary", "not-a-topic");
+		assert.deepEqual(result, { kind: "skipped", reason: "unresolvable destination" });
+	});
+	assert.deepEqual(calls, []);
+	assert.ok(
+		output.includes(
+			'torus gateway delivery: send skipped: target "not-a-topic" is neither a numeric topic id nor a resolved topic name\n',
+		),
+		`expected today's exact skip line, got: ${output}`,
+	);
+});
+
+test("a failed ref-returning send logs one scrubbed line and still rejects", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		throw new Error(`sendMessage exploded (${TOKEN})`);
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		await assert.rejects(() => delivery.send("queued notice"), /sendMessage exploded/);
+	});
+	assert.equal(calls.length, 1);
+	assert.ok(
+		output.includes("torus gateway delivery: send failed: sendMessage exploded ([redacted])\n"),
+		`expected the exact scrubbed failure line, got: ${output}`,
+	);
+	assert.ok(!output.includes(TOKEN), "the bot token must never reach the log");
+});
+
+test("deleteMessage calls the api with the ref's chat and message ids", async () => {
+	const { bot, calls } = makeBot();
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	await delivery.deleteMessage({ chatId: DM_CHAT, messageId: 4242 });
+	assert.deepEqual(calls, [
+		{ method: "deleteMessage", payload: { chat_id: DM_CHAT, message_id: 4242 } },
+	]);
+});
+
+test("deleting an already-gone message logs one scrubbed line and does not throw", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		throw new Error(`Bad Request: message to delete not found (${TOKEN})`);
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	const output = await captureOutput(async () => {
+		await delivery.deleteMessage({ chatId: DM_CHAT, messageId: 4242 });
+	});
+	assert.deepEqual(calls, [
+		{ method: "deleteMessage", payload: { chat_id: DM_CHAT, message_id: 4242 } },
+	]);
+	assert.ok(
+		output.includes(
+			"torus gateway delivery: message delete failed: Bad Request: message to delete not found ([redacted])\n",
+		),
+		`expected one scrubbed delete-failure line, got: ${output}`,
+	);
+	assert.ok(!output.includes(TOKEN), "the bot token must never reach the log");
+});
+
+test("announce stays fire-and-forget: it returns before the intercepted send settles", async () => {
+	const bot = new Bot(TOKEN, { botInfo: BOT_INFO });
+	const calls = [];
+	let settled = false;
+	let release;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	bot.api.config.use(async (_prev, method, payload) => {
+		calls.push({ method, payload });
+		await gate;
+		settled = true;
+		return { ok: true, result: true };
+	});
+	const delivery = startTelegramDelivery({ config: config(), api: bot });
+	// The `=== undefined` pin fails if the sink ever turns async: fire-and-forget is the contract.
+	assert.equal(delivery.announce("detached summary"), undefined);
+	await flush();
+	assert.equal(calls.length, 1);
+	assert.ok(!settled);
+	release();
+	await flush();
+	assert.ok(settled);
 });

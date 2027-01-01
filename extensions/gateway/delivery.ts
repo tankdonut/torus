@@ -40,6 +40,13 @@
  * fallback; a send without a callback registry would produce buttons that
  * answer nothing, so it is skipped with a named line instead.
  *
+ * Message refs: the handle's ref-returning `send` resolves the target the
+ * same way the sink path does, then awaits the grammY Message so the caller
+ * holds the delivery's coordinates and can `deleteMessage(ref)` later.
+ * Skips resolve with a named reason instead; send failures keep the sink
+ * path's surfaces — one scrubbed stderr line, then the rejection carries
+ * to the awaiting caller.
+ *
  * Fail-closed discipline: the sink seam is synchronous, so sends run
  * detached — a rejected send surfaces as a named stderr line (the same
  * background-failure discipline the scheduler and the poller use), never a
@@ -124,6 +131,21 @@ export interface TelegramDeliveryOptions {
 	approvalsTimeoutMs?: number;
 }
 
+/** A delivered message's coordinates: the ref `deleteMessage` takes. */
+export interface MessageRef {
+	chatId: string;
+	messageId: number;
+}
+
+/**
+ * One ref-returning send's outcome: the delivered message's ref — what a
+ * later `deleteMessage` call needs — or a named skip (unresolvable
+ * destination, inert channel). Send failures are not skips: they keep the
+ * sink path's surfaces (one scrubbed stderr line, then the rejection).
+ */
+export type SendResult =
+	{ kind: "sent"; chatId: string; messageId: number } | { kind: "skipped"; reason: string };
+
 /**
  * The gateway's outbound delivery handle: the scheduler's `DeliverySink`
  * over Telegram plus the route bridge reply frames take.
@@ -150,6 +172,19 @@ export interface TelegramDeliveryHandle extends DeliverySink {
 	 * deadline.
 	 */
 	waitForCallback(correlationId: string, timeoutMs?: number): Promise<CallbackOutcome> | undefined;
+	/**
+	 * Send one message to a target (same resolution as the sink path) and
+	 * resolve the delivered message's ref, so a later step can delete it.
+	 * A skip resolves with a named reason; a send failure keeps the sink's
+	 * failure surfaces — one scrubbed stderr line, then rejection.
+	 */
+	send(text: string, target?: string): Promise<SendResult>;
+	/**
+	 * Delete one previously delivered message by ref. Never throws: a
+	 * Telegram-side failure (the message already gone, an unknown message)
+	 * surfaces as one scrubbed stderr line and the promise resolves anyway.
+	 */
+	deleteMessage(ref: MessageRef): Promise<void>;
 }
 
 /** One resolved outbound destination: the chat, plus the topic thread when target is a topic. */
@@ -209,6 +244,11 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 				return undefined;
 			},
 			waitForCallback: () => undefined,
+			send: (_text, _target) => {
+				log("send skipped: channel inert");
+				return Promise.resolve({ kind: "skipped", reason: "channel inert" });
+			},
+			deleteMessage: () => Promise.resolve(),
 		};
 	}
 
@@ -216,19 +256,60 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 	// Belt-and-braces token redaction on top of grammY's default.
 	const scrub = (text: string): string => text.split(token).join("[redacted]");
 
-	function send(destination: Destination, text: string, markup?: InlineKeyboardMarkup): void {
+	/** One outbound sendMessage: truncation, thread/markup options, the API call. */
+	function dispatch(destination: Destination, text: string, markup?: InlineKeyboardMarkup) {
 		const payload = truncate(text);
 		const options: { message_thread_id?: number; reply_markup?: InlineKeyboardMarkup } = {};
 		if (destination.threadId !== undefined) options.message_thread_id = destination.threadId;
 		if (markup !== undefined) options.reply_markup = markup;
+		return bot.api.sendMessage(destination.chatId, payload, options);
+	}
+
+	function send(destination: Destination, text: string, markup?: InlineKeyboardMarkup): void {
 		try {
-			void bot.api.sendMessage(destination.chatId, payload, options).catch((error: unknown) => {
+			void dispatch(destination, text, markup).catch((error: unknown) => {
 				const message = error instanceof Error ? error.message : String(error);
 				log(`send failed: ${scrub(message)}`);
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			log(`send failed: ${scrub(message)}`);
+		}
+	}
+
+	/**
+	 * The ref-returning send: the sink path's destination resolution and
+	 * truncation, but the grammY Message is awaited so the caller holds the
+	 * delivery's coordinates. A skip resolves with a named reason; a send
+	 * failure keeps the sink's surfaces — one scrubbed stderr line, then
+	 * the rejection carries.
+	 */
+	async function sendRef(text: string, target?: string): Promise<SendResult> {
+		const destination = resolveDestination(target);
+		if (destination === undefined) {
+			return { kind: "skipped", reason: "unresolvable destination" };
+		}
+		try {
+			const message = await dispatch(destination, text);
+			return { kind: "sent", chatId: destination.chatId, messageId: message.message_id };
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log(`send failed: ${scrub(message)}`);
+			throw error;
+		}
+	}
+
+	/**
+	 * Delete one previously delivered message by ref. Never throws: a
+	 * Telegram-side failure — the message already gone, an unknown message —
+	 * surfaces as one scrubbed stderr line and the promise resolves anyway.
+	 */
+	async function deleteMessage(ref: MessageRef): Promise<void> {
+		try {
+			await bot.api.deleteMessage(ref.chatId, ref.messageId);
+		} catch (error) {
+			const cause = error instanceof Error ? error.message : String(error);
+			log(`message delete failed: ${scrub(cause)}`);
 		}
 	}
 
@@ -332,5 +413,7 @@ export function startTelegramDelivery(options: TelegramDeliveryOptions): Telegra
 		deliverReply,
 		sendWithButtons,
 		waitForCallback,
+		send: sendRef,
+		deleteMessage,
 	};
 }
