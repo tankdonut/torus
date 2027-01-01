@@ -111,10 +111,11 @@ export interface GatewaySessionHandle {
 	stderrText: () => string;
 	/**
 	 * Sends an inject frame to the live bridge connection (inbound user text
-	 * from the channel). Drops with a named line when the client is not
-	 * connected; the session's next inject starts the next turn.
+	 * from the channel, with its structured source metadata). Drops with a
+	 * named line when the client is not connected; the session's next inject
+	 * starts the next turn.
 	 */
-	sendInject: (text: string, source?: string) => void;
+	sendInject: (text: string, source?: InjectSource) => void;
 	stop: () => Promise<void>;
 }
 
@@ -389,6 +390,22 @@ export async function routeApprovalRequest(
 }
 
 /**
+ * The structured source metadata one inject frame carries, mirrored from
+ * `extensions/gateway-agent/index.ts` (cross-entry imports are barred):
+ * same shape, hand-kept in lockstep — a change there is a change here.
+ */
+export interface InjectSource {
+	channel: "telegram";
+	chatId: string;
+	chatKind: "dm" | "group";
+	senderId: string;
+	senderName: string;
+	topicId?: string;
+	messageId?: string;
+	accountId?: string;
+}
+
+/**
  * Encode one inject frame as an NDJSON line, mirroring the bridge's fail-fast
  * sender discipline: an over-cap frame throws instead of shipping something
  * the session must drop.
@@ -396,7 +413,7 @@ export async function routeApprovalRequest(
 export function encodeInjectFrame(frame: {
 	type: "inject";
 	text: string;
-	source?: string;
+	source?: InjectSource;
 }): string {
 	const json = JSON.stringify(frame);
 	if (Buffer.byteLength(json, "utf8") > BRIDGE_FRAME_CAP) {
@@ -417,7 +434,7 @@ export function connectBridgeReplies(
 	socketPath: string,
 	onReply: (text: string) => void,
 	handlers: BridgeReplyClientHandlers = {},
-): { close(): void; sendInject(text: string, source?: string): void } {
+): { close(): void; sendInject(text: string, source?: InjectSource): void } {
 	let closed = false;
 	let socket: net.Socket | undefined;
 	let retry: NodeJS.Timeout | undefined;
@@ -466,7 +483,7 @@ export function connectBridgeReplies(
 	};
 	attempt();
 
-	const sendInject = (text: string, source?: string): void => {
+	const sendInject = (text: string, source?: InjectSource): void => {
 		if (socket === undefined) {
 			process.stderr.write("torus gateway: inject dropped (bridge socket not connected)\n");
 			return;
@@ -650,9 +667,11 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 		stderrText: () => stderrText,
 		sendInject:
 			bridgeClient === undefined
-				? (text: string, source?: string) => {
+				? (text: string, source?: InjectSource) => {
+						const label =
+							source === undefined ? "none" : `telegram ${source.chatKind} from ${source.chatId}`;
 						process.stderr.write(
-							`torus gateway: inject dropped (no bridge client; text: ${text.length} chars, source: ${source ?? "none"})\n`,
+							`torus gateway: inject dropped (no bridge client; text: ${text.length} chars, source: ${label})\n`,
 						);
 					}
 				: bridgeClient.sendInject,

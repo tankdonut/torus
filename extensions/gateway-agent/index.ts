@@ -4,7 +4,7 @@
  * The in-session half of the gateway channel: a gateway-spawned agent session
  * owns a Unix-socket listener that the gateway process holds one persistent
  * client connection to. Inbound `inject` frames carry user text plus its
- * source label and are delivered through `pi.sendUserMessage` with the
+ * structured source and are delivered through `pi.sendUserMessage` with the
  * default delivery (an idle session starts a turn); when the turn settles,
  * the captured final assistant text is posted back to the injecting
  * connection as a `reply` frame. `GATEWAY_BRIDGE_SOCKET` names the socket:
@@ -66,13 +66,48 @@ export const PLATFORM_SUPPORT: PlatformSupport = {
 export const SIZE_CAP = 32768;
 
 /**
+ * The structured source metadata of one injected message: where it came
+ * from and who sent it. The gateway composes it from the channel's own
+ * inbound update; the session validates it and carries it for the routing
+ * decisions the delivery wiring makes.
+ */
+export interface InjectSource {
+	/** Channel discriminator; the bridge carries exactly one channel today. */
+	channel: "telegram";
+	/** Channel id of the chat the message arrived in. */
+	chatId: string;
+	/** `"dm"` for private chats, `"group"` for groups and supergroups. */
+	chatKind: "dm" | "group";
+	/** Channel id of the sender. */
+	senderId: string;
+	/** Best-effort display name of the sender. */
+	senderName: string;
+	/** Topic id inside the chat, when the message carries one. */
+	topicId?: string;
+	/** Channel id of the message, when the channel assigned one. */
+	messageId?: string;
+	/** Gateway account the message arrived on, when one exists. */
+	accountId?: string;
+}
+
+/** The chat destination the reply-style frames route to. */
+export type FrameTarget = {
+	/** Channel id of the destination chat. */
+	chatId: string;
+	/** Topic id inside that chat, when the destination is a topic. */
+	topicId?: string;
+};
+
+/**
  * The gateway bridge's wire frames. Inbound (gateway → session): `inject`
- * with the user text and the channel source label, and `decision` with an
+ * with the user text and its structured source, and `decision` with an
  * approval verdict whose `correlationId` echoes the toolCallId the session
  * sent (the session holds no other correlation handle; the gateway's
  * internal store and callback ids never cross the bridge). Outbound
- * (session → gateway): `reply` with the settled assistant text, and
- * `approval` asking the gateway to post one approval card.
+ * (session → gateway): `reply` with the settled assistant text and its
+ * optional routing target, `progress` run-along frames, `react` emoji
+ * confirmations, `media` deliveries, and `approval` asking the gateway to
+ * post one approval card.
  *
  * This union is mirrored by the gateway-side bridge client in
  * `extensions/gateway/session.ts` — cross-entry imports are barred, so the
@@ -80,8 +115,35 @@ export const SIZE_CAP = 32768;
  * cap, and a change here is a change there.
  */
 export type GatewayFrame =
-	| { type: "inject"; text: string; source?: string }
-	| { type: "reply"; text: string }
+	| {
+			type: "inject";
+			text: string;
+			source?: InjectSource;
+			deliverAs?: "steer" | "followUp";
+	  }
+	| {
+			type: "reply";
+			text: string;
+			target?: FrameTarget;
+			silent?: boolean;
+			replyToMessageId?: string;
+	  }
+	| {
+			type: "progress";
+			kind: "start" | "tool" | "plan" | "headline" | "wait" | "finalize";
+			label?: string;
+			text?: string;
+			args?: string;
+	  }
+	| { type: "react"; emoji: string; messageId: string; target?: FrameTarget }
+	| {
+			type: "media";
+			kind: "photo" | "document" | "voice";
+			path?: string;
+			url?: string;
+			caption?: string;
+			target?: FrameTarget;
+	  }
 	| {
 			type: "approval";
 			card: ApprovalCard;
@@ -139,6 +201,77 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Validate the inject frame's structured source: the telegram channel
+ * discriminator, the chat and sender identity strings it routes on, and
+ * the optional topic/message/account ids. Absent optional fields stay
+ * absent on the reconstructed frame.
+ */
+function validateInjectSource(value: unknown): InjectSource | undefined {
+	if (value === undefined) return undefined;
+	if (!isRecord(value)) throw new Error("inject frame source must be a source object");
+	const channel = value["channel"];
+	if (channel !== "telegram") {
+		throw new Error('inject frame source channel must be "telegram"');
+	}
+	const chatId = value["chatId"];
+	if (typeof chatId !== "string" || chatId.length === 0) {
+		throw new Error("inject frame source requires a non-empty chatId");
+	}
+	const chatKind = value["chatKind"];
+	if (chatKind !== "dm" && chatKind !== "group") {
+		throw new Error('inject frame source chatKind must be "dm" or "group"');
+	}
+	const senderId = value["senderId"];
+	if (typeof senderId !== "string" || senderId.length === 0) {
+		throw new Error("inject frame source requires a non-empty senderId");
+	}
+	const senderName = value["senderName"];
+	if (typeof senderName !== "string") {
+		throw new Error("inject frame source senderName must be a string");
+	}
+	const topicId = value["topicId"];
+	if (topicId !== undefined && typeof topicId !== "string") {
+		throw new Error("inject frame source topicId must be a string");
+	}
+	const messageId = value["messageId"];
+	if (messageId !== undefined && typeof messageId !== "string") {
+		throw new Error("inject frame source messageId must be a string");
+	}
+	const accountId = value["accountId"];
+	if (accountId !== undefined && typeof accountId !== "string") {
+		throw new Error("inject frame source accountId must be a string");
+	}
+	return {
+		channel,
+		chatId,
+		chatKind,
+		senderId,
+		senderName,
+		...(topicId === undefined ? {} : { topicId }),
+		...(messageId === undefined ? {} : { messageId }),
+		...(accountId === undefined ? {} : { accountId }),
+	};
+}
+
+/**
+ * Validate the shared routing target the reply-style frames carry: the
+ * destination chat id plus its optional topic id.
+ */
+function validateFrameTarget(value: unknown, frame: string): FrameTarget | undefined {
+	if (value === undefined) return undefined;
+	if (!isRecord(value)) throw new Error(`${frame} frame target must be a target object`);
+	const chatId = value["chatId"];
+	if (typeof chatId !== "string" || chatId.length === 0) {
+		throw new Error(`${frame} frame target requires a non-empty chatId`);
+	}
+	const topicId = value["topicId"];
+	if (topicId !== undefined && typeof topicId !== "string") {
+		throw new Error(`${frame} frame target topicId must be a string`);
+	}
+	return { chatId, ...(topicId === undefined ? {} : { topicId }) };
+}
+
 function validateFrame(parsed: unknown): GatewayFrame {
 	if (!isRecord(parsed)) throw new Error("frame must be a JSON object");
 	const type = parsed["type"];
@@ -148,16 +281,118 @@ function validateFrame(parsed: unknown): GatewayFrame {
 			if (typeof text !== "string" || text.length === 0) {
 				throw new Error("inject frame requires non-empty text");
 			}
-			const source = parsed["source"];
-			if (source !== undefined && typeof source !== "string") {
-				throw new Error("inject frame source must be a string");
+			const source = validateInjectSource(parsed["source"]);
+			const deliverAs = parsed["deliverAs"];
+			if (deliverAs !== undefined && deliverAs !== "steer" && deliverAs !== "followUp") {
+				throw new Error('inject frame deliverAs must be "steer" or "followUp"');
 			}
-			return source === undefined ? { type: "inject", text } : { type: "inject", text, source };
+			return {
+				type: "inject",
+				text,
+				...(source === undefined ? {} : { source }),
+				...(deliverAs === undefined ? {} : { deliverAs }),
+			};
 		}
 		case "reply": {
 			const text = parsed["text"];
 			if (typeof text !== "string") throw new Error("reply frame requires text");
-			return { type: "reply", text };
+			const target = validateFrameTarget(parsed["target"], "reply");
+			const silent = parsed["silent"];
+			if (silent !== undefined && typeof silent !== "boolean") {
+				throw new Error("reply frame silent must be a boolean");
+			}
+			const replyToMessageId = parsed["replyToMessageId"];
+			if (replyToMessageId !== undefined && typeof replyToMessageId !== "string") {
+				throw new Error("reply frame replyToMessageId must be a string");
+			}
+			return {
+				type: "reply",
+				text,
+				...(target === undefined ? {} : { target }),
+				...(silent === undefined ? {} : { silent }),
+				...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+			};
+		}
+		case "progress": {
+			const kind = parsed["kind"];
+			if (
+				kind !== "start" &&
+				kind !== "tool" &&
+				kind !== "plan" &&
+				kind !== "headline" &&
+				kind !== "wait" &&
+				kind !== "finalize"
+			) {
+				throw new Error(
+					'progress frame kind must be "start", "tool", "plan", "headline", "wait", or "finalize"',
+				);
+			}
+			const label = parsed["label"];
+			if (label !== undefined && typeof label !== "string") {
+				throw new Error("progress frame label must be a string");
+			}
+			const text = parsed["text"];
+			if (text !== undefined && typeof text !== "string") {
+				throw new Error("progress frame text must be a string");
+			}
+			const args = parsed["args"];
+			if (args !== undefined && typeof args !== "string") {
+				throw new Error("progress frame args must be a string");
+			}
+			return {
+				type: "progress",
+				kind,
+				...(label === undefined ? {} : { label }),
+				...(text === undefined ? {} : { text }),
+				...(args === undefined ? {} : { args }),
+			};
+		}
+		case "react": {
+			const emoji = parsed["emoji"];
+			if (typeof emoji !== "string" || emoji.length === 0) {
+				throw new Error("react frame requires a non-empty emoji");
+			}
+			const messageId = parsed["messageId"];
+			if (typeof messageId !== "string" || messageId.length === 0) {
+				throw new Error("react frame requires a non-empty messageId");
+			}
+			const target = validateFrameTarget(parsed["target"], "react");
+			return {
+				type: "react",
+				emoji,
+				messageId,
+				...(target === undefined ? {} : { target }),
+			};
+		}
+		case "media": {
+			const kind = parsed["kind"];
+			if (kind !== "photo" && kind !== "document" && kind !== "voice") {
+				throw new Error('media frame kind must be "photo", "document", or "voice"');
+			}
+			const mediaPath = parsed["path"];
+			if (mediaPath !== undefined && typeof mediaPath !== "string") {
+				throw new Error("media frame path must be a string");
+			}
+			const url = parsed["url"];
+			if (url !== undefined && typeof url !== "string") {
+				throw new Error("media frame url must be a string");
+			}
+			if ((mediaPath === undefined) === (url === undefined)) {
+				throw new Error("media frame requires exactly one of path or url");
+			}
+			const caption = parsed["caption"];
+			if (caption !== undefined && typeof caption !== "string") {
+				throw new Error("media frame caption must be a string");
+			}
+			const target = validateFrameTarget(parsed["target"], "media");
+			return {
+				type: "media",
+				kind,
+				...(mediaPath === undefined ? {} : { path: mediaPath }),
+				...(url === undefined ? {} : { url }),
+				...(caption === undefined ? {} : { caption }),
+				...(target === undefined ? {} : { target }),
+			};
 		}
 		case "approval": {
 			const card = parsed["card"];

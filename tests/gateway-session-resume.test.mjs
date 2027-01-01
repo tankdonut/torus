@@ -261,7 +261,19 @@ const spawnScoped = (fixture, sessionDir) => {
 const injectAndAwaitReply = async (fixture, text) => {
 	await waitFor("the bridge socket to bind", () => existsSync(fixture.socketPath), 20_000);
 	const client = await connect(fixture.socketPath);
-	client.write(bridge.encodeFrame({ type: "inject", text, source: "resume-test" }));
+	client.write(
+		bridge.encodeFrame({
+			type: "inject",
+			text,
+			source: {
+				channel: "telegram",
+				chatId: "42",
+				chatKind: "dm",
+				senderId: "7",
+				senderName: "Ada",
+			},
+		}),
+	);
 	const [reply] = await readFrames(client, 1, 20_000);
 	assert.deepEqual(reply, { type: "reply", text: "ok" });
 	client.destroy();

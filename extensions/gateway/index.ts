@@ -164,14 +164,13 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	const telegram = startTelegram({
 		config,
 		onInbound: (update) => {
-			const summary = `telegram ${update.source.chatKind} from ${update.source.chatId}`;
 			if (session === undefined) {
 				process.stderr.write(
-					`torus gateway: inbound ${summary} dropped (session not started yet)\n`,
+					`torus gateway: inbound telegram ${update.source.chatKind} from ${update.source.chatId} dropped (session not started yet)\n`,
 				);
 				return;
 			}
-			session.sendInject(update.text, summary);
+			session.sendInject(update.text, update.source);
 		},
 	});
 	if (telegram.inert) return { telegram };

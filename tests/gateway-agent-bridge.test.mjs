@@ -185,9 +185,18 @@ function startMockBridge(socketPath) {
 	};
 }
 
+/** A minimal valid structured inject source; tests spread it to vary fields. */
+const TG_SOURCE = {
+	channel: "telegram",
+	chatId: "42",
+	chatKind: "dm",
+	senderId: "7",
+	senderName: "Ada",
+};
+
 test("framing mirrors the mesh protocol's cap and decode discipline", () => {
 	assert.equal(bridge.SIZE_CAP, meshProtocol.SIZE_CAP, "the bridge reuses the mesh size cap");
-	const frame = { type: "inject", text: "hello", source: "discord" };
+	const frame = { type: "inject", text: "hello", source: { ...TG_SOURCE, chatKind: "group" } };
 	assert.equal(bridge.encodeFrame(frame), `${JSON.stringify(frame)}\n`);
 	assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(frame)), frame);
 	// Unknown extra fields are dropped (forward compatibility).
@@ -205,6 +214,211 @@ test("framing mirrors the mesh protocol's cap and decode discipline", () => {
 	assert.throws(() => bridge.decodeFrame("{nope"), /malformed frame JSON/);
 	assert.throws(() => bridge.decodeFrame(`{"type":"teleport"}`), /unknown frame type/);
 	assert.throws(() => bridge.decodeFrame(`{"type":"inject","text":""}`), /non-empty text/);
+});
+
+test("the inject source is a structured telegram object that round-trips with every optional field set", () => {
+	const source = {
+		...TG_SOURCE,
+		chatKind: "group",
+		topicId: "9",
+		messageId: "m-1",
+		accountId: "acct-1",
+	};
+	const frame = { type: "inject", text: "hi", source, deliverAs: "steer" };
+	assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(frame)), frame);
+	// A minimal source round-trips without inventing keys.
+	assert.deepEqual(
+		bridge.decodeFrame(bridge.encodeFrame({ type: "inject", text: "hi", source: TG_SOURCE })),
+		{
+			type: "inject",
+			text: "hi",
+			source: TG_SOURCE,
+		},
+	);
+	// The source stays optional: a bare inject still validates.
+	assert.deepEqual(bridge.decodeFrame(`{"type":"inject","text":"hi"}`), {
+		type: "inject",
+		text: "hi",
+	});
+});
+
+test("inject source validation rejects missing or mistyped identity fields", () => {
+	const cases = [
+		[{ chatKind: "dm", senderId: "7", senderName: "Ada" }, /channel must be "telegram"/],
+		[{ ...TG_SOURCE, channel: "discord" }, /channel must be "telegram"/],
+		[{ ...TG_SOURCE, chatId: undefined }, /chatId/],
+		[{ ...TG_SOURCE, chatId: "" }, /chatId/],
+		[{ ...TG_SOURCE, chatKind: undefined }, /chatKind/],
+		[{ ...TG_SOURCE, chatKind: "channel" }, /chatKind/],
+		[{ ...TG_SOURCE, senderId: undefined }, /senderId/],
+		[{ ...TG_SOURCE, senderName: undefined }, /senderName/],
+		[{ ...TG_SOURCE, senderName: 7 }, /senderName/],
+		[{ ...TG_SOURCE, topicId: 9 }, /topicId/],
+		[{ ...TG_SOURCE, messageId: 1 }, /messageId/],
+		[{ ...TG_SOURCE, accountId: 1 }, /accountId/],
+		["telegram dm from 42", /source/],
+		[42, /source/],
+	];
+	for (const [source, pattern] of cases) {
+		assert.throws(
+			() => bridge.decodeFrame(JSON.stringify({ type: "inject", text: "hi", source })),
+			pattern,
+			`expected ${JSON.stringify(source)} to be rejected`,
+		);
+	}
+});
+
+test("inject deliverAs accepts steer and followUp and rejects anything else", () => {
+	for (const deliverAs of ["steer", "followUp"]) {
+		assert.deepEqual(
+			bridge.decodeFrame(JSON.stringify({ type: "inject", text: "hi", deliverAs })),
+			{
+				type: "inject",
+				text: "hi",
+				deliverAs,
+			},
+		);
+	}
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"inject","text":"hi","deliverAs":"now"}`),
+		/deliverAs/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"inject","text":"hi","deliverAs":1}`),
+		/deliverAs/,
+	);
+});
+
+test("reply frames carry a routing target, silent, and replyToMessageId", () => {
+	const frame = {
+		type: "reply",
+		text: "done",
+		target: { chatId: "42", topicId: "9" },
+		silent: true,
+		replyToMessageId: "m-1",
+	};
+	assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(frame)), frame);
+	assert.deepEqual(
+		bridge.decodeFrame(
+			JSON.stringify({ type: "reply", text: "done", target: { chatId: "42" }, silent: false }),
+		),
+		{ type: "reply", text: "done", target: { chatId: "42" }, silent: false },
+	);
+	// Plain replies (today's shape) still validate.
+	assert.deepEqual(bridge.decodeFrame(`{"type":"reply","text":"hi"}`), {
+		type: "reply",
+		text: "hi",
+	});
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"reply","text":"x","target":{}}`),
+		/target requires a non-empty chatId/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"reply","text":"x","target":{"chatId":42}}`),
+		/target requires a non-empty chatId/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"reply","text":"x","target":"42"}`),
+		/target must be a target object/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"reply","text":"x","target":{"chatId":"42","topicId":9}}`),
+		/topicId/,
+	);
+	assert.throws(() => bridge.decodeFrame(`{"type":"reply","text":"x","silent":"yes"}`), /silent/);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"reply","text":"x","replyToMessageId":7}`),
+		/replyToMessageId/,
+	);
+});
+
+test("progress frames validate the six kinds and their optional strings", () => {
+	for (const kind of ["start", "tool", "plan", "headline", "wait", "finalize"]) {
+		const frame = { type: "progress", kind, label: "L", text: "T", args: "A" };
+		assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(frame)), frame);
+		assert.deepEqual(bridge.decodeFrame(JSON.stringify({ type: "progress", kind })), {
+			type: "progress",
+			kind,
+		});
+	}
+	assert.throws(() => bridge.decodeFrame(`{"type":"progress"}`), /progress frame kind/);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"progress","kind":"stop"}`),
+		/progress frame kind/,
+	);
+	assert.throws(() => bridge.decodeFrame(`{"type":"progress","kind":"tool","label":1}`), /label/);
+	assert.throws(() => bridge.decodeFrame(`{"type":"progress","kind":"tool","text":1}`), /text/);
+	assert.throws(() => bridge.decodeFrame(`{"type":"progress","kind":"tool","args":1}`), /args/);
+});
+
+test("react frames require emoji and messageId and carry an optional target", () => {
+	assert.deepEqual(bridge.decodeFrame(`{"type":"react","emoji":"👍","messageId":"m-1"}`), {
+		type: "react",
+		emoji: "👍",
+		messageId: "m-1",
+	});
+	const frame = {
+		type: "react",
+		emoji: "🎯",
+		messageId: "m-2",
+		target: { chatId: "42", topicId: "9" },
+	};
+	assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(frame)), frame);
+	assert.throws(() => bridge.decodeFrame(`{"type":"react","messageId":"m-1"}`), /emoji/);
+	assert.throws(() => bridge.decodeFrame(`{"type":"react","emoji":"👍"}`), /messageId/);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"react","emoji":"👍","messageId":"m-1","target":{}}`),
+		/target/,
+	);
+});
+
+test("media frames require a known kind and exactly one of path or url", () => {
+	const pathOnly = {
+		type: "media",
+		kind: "photo",
+		path: "/tmp/x.jpg",
+		caption: "cap",
+		target: { chatId: "42" },
+	};
+	assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(pathOnly)), pathOnly);
+	const urlOnly = { type: "media", kind: "document", url: "https://example.org/x.pdf" };
+	assert.deepEqual(bridge.decodeFrame(bridge.encodeFrame(urlOnly)), urlOnly);
+	assert.deepEqual(bridge.decodeFrame(`{"type":"media","kind":"voice","path":"/tmp/x.ogg"}`), {
+		type: "media",
+		kind: "voice",
+		path: "/tmp/x.ogg",
+	});
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"media","kind":"photo"}`),
+		/exactly one of path or url/,
+	);
+	assert.throws(
+		() =>
+			bridge.decodeFrame(
+				`{"type":"media","kind":"photo","path":"/a","url":"https://example.org/a"}`,
+			),
+		/exactly one of path or url/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"media","kind":"sticker","path":"/a"}`),
+		/media frame kind/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"media","kind":"photo","path":1}`),
+		/path must be a string/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"media","kind":"photo","url":1}`),
+		/url must be a string/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"media","kind":"photo","path":"/a","caption":1}`),
+		/caption/,
+	);
+	assert.throws(
+		() => bridge.decodeFrame(`{"type":"media","kind":"photo","path":"/a","target":{}}`),
+		/target/,
+	);
 });
 
 test("the bridge is registered in pi.extensions", () => {
@@ -230,7 +444,7 @@ test("inject delivers through sendUserMessage; the settled assistant text return
 	);
 
 	const client = await connect(socketPath);
-	client.write(bridge.encodeFrame({ type: "inject", text: "INJECT-ONE", source: "unit" }));
+	client.write(bridge.encodeFrame({ type: "inject", text: "INJECT-ONE", source: TG_SOURCE }));
 	await waitFor("the inject to deliver", () => mock.sent.length > 0);
 	assert.deepEqual(mock.sent, ["INJECT-ONE"]);
 
@@ -315,6 +529,72 @@ test("a bad frame closes only its own connection; the listener keeps serving", a
 
 	good.destroy();
 	mock.shutdown();
+});
+
+test("the gateway sender's structured inject source round-trips a real socket into the session decoder", async () => {
+	// The gateway-side sender (connectBridgeReplies) writes the wire frame a
+	// raw socket peer receives; the session side's own decoder must accept
+	// those bytes unchanged.
+	const lines = [];
+	let connected = false;
+	const server = net.createServer((socket) => {
+		connected = true;
+		let buf = "";
+		socket.on("data", (chunk) => {
+			buf += chunk.toString("utf8");
+			let index = buf.indexOf("\n");
+			while (index !== -1) {
+				lines.push(buf.slice(0, index));
+				buf = buf.slice(index + 1);
+				index = buf.indexOf("\n");
+			}
+		});
+	});
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-e.sock`);
+	await new Promise((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(socketPath, resolve);
+	});
+	const client = gatewaySession.connectBridgeReplies(socketPath, () => {});
+	try {
+		await waitFor("the gateway client to connect", () => connected);
+		client.sendInject("SOURCE-ROUNDTRIP", { ...TG_SOURCE, topicId: "9", messageId: "m-1" });
+		await waitFor("the inject frame to arrive", () => lines.length > 0);
+		const frame = bridge.decodeFrame(lines[0]);
+		assert.deepEqual(frame, {
+			type: "inject",
+			text: "SOURCE-ROUNDTRIP",
+			source: { ...TG_SOURCE, topicId: "9", messageId: "m-1" },
+		});
+	} finally {
+		client.close();
+		server.close();
+		rmSync(socketPath, { force: true });
+	}
+});
+
+test("a malformed media frame closes only its own connection; the listener keeps serving", async () => {
+	const socketPath = path.join(tmpdir(), `torus-gab-${process.pid}-f.sock`);
+	const mock = startMockBridge(socketPath);
+	await mock.sessionStart();
+	try {
+		const bad = await connect(socketPath);
+		bad.write(
+			`${JSON.stringify({ type: "media", kind: "photo", path: "/a", url: "https://example.org/a" })}\n`,
+		);
+		await waitClosed(bad);
+
+		const good = await connect(socketPath);
+		try {
+			good.write(bridge.encodeFrame({ type: "inject", text: "MEDIA-STILL-UP", source: TG_SOURCE }));
+			await waitFor("the post-media inject to deliver", () => mock.sent.length > 0);
+			assert.deepEqual(mock.sent, ["MEDIA-STILL-UP"]);
+		} finally {
+			good.destroy();
+		}
+	} finally {
+		mock.shutdown();
+	}
 });
 
 test("an aborted run posts no reply; a reply whose client left mid-turn is dropped and the next connect works", async () => {
@@ -434,7 +714,7 @@ test("live engine: inject reaches the transcript as a user message and the settl
 	try {
 		await waitFor("the bridge socket to bind", () => existsSync(socketPath), 20_000);
 		const client = await connect(socketPath);
-		client.write(bridge.encodeFrame({ type: "inject", text: MARKER, source: "live-test" }));
+		client.write(bridge.encodeFrame({ type: "inject", text: MARKER, source: TG_SOURCE }));
 		const [reply] = await readFrames(client, 1, 20_000);
 		assert.deepEqual(reply, { type: "reply", text: "ok" });
 		client.destroy();
