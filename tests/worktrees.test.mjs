@@ -205,6 +205,33 @@ test("a multi-commit squash keeps the series wrapper listing the squashed commit
 	assert.match(log, /\bm2\b/);
 });
 
+test("a squash after a rebase that drops an already-upstream commit counts the surviving series", async () => {
+	assert.equal((await performCreate(repo, "feat/dropped")).ok, true);
+	const wt = worktreePath(repo, "feat/dropped");
+	writeFileSync(path.join(repo, "drop.txt"), "drop\n");
+	commitAll(repo, "upstream drop");
+	writeFileSync(path.join(wt, "drop.txt"), "drop\n");
+	commitAll(wt, "duplicate drop");
+	writeFileSync(path.join(wt, "r1.txt"), "1\n");
+	commitAll(wt, "real one");
+	writeFileSync(path.join(wt, "r2.txt"), "2\n");
+	commitAll(wt, "real two");
+
+	const merge = await performMerge(repo, "feat/dropped", {
+		strategy: "squash",
+		subject: "feat: dropped",
+	});
+	assert.equal(merge.ok, true, JSON.stringify(merge));
+
+	const log = sh(repo, ["log", "--format=%B", "-1"]).stdout;
+	assert.match(log, /feat: dropped/);
+	assert.match(log, /Squash of feat\/dropped \(2 commits\)/, "count from the post-rebase series");
+	assert.ok(!log.includes("(3 commits)"), "not the pre-rebase count");
+	assert.match(log, /real one/);
+	assert.match(log, /real two/);
+	assert.ok(!log.includes("duplicate drop"), "the dropped commit is not listed");
+});
+
 test("ff merge preserves the commit series verbatim", async () => {
 	assert.equal((await performCreate(repo, "feat/series")).ok, true);
 	const wt = worktreePath(repo, "feat/series");
