@@ -5,9 +5,14 @@
  * `extensions/gateway-agent/index.ts`; its env carries `PI_CODING_AGENT_DIR`
  * at `{data}/agent` (prepared at gateway boot) and `GATEWAY_BRIDGE_SOCKET`
  * naming the bridge socket the extension binds. The engine persists its own
- * JSONL session (a persistent session, never `--no-session`); wiring session
- * resume across gateway restarts is a later step, so `specPath` rides the
- * handle unused for now.
+ * JSONL session (a persistent session, never `--no-session`), and the
+ * spawner resumes it across gateway restarts: it resolves the latest session
+ * file in the agent dir's session storage and hands it to the child as
+ * `--session <path>` (the CLI's by-path resume, a session-behavior option
+ * that RPC mode honors like any other), which continues the session in
+ * place — one conversation survives reboots and the session JSONL grows
+ * across boots. `specPath` still rides the handle for the boot's
+ * bookkeeping; resume resolves from session storage, not the spec.
  *
  * Child lifetime rules inherited from the delegation/team spawn paths:
  * RPC-mode engine children EXIT when stdin EOFs, so the child's stdin stays
@@ -33,9 +38,10 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { type Dirent, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import { childExtensionArgs, resolveEngineBin } from "../engine-child.ts";
 import { repoRoot } from "../registry.ts";
 import {
@@ -62,7 +68,7 @@ const REPLY_CONNECT_RETRY_MS = 250;
 export interface GatewaySessionOptions {
 	/** Gateway data root: the child's cwd, with its agent dir at `{data}/agent`. */
 	data: string;
-	/** Agent spec path; carried on the handle for the later resume wiring. */
+	/** Agent spec path; carried on the handle for the boot's bookkeeping. */
 	specPath: string;
 	/** Bridge socket path passed to the child as `GATEWAY_BRIDGE_SOCKET` (keep it under 108 bytes). */
 	socketPath: string;
@@ -482,6 +488,66 @@ export function connectBridgeReplies(
 	};
 }
 
+/** Env var the engine reads for the session storage root; the spawner mirrors it. */
+const SESSION_DIR_ENV = "PI_CODING_AGENT_SESSION_DIR";
+
+/**
+ * The engine's session-loadability rule, checked with the engine's own
+ * parser (malformed lines skipped) plus its header requirement: the first
+ * surviving entry must be a session header. A file that fails this is
+ * exactly what the engine refuses when opened by path — it exits rather
+ * than load it, so the spawner must catch it first.
+ */
+function isLoadableSessionFile(file: string): boolean {
+	let content: string;
+	try {
+		content = readFileSync(file, "utf8");
+	} catch {
+		return false;
+	}
+	const header = parseSessionEntries(content)[0];
+	return header !== undefined && header.type === "session" && typeof header.id === "string";
+}
+
+/**
+ * The latest session file in the agent dir's session storage, or undefined
+ * when there is none. The storage root mirrors the engine's precedence:
+ * `PI_CODING_AGENT_SESSION_DIR` when set, else the documented default under
+ * the agent dir (`sessions/`, with per-working-directory groups). The walk
+ * is recursive, so both the grouped default layout and a flat override dir
+ * resolve, and the newest mtime wins — the same ordering the engine's own
+ * recent-session discovery uses. One deployed agent lives per gateway data
+ * root, so the agent dir's latest session is the conversation to continue.
+ * Directory and stat races resolve to "no prior session", never to a spawn
+ * failure.
+ */
+function findLatestSessionFile(agentDir: string): string | undefined {
+	const override = process.env[SESSION_DIR_ENV];
+	const root =
+		override !== undefined && override !== "" ? override : path.join(agentDir, "sessions");
+	const files: { file: string; mtimeMs: number }[] = [];
+	const walk = (at: string): void => {
+		let listing: Dirent[];
+		try {
+			listing = readdirSync(at, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of listing) {
+			const full = path.join(at, entry.name);
+			if (entry.isDirectory()) walk(full);
+			else if (entry.name.endsWith(".jsonl")) {
+				try {
+					files.push({ file: full, mtimeMs: statSync(full).mtimeMs });
+				} catch {}
+			}
+		}
+	};
+	walk(root);
+	const latest = files.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+	return latest?.file;
+}
+
 export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySessionHandle {
 	const { data, specPath, socketPath, model, graceMs = 5_000 } = options;
 	const agentDir = path.join(data, "agent");
@@ -492,10 +558,26 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 	// access gate; recursive on an existing dir changes nothing.
 	mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
 
+	// Resume the deployed agent's persistent session so a gateway restart
+	// continues one conversation instead of starting a new one. Fail-visible,
+	// not fail-closed: continuity is best-effort and availability wins, so an
+	// unloadable latest session (corrupt file) spawns fresh with a named
+	// stderr line — a lost conversation must not prevent the gateway from
+	// booting, and the engine itself would exit rather than load the file.
+	const latest = findLatestSessionFile(agentDir);
+	const resumeArgs =
+		latest !== undefined && isLoadableSessionFile(latest) ? ["--session", latest] : [];
+	if (latest !== undefined && resumeArgs.length === 0) {
+		process.stderr.write(
+			`torus gateway: resume skipped; the latest session file is unloadable (${latest}); starting a fresh session\n`,
+		);
+	}
+
 	const root = repoRoot();
 	const args = [
 		"--mode",
 		"rpc",
+		...resumeArgs,
 		...(model === undefined ? [] : ["--model", model]),
 		...childExtensionArgs(root),
 		"--extension",
