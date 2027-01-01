@@ -117,20 +117,21 @@ interface IndentOutcome {
 }
 
 /**
- * Rebase submitted lines onto the removed block's uniform indent base. When
- * the submission's own common leading-whitespace prefix differs from the
- * removed base (spaces instead of tabs, lost nesting, no indent at all), the
+ * Rebase submitted lines onto the removed block's common indent base: the
+ * common leading-whitespace prefix across its non-empty lines, computed the
+ * same way as the submission's. When the submission's prefix differs from the
+ * removed base (spaces instead of tabs, a uniformly lost indent level), the
  * prefix is swapped for the base so relative nesting survives. Submissions
- * already carrying the base, or blocks with no uniform removed base, pass
- * through untouched.
+ * already carrying the base, or regions whose lines share no common base
+ * (a top-level construct spans indent levels), pass through untouched.
  */
 function restoreIndent(removed: string[], submitted: string[]): IndentOutcome {
-	if (submitted.length === 0 || removed.length === 0) return { lines: submitted, adjusted: false };
-	const indents = removed.filter((line) => /^\s/.test(line)).map(leadingWs);
-	if (indents.length === 0) return { lines: submitted, adjusted: false };
-	const base = indents[0] ?? "";
-	if (base.length === 0 || !indents.every((indent) => indent === base))
+	const removedNonEmpty = removed.filter((line) => line.length > 0);
+	if (submitted.length === 0 || removedNonEmpty.length === 0)
 		return { lines: submitted, adjusted: false };
+	let base = leadingWs(removedNonEmpty[0] ?? "");
+	for (const line of removedNonEmpty.slice(1)) base = commonPrefix(base, leadingWs(line));
+	if (base.length === 0) return { lines: submitted, adjusted: false };
 	const nonEmpty = submitted.filter((line) => line.length > 0);
 	if (nonEmpty.length === 0) return { lines: submitted, adjusted: false };
 	let submittedBase = leadingWs(nonEmpty[0] ?? "");

@@ -80,6 +80,60 @@ test("applyHashlineEdits: range replace keeps '1. ' ordered-list markers on repl
 	if (out.ok) assert.deepEqual(out.lines, ["1. rewritten", "2. also rewritten"]);
 });
 
+test("applyHashlineEdits: a column-0 region whose body is indented is not re-indented", () => {
+	// A top-level construct spans indent levels: no common base, so a mirrored submission passes through.
+	const lines = [
+		'test("outer", () => {',
+		"\tassert.equal(1, 1);",
+		"});",
+		"",
+		'test("second", () => {',
+		"\tassert.equal(2, 2);",
+		"});",
+	];
+	const p = `1#${computeLineHash(lines[0] ?? "")}`;
+	const e = `3#${computeLineHash(lines[2] ?? "")}`;
+	const out = applyHashlineEdits(lines, [
+		{
+			op: "replace",
+			pos: p,
+			end: e,
+			lines: ['test("replaced", () => {', "\tassert.equal(9, 9);", "});"],
+		},
+	]);
+	assert.ok(out.ok);
+	if (out.ok) {
+		assert.deepEqual(out.lines, [
+			'test("replaced", () => {',
+			"\tassert.equal(9, 9);",
+			"});",
+			"",
+			'test("second", () => {',
+			"\tassert.equal(2, 2);",
+			"});",
+		]);
+		assert.equal(
+			out.applied[0]?.indentAdjusted,
+			undefined,
+			"no indent rebase for a region without a common base",
+		);
+	}
+});
+
+test("applyHashlineEdits: a uniformly indented region rebases a dedented submission onto the removed base", () => {
+	const lines = ["fn outer() {", "\told();", "\tmore();", "}"];
+	const p = `2#${computeLineHash("\told();")}`;
+	const e = `3#${computeLineHash("\tmore();")}`;
+	const out = applyHashlineEdits(lines, [
+		{ op: "replace", pos: p, end: e, lines: ["new();", "extra();"] },
+	]);
+	assert.ok(out.ok);
+	if (out.ok) {
+		assert.deepEqual(out.lines, ["fn outer() {", "\tnew();", "\textra();", "}"]);
+		assert.equal(out.applied[0]?.indentAdjusted, true);
+	}
+});
+
 test("applyHashlineEdits: single-line replace via verified anchor", () => {
 	const lines = ["one", "two", "three"];
 	const pos = `2#${computeLineHash("two")}`;
