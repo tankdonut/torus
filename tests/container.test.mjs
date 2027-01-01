@@ -173,10 +173,22 @@ test("container: Dockerfile keeps the wrapper entrypoint, non-root user, no CMD,
 	);
 	// The wrapper reads the declared-uid pair (set-ness via the \${VAR+x}
 	// expansion, so empty values behave as set and non-numeric values surface
-	// setpriv's failure).
+	// setpriv's failure). The gate is pinned verbatim: a guard reading only
+	// one of the two variables would let a half-present pair fall through as
+	// root instead of exiting nonzero.
 	assert.ok(
-		entrypointSh.includes("TORUS_RUN_UID+x") && entrypointSh.includes("TORUS_RUN_GID+x"),
-		"the entrypoint wrapper must read TORUS_RUN_UID and TORUS_RUN_GID via their x-expansions",
+		entrypointSh.includes(
+			`if [ "\${TORUS_RUN_UID+x}" = "x" ] || [ "\${TORUS_RUN_GID+x}" = "x" ]; then`,
+		),
+		"the guard gate must test both TORUS_RUN_UID and TORUS_RUN_GID — either side alone is a half-present pair and must take the failure path, never fall through",
+	);
+	assert.ok(
+		entrypointSh.includes(`home="\${HOME:-/tmp/torus-home}"`),
+		"the passwd entry's home must come from the caller's HOME, else /tmp/torus-home",
+	);
+	assert.ok(
+		entrypointSh.includes("torus-run:x:%s:%s::%s:/bin/bash"),
+		"the passwd entry must carry the torus-run name, the declared uid/gid, an empty GECOS, and the /bin/bash shell",
 	);
 	assert.ok(
 		entrypointSh.includes(
