@@ -1,0 +1,52 @@
+{
+	"specVersion": 1,
+	"agent": { "name": "fixture-agent" },
+	"model": {
+		"primary": "glm-5.3-flash",
+		"fallbacks": ["glm-5.3"],
+		"compatible": [
+			{ "name": "litellm", "baseUrl": "{data}/models/litellm", "apiKeyEnv": "LITELLM_API_KEY" }
+		]
+	},
+	"channel": {
+		"botToken": "fixture-bot-token",
+		"dmAllowlist": ["100", "200"],
+		"groups": {
+			"-42": { "requireMention": true, "allowFrom": ["100"] }
+		},
+		"topics": { "alerts": { "topicEnv": "ALERTS_TOPIC_ID" } },
+		"mediaMaxMb": 20
+	},
+	"memory": { "search": { "enabled": true, "extraPaths": ["{data}/docs"] } },
+	"mcp": [
+		{
+			"name": "fs",
+			"command": "{data}/bin/fs-server",
+			"args": ["--root", "{data}/workspace"],
+			"env": { "FS_ROOT": "{data}/workspace" },
+			"headers": {},
+			"timeout": 30
+		},
+		{
+			"name": "search",
+			"url": "https://search.example.invalid/mcp",
+			"headers": { "Authorization": "Bearer fixture-key" }
+		}
+	],
+	"approvals": {
+		"gatedTools": ["bash"],
+		"timeoutMs": 120000,
+		"topicEnv": "APPROVALS_TOPIC_ID",
+		"severity": "high"
+	},
+	"automations": {
+		"dir": "{data}/automations",
+		"model": "glm-5.3-flash",
+		"defaultTools": ["read", "grep"]
+	},
+	"seed": {
+		"workspace": "{data}/seed/workspace",
+		"skills": ["{data}/seed/skills"],
+		"docs": ["{data}/seed/docs"]
+	}
+}
