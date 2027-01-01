@@ -55,7 +55,8 @@
 			"./extensions/compact",
 			"./extensions/automode",
 			"./extensions/mesh",
-			"./extensions/gateway-agent"
+			"./extensions/gateway-agent",
+			"./extensions/workspace-memory"
 		],
 		"skills": [
 			"./skills"

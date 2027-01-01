@@ -864,6 +864,14 @@ The gateway channel bridge inside a gateway-spawned agent session: the session o
 - **Env:** `GATEWAY_BRIDGE_SOCKET`: bridge socket path the gateway spawner passes at spawn time (sun_path caps it at 108 bytes)
 - **Interactions:** there is no frame-level auth (the filesystem permissions gate access); frames are NDJSON with the mesh size cap; a malformed, over-size, or non-inject frame closes that connection and the listener keeps serving; a reply whose client disconnected mid-turn is dropped and the session stays usable; an inject sent while a turn is active is rejected by the engine's default user-message delivery, so no reply frame is posted for it and the next inject after the settle starts the next turn
 
+### `workspace-memory`
+
+The workspace memory search: a `memory_search` tool that grounds answers in the deployed agent's own material. The search roots come from the per-agent settings file the gateway boot writes (`gateway-agent.json` in the agent dir, section `memory.roots.docs` and `memory.roots.journal`); each root is walked for markdown files, hits are ranked with the shared memory scorer, and a hit carries `{path, preview, score}` with a 220-char preview. Every root must sit inside the agent's data dir.
+
+- **Tools:** `memory_search`: keyword search with `query` and an optional `limit` (default 8); zero-hit success carries an empty hits array
+- **Env:** `PI_CODING_AGENT_DIR`: the agent dir holding `gateway-agent.json` (a gateway-spawned session receives it from the gateway; without it the default engine dir is used)
+- **Disabled path:** a missing settings file, an absent `memory` or `memory.roots` section, or both root slots unset register no tool and print nothing (the flag shape is absent roots = no tool). Present-but-invalid config is fail-closed instead: malformed JSON, a mistyped or relative root, or a root outside the agent's data dir prints one stderr warning and registers nothing
+
 ## Platform support
 
 Every torus extension declares its platforms and external binaries in an exported `PLATFORM_SUPPORT` descriptor. The default export gates on it before registering anything: on an unsupported platform the extension registers nothing, records the decision, and prints one stderr notice like `[torus: platform] interactive skipped on darwin`.
