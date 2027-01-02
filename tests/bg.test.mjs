@@ -79,6 +79,29 @@ test("a failing command reports its exit code and stderr tail", async () => {
 	assert.match(fired.details.tail, /boom/);
 });
 
+test("an eight-megabyte single line with null bytes still logs its tail and its exit line", async () => {
+	captureCustoms();
+	const started = monitor.startBgTask({
+		name: "monster-line",
+		command:
+			"head -c 8388608 /dev/zero | tr '\\000' 'x'; echo; head -c 4096 /dev/zero >&2; echo FINAL-MARKER-OK",
+	});
+	assert.equal(started.ok, true);
+
+	await monitor.pendingBgTasks();
+
+	const log = readFileSync(started.logFile, "utf8");
+	assert.ok(
+		log.includes("FINAL-MARKER-OK"),
+		"output written after the multi-megabyte line must still reach the log",
+	);
+	assert.match(
+		log,
+		/exit code=0 signal=null exited/,
+		"the exit line must follow monster output, not be lost to it",
+	);
+});
+
 test("a long bg output wake truncates from the start like the other wakes", async () => {
 	const customs = captureCustoms();
 	monitor.startBgTask({
