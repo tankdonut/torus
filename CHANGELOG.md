@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.29.0](https://github.com/tankdonut/torus/compare/v0.28.0...v0.29.0) (2027-01-02)
+
+
+### Features
+
+* **delegation:** per-job tool allowlist through runDelegation ([7186a0f](https://github.com/tankdonut/torus/commit/7186a0f5d64ada83fc78a5d2d56e9db36230174a))
+* **deploy:** compose example for a gateway agent deployment ([a6c03b5](https://github.com/tankdonut/torus/commit/a6c03b56a72f4a6edc50f38bd2a8ae92f31eab93))
+* **deps:** Update engine to v1.12.0 ([#252](https://github.com/tankdonut/torus/issues/252)) ([9613d49](https://github.com/tankdonut/torus/commit/9613d49eeae2492bcc2413938f4e3a4e6264654a))
+* **extensions/gateway-agent:** in-session bridge for gateway channel injection ([b0c6919](https://github.com/tankdonut/torus/commit/b0c69190d33499c8df56f5832be0db34ff291438))
+* **extensions/gateway-agent:** progress and typing frame emission from engine events ([62106fd](https://github.com/tankdonut/torus/commit/62106fdb84fcc6741d3438781c60f3afa8c929b5))
+* **extensions/gateway-agent:** tool-call approval gate over the bridge ([9137016](https://github.com/tankdonut/torus/commit/9137016e1184d0103599a3754da3585858ee9310))
+* **extensions/gateway:** automation job parser over shared frontmatter ([e625a5d](https://github.com/tankdonut/torus/commit/e625a5d9139b7fae51073bdc6181e370397ce19d))
+* **extensions/gateway:** automation scheduler with catch-up and failure alerts ([f80a3dd](https://github.com/tankdonut/torus/commit/f80a3dddb11c911f56f9971e6003546c44543966))
+* **extensions/gateway:** boot-time content seeding with reconcile ([2535324](https://github.com/tankdonut/torus/commit/25353247e4e10ee6e7ad7294e8628bd2672e91dd))
+* **extensions/gateway:** delivery sends return message refs with deleteMessage ([5fa269e](https://github.com/tankdonut/torus/commit/5fa269e4df0ee130e364aca4bb8f613b85e56b85))
+* **extensions/gateway:** fail-closed agent spec loader ([73ee78a](https://github.com/tankdonut/torus/commit/73ee78a65883f42368c96790f9c442a2984f05df))
+* **extensions/gateway:** inline buttons with callback transport ([f622333](https://github.com/tankdonut/torus/commit/f622333bc24bcd4de29ad67b2938589b5b7a69a7))
+* **extensions/gateway:** native /new, /reset, and /status commands with a fresh-session restart ([f5ed87b](https://github.com/tankdonut/torus/commit/f5ed87b4d670efdad2af6c85cc0a74b472f84998))
+* **extensions/gateway:** per-agent agent-dir config writer ([0592c37](https://github.com/tankdonut/torus/commit/0592c37cd22c21ec07ca181e62a8333c03f55ecc))
+* **extensions/gateway:** persistent approval store with crash recovery ([6d5c040](https://github.com/tankdonut/torus/commit/6d5c0409c6cb82ae671b113cb403917355b174e1))
+* **extensions/gateway:** progress card lifecycle over streaming progress frames ([cc327c4](https://github.com/tankdonut/torus/commit/cc327c4e67a56021ec0bb11a841710e07effad3c))
+* **extensions/gateway:** replies and queued notices route to their source chat ([ab3a943](https://github.com/tankdonut/torus/commit/ab3a943b0870d0b576b452f385f4d0887f7ae77c))
+* **extensions/gateway:** session supervisor respawns a dead engine child with backoff ([f20d0b6](https://github.com/tankdonut/torus/commit/f20d0b67247cd83b580b65d1c6242d005941b2b6))
+* **extensions/gateway:** spec-driven models.json with credential gating ([c2c46a2](https://github.com/tankdonut/torus/commit/c2c46a293ce367c2a9cd09b5d5f869b548457c46))
+* **extensions/gateway:** streaming section in the agent spec with off|progress modes ([4fbf549](https://github.com/tankdonut/torus/commit/4fbf549871bcab5dec9239f3ac7a5cd112a39ded))
+* **extensions/gateway:** structured inject source and progress, media, react bridge frames ([f2bad97](https://github.com/tankdonut/torus/commit/f2bad9711e41def54f996ad6dcd1023c521edf70))
+* **extensions/gateway:** telegram delivery sink for automation and replies ([f091448](https://github.com/tankdonut/torus/commit/f0914482865f23f8531c6e96688a57ee88809df7))
+* **extensions/gateway:** telegram poller with policy and topic routing ([b2ce8ce](https://github.com/tankdonut/torus/commit/b2ce8ced93c72af07657181e6dfbcd0d37a3732e))
+* **extensions/gateway:** turn queue parks mid-run inbound messages with a queued notice ([64cd358](https://github.com/tankdonut/torus/commit/64cd3584ca29bb9ec526f10b62a8519a755b8471))
+* **extensions/mesh:** deliver peer messages under a consistent from header ([8f5b478](https://github.com/tankdonut/torus/commit/8f5b47851a3b45c8b39aa3c6b4b66b5d7939a80b))
+* **extensions/mesh:** refresh the peer record title on settle ([3ca4b8d](https://github.com/tankdonut/torus/commit/3ca4b8dfbc036476206c875cd7eafa4491aea2ca))
+* **extensions/workspace-memory:** workspace docs and journal search tool ([dc160f7](https://github.com/tankdonut/torus/commit/dc160f7b29c3dff85ecb8f9169fc119b4556b814))
+* **extensions/worktrees:** fast-forward worktree merges when possible ([57a258d](https://github.com/tankdonut/torus/commit/57a258d5d2d177765bcadee0cc0ebbac2014b39c))
+* **gateway:** image healthcheck with bounded drain budget ([3f1c677](https://github.com/tankdonut/torus/commit/3f1c6776c6daf879225b108c7825cee86f4a06cf))
+* **gateway:** session resume across gateway restarts ([39bdfdb](https://github.com/tankdonut/torus/commit/39bdfdbe4e7aff1b37a13b81350b329adc02e611))
+* **gateway:** torus gateway launcher subcommand with fail-loud boot ([3f71012](https://github.com/tankdonut/torus/commit/3f71012822b4021d1ac8a28970756606860f3be3))
+* **runtime:** image entrypoint wrapper drops root to a declared uid ([12bf3df](https://github.com/tankdonut/torus/commit/12bf3dfdbbc7ee2aa3275fb87551274309338e38))
+* **skills:** journal F-row evidence before completion and record host-gated QA legs ([a47c63c](https://github.com/tankdonut/torus/commit/a47c63c0e7dfe2734c8b71cef79f35ae22210fd5))
+* **skills:** pin shared-checkout landing and mutation isolation in git-ops and lens-review ([5a1b9d8](https://github.com/tankdonut/torus/commit/5a1b9d8447988a2428d1cbdd35084b596cefc976))
+
+
+### Bug Fixes
+
+* **container:** run the image launcher under node and add the compose boot smoke ([dda6e39](https://github.com/tankdonut/torus/commit/dda6e39cce78dbdbcbcc5e9ace9ba89b17f2926c))
+* **deps:** update fontsource monorepo to v6 ([ce5e0c0](https://github.com/tankdonut/torus/commit/ce5e0c0df56be1c6bee2ba7137fce67c274b62ec))
+* **extensions/gateway:** drop callback buttons whose callback_data exceeds 64 bytes ([793669e](https://github.com/tankdonut/torus/commit/793669e2fa028febada9d02d06d423862333d211))
+* **extensions/hashline:** keep column-0 replacement blocks at the submitted indent ([41c0cd0](https://github.com/tankdonut/torus/commit/41c0cd016ea26324ea96493079f782247a14926b))
+* **gateway:** wire inbound inject route and harden boot edges ([bb2741f](https://github.com/tankdonut/torus/commit/bb2741fb82dc2375a6da418218061dda58f171bd))
+* **gateway:** write models.json at boot for declared compatible providers ([4e76e6f](https://github.com/tankdonut/torus/commit/4e76e6f8337169b0ccf24327a713b52acc694564))
+* land the retro follow-ups (compose smoke, approvals loudness, harness env exemption, skill clauses) ([2d0329f](https://github.com/tankdonut/torus/commit/2d0329fe9df12a8284bd03c922f8e7ae29a07388))
+* namespace the gateway deployment env values under GATEWAY_ ([0f64130](https://github.com/tankdonut/torus/commit/0f64130a39e3318ffe2a932bf1c8dba52158d7f2))
+* **runtime:** resolve subcommand modules from the payload root in compiled bundles ([2c6952e](https://github.com/tankdonut/torus/commit/2c6952ef409079328bc4d4f731f404e0614279df))
+* **runtime:** skip module hooks and re-exec on runtimes without registerHooks ([147a928](https://github.com/tankdonut/torus/commit/147a928538d69d49771add7972d557873d59e207))
+* **tests:** move container-suite runner inputs to the CI_ namespace ([5846d65](https://github.com/tankdonut/torus/commit/5846d656d2dbb6316cede91839c48c60df311162))
+
 ## [0.28.0](https://github.com/tankdonut/torus/compare/v0.27.0...v0.28.0) (2026-12-31)
 
 
