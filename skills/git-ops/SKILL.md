@@ -96,6 +96,8 @@ Shared-checkout rules:
 - After an aborted or failed commit, audit `git show --stat HEAD` before anything else: a foreign file inside the last commit means your staging was swept into it; surface it and repair the split, never bury it under a follow-up.
 - Never `git restore --staged` paths you do not own: unstaging is the mirror sweep, destroying a peer's preparation exactly as a foreign commit destroys yours.
 - A history rewrite on a shared checkout, including a soft reset to re-split a mixed commit, waits until no peer is mid-task on that tip and the commit is confirmed unpushed.
+- When the hook-gated path is blocked on the shared primary (a peer's mid-flight work fails the full-suite pre-commit), land through a dedicated detached checkout: `git worktree add --detach <scratch-path> <tip>`, stage explicitly and commit there (a worktree has its own index, and a copied-but-unstaged file makes a bare commit exit 1 with `no changes added to commit` before hooks), then move the branch from the primary: `git merge --ff-only <sha>` when the primary is clean, else `git update-ref refs/heads/<branch> <sha>` plus `git reset --mixed` to resync the index without touching any working-tree file.
+- `git merge --ff-only` refuses when a working-tree file differs from HEAD even when its content byte-matches the merge target; a dirty matching file blocks the merge, not the update-ref route.
 
 Final report: list commit hashes, messages, and any remaining uncommitted files.
 
