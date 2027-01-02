@@ -109,7 +109,7 @@
 	},
 	"overrides": {
 		"katex": "0.19.2",
-		"re2js": "2.13.0",
+		"re2js": "2.13.1",
 		"node-forge": "^1.5.0",
 		"@anthropic-ai/sandbox-runtime": {
 			"zod": "^4.6.6"
