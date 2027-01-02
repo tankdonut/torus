@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 
 // Static drift guards (always on, no docker) + docker-gated dynamic smokes for
 // the torus container image and the kagent harness image built on top of it.
-// Dynamic tests only run under `TORUS_CONTAINER_TESTS=1` (what
+// Dynamic tests only run under `CI_CONTAINER_TESTS=1` (what
 // ./make.sh image-test sets); they probe an already-built image and never
-// build one. The harness cases are keyed on TORUS_KAGENT_IMAGE and skip
+// build one. The harness cases are keyed on CI_KAGENT_IMAGE and skip
 // while it is unset, so ./make.sh image-test (torus only) runs clean.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -743,11 +743,10 @@ test("container: container-arm64 does not run the dev gate", () => {
 	);
 });
 
-const GATED = process.env.TORUS_CONTAINER_TESTS === "1";
-const IMAGE = process.env.TORUS_IMAGE ?? "torus:dev";
+const GATED = process.env.CI_CONTAINER_TESTS === "1";
+const IMAGE = process.env.CI_IMAGE ?? "torus:dev";
 test("container: the harness image publishes after the torus tags, tested amd64 first, multi-arch after", () => {
-	const torusTagRef =
-		/TORUS_IMAGE=ghcr\.io\/tankdonut\/torus:\$\{\{ steps\.torus\.outputs\.tag \}\}/;
+	const torusTagRef = /CI_IMAGE=ghcr\.io\/tankdonut\/torus:\$\{\{ steps\.torus\.outputs\.tag \}\}/;
 	assert.ok(/^ {2}harness:$/m.test(ciWorkflow), "ci.yml must define a harness job");
 	assert.ok(
 		/harness:\n {4}if: github\.ref == 'refs\/heads\/main' \|\| startsWith\(github\.ref, 'refs\/tags\/v'\)\n {4}needs: \[container-publish\]/.test(
@@ -779,10 +778,10 @@ test("container: the harness image publishes after the torus tags, tested amd64 
 		),
 		"harness must build the amd64 image once, loaded as torus-kagent:ci, before the suite",
 	);
-	const suite = harnessJob.indexOf("TORUS_KAGENT_IMAGE=torus-kagent:ci");
+	const suite = harnessJob.indexOf("CI_KAGENT_IMAGE=torus-kagent:ci");
 	const push = harnessJob.indexOf("platforms: linux/amd64,linux/arm64");
 	assert.ok(
-		suite !== -1 && harnessJob.includes("TORUS_CONTAINER_TESTS=1") && torusTagRef.test(harnessJob),
+		suite !== -1 && harnessJob.includes("CI_CONTAINER_TESTS=1") && torusTagRef.test(harnessJob),
 		"harness must run the gated container cases (torus and harness) before pushing",
 	);
 	assert.ok(
@@ -812,7 +811,7 @@ test("container: the harness image publishes after the torus tags, tested amd64 
 	);
 });
 
-const KAGENT_IMAGE = process.env.TORUS_KAGENT_IMAGE;
+const KAGENT_IMAGE = process.env.CI_KAGENT_IMAGE;
 const KAGENT_GATED = GATED && KAGENT_IMAGE !== undefined;
 
 function dockerRun(args, timeoutMs) {
@@ -840,7 +839,7 @@ function describeResult(result) {
 
 function gated(t) {
 	if (!GATED) {
-		t.skip("docker-gated: run via ./make.sh image-test (TORUS_CONTAINER_TESTS=1)");
+		t.skip("docker-gated: run via ./make.sh image-test (CI_CONTAINER_TESTS=1)");
 		return false;
 	}
 	return dockerUp(t);
@@ -850,11 +849,11 @@ function gated(t) {
 // so a torus-only run (./make.sh image-test) skips the harness cases cleanly.
 function gatedHarness(t) {
 	if (!GATED) {
-		t.skip("docker-gated: run with TORUS_CONTAINER_TESTS=1 and TORUS_KAGENT_IMAGE set");
+		t.skip("docker-gated: run with CI_CONTAINER_TESTS=1 and CI_KAGENT_IMAGE set");
 		return false;
 	}
 	if (!KAGENT_GATED) {
-		t.skip("docker-gated: TORUS_KAGENT_IMAGE is not set (built by ./make.sh harness)");
+		t.skip("docker-gated: CI_KAGENT_IMAGE is not set (built by ./make.sh harness)");
 		return false;
 	}
 	return dockerUp(t);

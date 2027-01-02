@@ -30,7 +30,7 @@ case "$cmd" in
 		docker build --build-arg BUN_VERSION="$BUN_VERSION" -t "${2:-torus:dev}" .
 		;;
 	image-test)
-		TORUS_CONTAINER_TESTS=1 TORUS_IMAGE="${2:-torus:dev}" node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/container.test.mjs
+		CI_CONTAINER_TESTS=1 CI_IMAGE="${2:-torus:dev}" node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/container.test.mjs
 		;;
 	harness)
 		version="$(node -p "require('./package.json').version")"
@@ -112,7 +112,7 @@ commands:
   smoke     keyless engine load through the launcher
   build     build the single-file binary (scripts/build-binary.sh [dist-dir] [--target t])
   image     build the container image from Dockerfile (pins from .tool-versions)
-  image-test run the container test suite (TORUS_IMAGE=<tag> to override)
+  image-test run the container test suite (CI_IMAGE=<tag> to override)
   harness   build the kagent harness image from the torus image (TORUS_IMAGE=<ref> to override)
   harness-test run the Go vet and tests of adapters/kagent
   harness-image print ghcr.io/tankdonut/torus-kagent@<digest> for a published tag ([tag], default: the package.json version)

@@ -520,9 +520,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=torus-kagent-amd64
       - name: Container test suite (torus cases against the torus tag, harness cases against the loaded image)
         run: |
-          TORUS_IMAGE=ghcr.io/tankdonut/torus:${{ steps.torus.outputs.tag }} \
-          TORUS_KAGENT_IMAGE=torus-kagent:ci \
-          TORUS_CONTAINER_TESTS=1 \
+          CI_IMAGE=ghcr.io/tankdonut/torus:${{ steps.torus.outputs.tag }} \
+          CI_KAGENT_IMAGE=torus-kagent:ci \
+          CI_CONTAINER_TESTS=1 \
           node --experimental-strip-types --import ./tests/resolve-ts-hook.mjs --test tests/container.test.mjs
       - name: Build and push harness image (linux/amd64, linux/arm64)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7

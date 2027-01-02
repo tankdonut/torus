@@ -91,3 +91,33 @@ test("resolve-ts-hook scrubs ambient PI_* variables", () => {
 		"resolve-ts-hook must loop over PI_* variables",
 	);
 });
+
+test("resolve-ts-hook carries no runner-input exemption", () => {
+	assert.doesNotMatch(
+		resolveHookSource(),
+		/TORUS_CONTAINER_TESTS/,
+		"runner inputs live in the CI_ namespace (./make.sh image-test sets CI_CONTAINER_TESTS, CI_IMAGE, CI_KAGENT_IMAGE) and pass the scrub by design; a TORUS_-named exemption silently skips a test class when one is missed (TORUS_KAGENT_IMAGE did)",
+	);
+});
+
+test("pre-commit hook scrubs runner-input CI_* variables", () => {
+	assert.match(
+		hookSource(),
+		/for ci_var in .*CI_\[A-Za-z0-9_\]/,
+		"CI_* runner inputs must be scrubbed at commit time: a leaked CI_CONTAINER_TESTS turns every local commit into a docker run",
+	);
+});
+
+test("image-test passes runner inputs in the CI_ namespace", () => {
+	const line = readFileSync(path.join(root, "make.sh"), "utf8")
+		.split("\n")
+		.find((l) => l.includes("resolve-ts-hook"));
+	assert.ok(line, "make.sh must invoke the container suite through the resolve hook");
+	assert.match(line, /CI_CONTAINER_TESTS=1/, "the gate variable is CI_CONTAINER_TESTS");
+	assert.match(line, /CI_IMAGE=/, "the image-under-test variable is CI_IMAGE");
+	assert.doesNotMatch(
+		line,
+		/TORUS_/,
+		"TORUS_-named runner inputs re-couple the suite to the scrubbed namespace",
+	);
+});

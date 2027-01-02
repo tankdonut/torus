@@ -18,6 +18,12 @@ for torus_var in $(env | sed -n 's/^\(TORUS_[A-Za-z0-9_]*\)=.*/\1/p'); do unset 
 unset NODE_COMPILE_CACHE
 for pi_var in $(env | sed -n 's/^\(PI_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$pi_var"; done
 
+# Runner inputs for the container suite's docker-gated legs live in the CI_
+# namespace (./make.sh image-test sets them) and the resolve hook lets them
+# through by design; a commit hook never runs those legs, so a leaked
+# CI_CONTAINER_TESTS would turn every local commit into a docker run.
+for ci_var in $(env | sed -n 's/^\(CI_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$ci_var"; done
+
 ./make.sh typecheck
 ./make.sh lint
 ./make.sh test

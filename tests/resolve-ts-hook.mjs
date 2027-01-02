@@ -15,15 +15,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // spawned children. The TORUS_* half loops over the live environment, not one
 // fixed name: an enumerated list missed TORUS_HOME once already, and every new
 // harness variable would drift the same way (TORUS_RUN_LOG landed after this
-// list was written). Suites that need a variable set set it themselves after
+// list was written). Runner inputs for the container suite live outside the
+// scrubbed namespaces by design: ./make.sh image-test sets CI_CONTAINER_TESTS,
+// CI_IMAGE, and CI_KAGENT_IMAGE, and the docker-gated legs read those (a
+// TORUS_-named exemption for them missed one and silently skipped a test
+// class). Suites that need a harness variable set set it themselves after
 // this hook loads.
 delete process.env.NODE_COMPILE_CACHE;
 for (const envKey of Object.keys(process.env)) {
 	if (envKey.startsWith("TORUS_") || envKey.startsWith("PI_")) {
-		// The container suite's runner gate and image-under-test arrive through
-		// the environment by design (./make.sh image-test and ci.yml set them);
-		// they are runner inputs, not session-harness leakage.
-		if (envKey === "TORUS_CONTAINER_TESTS" || envKey === "TORUS_IMAGE") continue;
 		delete process.env[envKey];
 	}
 }
