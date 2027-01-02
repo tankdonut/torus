@@ -20,7 +20,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // CI_IMAGE, and CI_KAGENT_IMAGE, and the docker-gated legs read those (a
 // TORUS_-named exemption for them missed one and silently skipped a test
 // class). Suites that need a harness variable set set it themselves after
-// this hook loads.
+// this hook loads. Operator-gated secrets and provider presence-keys are a
+// third class: plain names outside the scrubbed namespaces (ZAI_API_KEY is
+// one) that no scrub touches.
 delete process.env.NODE_COMPILE_CACHE;
 for (const envKey of Object.keys(process.env)) {
 	if (envKey.startsWith("TORUS_") || envKey.startsWith("PI_")) {
