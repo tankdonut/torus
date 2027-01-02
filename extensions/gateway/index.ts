@@ -46,6 +46,7 @@ import { readSection } from "../config/loader.ts";
 import { type RawAgentSpec, writeAgentConfig } from "./agent-config.ts";
 import { ApprovalStore } from "./approvals.ts";
 import { parseAutomationsDir } from "./automations-spec.ts";
+import { dispatchInbound, type GatewayCommandExecutor } from "./commands.ts";
 import { startTelegramDelivery, type TelegramDeliveryHandle } from "./delivery.ts";
 import { type GatewayHttpHandle, listenGateway } from "./http.ts";
 import { resolveModels } from "./models.ts";
@@ -173,20 +174,35 @@ function startChannel(spec: AgentSpec, data: string, specPath: string): ChannelW
 	};
 	recoverApprovals();
 	let session: GatewaySessionHandle | undefined;
+	let delivery: TelegramDeliveryHandle | undefined;
 	const telegram = startTelegram({
 		config,
 		onInbound: (update) => {
-			if (session === undefined) {
+			if (session === undefined || delivery === undefined) {
 				process.stderr.write(
 					`torus gateway: inbound telegram ${update.source.chatKind} from ${update.source.chatId} dropped (session not started yet)\n`,
 				);
 				return;
 			}
-			session.sendInject(update.text, update.source);
+			// The poller's policy layer has already admitted this update; the
+			// intercept runs the native commands (which never compose an
+			// inject) and falls everything else through to the agent.
+			const live = session;
+			return dispatchInbound(update, {
+				session: live,
+				delivery,
+				status: () => ({
+					uptimeMs: Math.round(process.uptime() * 1000),
+					queueDepth: live.queueDepth(),
+					pendingApprovals: approvals.pendingCount(),
+					sessionAgeMs: Math.max(0, Date.now() - live.startedAt()),
+				}),
+				token: config.botToken ?? undefined,
+			} satisfies GatewayCommandExecutor);
 		},
 	});
 	if (telegram.inert) return { telegram };
-	const delivery = startTelegramDelivery({ config, topics: telegram.topics });
+	delivery = startTelegramDelivery({ config, topics: telegram.topics });
 	// The progress card controller: built from the resolved streaming config
 	// and the delivery handle's card surface. Mode "off" constructs it inert
 	// (one named line, zero API calls); mode "progress" gates, edits, and

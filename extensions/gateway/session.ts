@@ -161,6 +161,10 @@ export interface GatewaySessionHandle {
 	exited: Promise<number>;
 	/** Child stderr so far (capped tail) — spawn, boot, and bind diagnostics. */
 	stderrText: () => string;
+	/** Parked injects in the session's turn queue (0 without a bridge client, where nothing parks). */
+	queueDepth: () => number;
+	/** When the current child was spawned, on the supervisor's clock. */
+	startedAt: () => number;
 	/**
 	 * Sends an inject frame to the live bridge connection (inbound user text
 	 * from the channel, with its structured source metadata). Drops with a
@@ -645,7 +649,7 @@ export function connectBridgeReplies(
 	handlers: BridgeReplyClientHandlers = {},
 	notifier?: Pick<TelegramDeliveryHandle, "send" | "deleteMessage">,
 	controller?: ProgressController,
-): { close(): void; sendInject(text: string, source?: InjectSource): void } {
+): { close(): void; sendInject(text: string, source?: InjectSource): void; queueDepth(): number } {
 	const queue: ParkedInject[] = [];
 	let busy = false;
 	let drained = false;
@@ -841,6 +845,7 @@ export function connectBridgeReplies(
 
 	return {
 		sendInject,
+		queueDepth: () => queue.length,
 		close: () => {
 			if (drained) return;
 			drained = true;
@@ -1174,6 +1179,8 @@ export function spawnGatewaySession(options: GatewaySessionOptions): GatewaySess
 			return exited;
 		},
 		stderrText: () => stderrText,
+		queueDepth: () => (bridgeClient === undefined ? 0 : bridgeClient.queueDepth()),
+		startedAt: () => supervisor.startedAt,
 		sendInject:
 			bridgeClient === undefined
 				? (text: string, source?: InjectSource) => {

@@ -49,7 +49,10 @@
  * and the gateway stays healthy. Otherwise the bot long-polls; polling and
  * middleware errors are logged, never fatal to the gateway (grammY retries
  * failed `getUpdates` batches with backoff on its own, and the bot's error
- * handler logs middleware failures without stopping the loop).
+ * handler logs middleware failures without stopping the loop). At start the
+ * bot also registers the gateway's native commands (`/new`, `/reset`,
+ * `/status`) with Telegram's command menu; a registration failure costs one
+ * scrubbed line, never the boot.
  *
  * No log line ever carries the bot token: error text is scrubbed against it
  * before logging (grammY additionally redacts tokens in API errors unless
@@ -341,6 +344,20 @@ export function startTelegram(options: TelegramStartOptions): TelegramHandle {
 		const message = cause instanceof Error ? cause.message : String(cause);
 		log(`update handler failed: ${scrub(message)}`);
 	});
+
+	// Register the gateway's native commands so the client's command menu
+	// offers them (the poller itself intercepts them post-policy). Best-effort:
+	// a registration failure costs one scrubbed line, never the boot.
+	void bot.api
+		.setMyCommands([
+			{ command: "new", description: "Start a fresh session" },
+			{ command: "reset", description: "Start a fresh session" },
+			{ command: "status", description: "Gateway status report" },
+		])
+		.catch((error: unknown) => {
+			const message = error instanceof Error ? error.message : String(error);
+			log(`command registration failed: ${scrub(message)}`);
+		});
 
 	bot.on("message", async (ctx) => {
 		const message = ctx.message;

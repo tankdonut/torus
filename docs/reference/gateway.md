@@ -84,6 +84,18 @@ The channel delivers `announce` jobs to the job's resolved topic target and rout
 
 Telegram: DMs from senders outside `dmAllowlist` are ignored; groups outside `groups` are ignored; a group with `requireMention` ignores unmentioned messages; senders outside a group's `allowFrom` are ignored. Forum topics route through `topics` (each `topic-env` names the environment variable holding the topic id). Media over `mediaMaxMb` (default 20) is dropped with the cap named. Callback queries (inline-button answers) are validated against the same allowlists.
 
+## Commands
+
+The gateway intercepts three Telegram commands before the agent sees them: `/new` and `/reset` start a fresh session, and `/status` replies with a self-report. An update only counts as a command when its whole text is the command, with an optional `@botname` suffix and trailing whitespace; anything else (`/help`, a command embedded in a sentence) flows to the agent as ordinary inbound text.
+
+Authorization rides the channel policies above: an update the policy drops never reaches the command intercept. Commands get no mention-gate bypass, so in a group whose entry sets `requireMention`, a bare `/new` is dropped with the rest of the unmentioned traffic.
+
+`/new` and `/reset` restart the engine session through the session supervisor's deliberate restart: the current child stops through the stop ladder without the drain (messages parked during the window dispatch into the new child), pending approvals are denied with the restart reason before the new child starts, and the new child skips the resume path, so the next turn opens a new session file. The sender's chat receives `New session started.` once the new child is up, or `session restart failed: <cause>` (token-scrubbed) when the restart throws.
+
+`/status` replies with the gateway's self-report, one `key: value` line per field: process uptime, the turn queue's parked message count, pending approvals, the current child's age, and the last error (`none recorded` in this release: no structured error surface exists yet).
+
+At boot the poller registers the three commands with Telegram's command menu (`setMyCommands`); a registration failure costs one scrubbed log line, never the boot.
+
 ## Approvals
 
 A tool call whose name appears in `approvals.gatedTools` blocks until an approver answers the card posted to the approvals topic: allow-once unblocks, deny blocks with the deny reason, and the approval store owns the deadline (timeout denies with the store's reason). A gateway restart denies every pending approval with the restart reason. An unreachable gateway blocks fail-closed. Ungated tools pass through untouched.

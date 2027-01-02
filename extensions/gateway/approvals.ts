@@ -244,6 +244,11 @@ export class ApprovalStore {
 		return this.pending.get(id) ?? this.decided.get(id);
 	}
 
+	/** How many records are currently pending (undecided) — the /status report's count. */
+	pendingCount(): number {
+		return this.pending.size;
+	}
+
 	/**
 	 * Mint a pending approval: fresh correlation id, absolute deadline from
 	 * the wall clock, persisted to disk before the caller proceeds. Throws
